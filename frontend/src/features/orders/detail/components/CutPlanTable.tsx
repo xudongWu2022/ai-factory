@@ -27,6 +27,7 @@ const PRINT_FONT_STACK = [
 ].join(", ");
 
 const T0_RAW_LENGTH_MM = 2438.4;
+const T0_RAW_WIDTH_MM = 1219.2;
 const SAW_KERF_MM = 3.2;
 
 const WASTE_CATEGORY_DEFS = [
@@ -49,6 +50,8 @@ interface CutPlanT0Sheet {
   strips?: Array<{ strip_width?: number; width?: number; target_width?: number }>;
   recovered_strips?: CutPlanT0Recovered[];
   trim_loss?: number;
+  remaining_width?: number;
+  waste_width?: number;
   /** Number of physical T0 raw sheets stacked together (叠切). Defaults to 1. */
   t0_sheet_stack?: number;
 }
@@ -144,7 +147,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    wasteSectionTitle: "4. Waste Area",
 	    recoveredSectionTitle: "5. Recovered Board Area",
 	    noteWaste: "Waste",
-	    notePutToArea: "Put in {area}",
+	    notePutToArea: "{area}",
 	    wasteAreaSuffix: "Waste Area",
 	    noteHeader: "Note",
 	    leftover: "Leftover",
@@ -198,7 +201,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    wasteSectionTitle: "4. 废料区域",
 	    recoveredSectionTitle: "5. 回收板材区域",
 	    noteWaste: "废料",
-	    notePutToArea: "放到 {area}",
+	    notePutToArea: "{area}",
 	    wasteAreaSuffix: "废料",
 	    noteHeader: "备注",
 	    leftover: "余料",
@@ -252,7 +255,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    wasteSectionTitle: "4. Area de Desperdicio",
 	    recoveredSectionTitle: "5. Area de Tableros Recuperados",
 	    noteWaste: "Desperdicio",
-	    notePutToArea: "Poner en {area}",
+	    notePutToArea: "{area}",
 	    wasteAreaSuffix: "Desperdicio",
 	    noteHeader: "Nota",
 	    leftover: "Sobrante",
@@ -295,25 +298,33 @@ function numericKey(n: number): string {
   return Number.isFinite(n) ? n.toFixed(3) : "0.000";
 }
 
+function t0SheetWidthWaste(sheet: CutPlanT0Sheet, widthGroups: WidthGroup[], trim: number): number {
+  if (typeof sheet.remaining_width === "number") return sheet.remaining_width;
+  if (typeof sheet.waste_width === "number") return sheet.waste_width;
+  const usedWidth = widthGroups.reduce((sum, group) => sum + group.width * group.pieces, 0);
+  const kerf = Math.max(0, widthGroups.reduce((sum, group) => sum + group.pieces, 0) - 1) * SAW_KERF_MM;
+  return T0_RAW_WIDTH_MM - 2 * trim - usedWidth - kerf;
+}
+
 function wasteCategoryLabel(key: string, locale: LocaleKey): string {
   const labels: Record<LocaleKey, Record<string, string>> = {
     en: {
-      under8: '~8" Area',
-      "8to12": '8"-12" Area',
-      "12to18": '12"-18" Area',
-      "18to24": '18"-24" Area',
+      under8: '~8"',
+      "8to12": '8"-12"',
+      "12to18": '12"-18"',
+      "18to24": '18"-24"',
     },
     zh: {
-      under8: '~8"区',
-      "8to12": '8"-12"区',
-      "12to18": '12"-18"区',
-      "18to24": '18"-24"区',
+      under8: '~8"',
+      "8to12": '8"-12"',
+      "12to18": '12"-18"',
+      "18to24": '18"-24"',
     },
     es: {
-      under8: 'Area ~8"',
-      "8to12": 'Area 8"-12"',
-      "12to18": 'Area 12"-18"',
-      "18to24": 'Area 18"-24"',
+      under8: '~8"',
+      "8to12": '8"-12"',
+      "12to18": '12"-18"',
+      "18to24": '18"-24"',
     },
   };
   return labels[locale]?.[key] || labels.en[key] || key;
@@ -344,6 +355,11 @@ function residualNote(width: number, locale: LocaleKey, recovered = false): stri
   const category = wasteCategoryForWidth(width, locale);
   if (!category) return undefined;
   return (copy[locale]?.notePutToArea || copy.en.notePutToArea).replace("{area}", category.label);
+}
+
+function widthResidualNote(width: number, locale: LocaleKey, recovered = false): string | undefined {
+  if (width <= 0.5) return undefined;
+  return residualNote(width, locale, recovered) || wasteText(locale);
 }
 
 function directWasteNote(width: number, locale: LocaleKey): string | undefined {
@@ -412,7 +428,7 @@ function stripLengthWasteForPattern(pattern: CutPlanPattern): number {
 function sourceWidthWasteNote(board: Board, targetWidth: number, locale: LocaleKey): string | undefined {
   const sourceWidth = sourceWidthForBoard(board, targetWidth);
   const wasteWidth = sourceWidth - targetWidth - (board.saw_kerf || SAW_KERF_MM);
-  return residualNote(wasteWidth, locale, !!board.rip_leftover_recovered);
+  return widthResidualNote(wasteWidth, locale, !!board.rip_leftover_recovered);
 }
 
 function sourceWidthWasteSize(board: Board, targetWidth: number): number {
@@ -422,15 +438,23 @@ function sourceWidthWasteSize(board: Board, targetWidth: number): number {
 
 function sourceTakeLabelWithWidth(board: Board, targetWidth: number): string {
   const sourceWidth = sourceWidthForBoard(board, targetWidth);
-  const sourceLength = parseTotalLength(board.board_size);
-  return `${fmt(sourceWidth)} x ${fmt(sourceLength)}`;
+  const stockLabels = [
+    { width: 1219.2, label: '48" x 96"' },
+    { width: 1016, label: '40"' },
+    { width: 914.4, label: '36"' },
+    { width: 762, label: '30"' },
+    { width: 608.6, label: '24"' },
+    { width: 303.8, label: '12"' },
+  ];
+  const matched = stockLabels.find((stock) => Math.abs(sourceWidth - stock.width) < 1);
+  return matched?.label || `${fmt(sourceWidth)}"`;
 }
 
 function recoveryTakeLabel(board: RecoveryCuttingBoard, locale: LocaleKey): string {
   if (board.source === "waste") {
     const category = wasteCategoryForWidth(board.width, locale);
     const suffix = copy[locale]?.wasteAreaSuffix || copy.en.wasteAreaSuffix;
-    return category ? `${category.label} ${suffix}` : suffix;
+    return category ? category.label : suffix;
   }
   if (Math.abs(board.width - 608.6) < 0.5) return '24" RCV';
   if (Math.abs(board.width - 303.8) < 0.5) return '12" RCV';
@@ -985,6 +1009,8 @@ export function CutPlanTable({
     t0Sheets.forEach((sheet, sheetIdx) => {
       const widthGroups = t0WidthGroupsForSheet(sheet, boards);
       if (widthGroups.length === 0) return;
+      const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
+      const sheetWidthWaste = t0SheetWidthWaste(sheet, widthGroups, sheetTrim);
 
       const steps: CutPlanStep[] = [{
         key: `raw-${sheetIdx}-width`,
@@ -994,13 +1020,22 @@ export function CutPlanTable({
         stackUnit: lc.sheets,
         cutLabel: lc.widthCut,
         inputLabel: lc.cutWidth,
-        rows: widthGroups.map((group) => ({
-          key: `raw-${sheetIdx}-width-${group.rowNo}`,
-          rowNo: group.rowNo,
-          value: group.width,
-          pieces: group.pieces,
-          note: group.note,
-        })),
+        rows: [
+          ...widthGroups.map((group) => ({
+            key: `raw-${sheetIdx}-width-${group.rowNo}`,
+            rowNo: group.rowNo,
+            value: group.width,
+            pieces: group.pieces,
+            note: group.note,
+          })),
+          ...leftoverRow(
+            `raw-${sheetIdx}-width-leftover`,
+            sheetWidthWaste,
+            1,
+            widthResidualNote(sheetWidthWaste, localeKey),
+            localeKey
+          ),
+        ],
       }];
 
       let stepNo = 2;
@@ -1023,7 +1058,7 @@ export function CutPlanTable({
           steps.push({
             key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-second-width`,
             stepNo: stepNo++,
-            take: `width-${fmt(widthGroup.width)}`,
+            take: `W-${fmt(widthGroup.width)}`,
             stackQty: capStackQty(widthCutStackQty(targetGroups)),
             stackUnit: lc.strips,
             cutLabel: lc.widthCut,
@@ -1038,11 +1073,11 @@ export function CutPlanTable({
               ...aggregateLeftoverRows(targetGroups.map((targetGroup) => {
                 const wasteWidth = widthGroup.width - targetGroup.width - SAW_KERF_MM;
                 return {
-                  key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-target-${targetGroup.rowNo}-leftover`,
-                  value: wasteWidth,
-                  pieces: 1,
-                  note: residualNote(wasteWidth, localeKey),
-                };
+	                  key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-target-${targetGroup.rowNo}-leftover`,
+	                  value: wasteWidth,
+	                  pieces: 1,
+	                  note: widthResidualNote(wasteWidth, localeKey),
+	                };
               }), localeKey),
             ],
           });
@@ -1054,7 +1089,7 @@ export function CutPlanTable({
               steps.push({
                 key: `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`,
                 stepNo: stepNo++,
-                take: `width-${fmt(targetGroup.width)}`,
+                take: `W-${fmt(targetGroup.width)}`,
                 stackQty: capStackQty(pattern.boardCount),
                 stackUnit: lc.strips,
                 cutLabel: lc.lengthCut,
@@ -1066,7 +1101,6 @@ export function CutPlanTable({
         });
       });
 
-      const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
       rawBlocks.push({
         key: `raw-${sheet.sheet_id}-${sheetIdx}`,
         take: lc.rawSheets,
@@ -1108,65 +1142,55 @@ export function CutPlanTable({
       });
     });
 
-    const stockMap = new Map<string, typeof stockItems>();
-    stockItems.forEach((item) => {
-      const widthKey = item.needsWidthRip ? numericKey(item.targetWidth) : "no-width-rip";
-      const key = `${item.take}|||${item.stackQty}|||${numericKey(item.trim)}|||${item.needsWidthRip ? "width" : "length"}|||${widthKey}`;
-      const items = stockMap.get(key) || [];
-      items.push(item);
-      stockMap.set(key, items);
-    });
-
-    Array.from(stockMap.entries()).forEach(([key, items], blockIdx) => {
-      const first = items[0];
+    stockItems.forEach((item, blockIdx) => {
       const steps: CutPlanStep[] = [];
       let stepNo = 1;
 
-      if (first.needsWidthRip) {
+      if (item.needsWidthRip) {
+        const widthWasteSize = sourceWidthWasteSize(item.pattern.sampleBoard, item.targetWidth);
+        const widthWasteNote = sourceWidthWasteNote(item.pattern.sampleBoard, item.targetWidth, localeKey);
         steps.push({
-          key: `${key}-width`,
+          key: `${item.key}-width`,
           stepNo: stepNo++,
-          take: first.take,
-          stackQty: capStackQty(first.stackQty),
+          take: item.take,
+          stackQty: capStackQty(item.stackQty),
           stackUnit: lc.strips,
           cutLabel: lc.widthCut,
           inputLabel: lc.cutWidth,
           rows: [
             {
-              key: `${key}-width`,
+              key: `${item.key}-width`,
               rowNo: 1,
-              value: first.targetWidth,
-              pieces: Math.max(...items.map((item) => widthPiecesForBoards([item.pattern.sampleBoard]))),
+              value: item.targetWidth,
+              pieces: widthPiecesForBoards([item.pattern.sampleBoard]),
             },
             ...aggregateLeftoverRows([{
-              key: `${key}-width-leftover`,
-              value: sourceWidthWasteSize(first.pattern.sampleBoard, first.targetWidth),
+              key: `${item.key}-width-leftover`,
+              value: widthWasteSize,
               pieces: 1,
-              note: sourceWidthWasteNote(first.pattern.sampleBoard, first.targetWidth, localeKey),
+              note: widthWasteNote,
             }], localeKey),
           ],
         });
       }
 
-      items.forEach((item) => {
-        steps.push({
-          key: `${item.key}-length`,
-          stepNo: stepNo++,
-          take: first.needsWidthRip ? `width-${fmt(item.targetWidth)}` : first.take,
-          stackQty: capStackQty(item.stackQty),
-          stackUnit: lc.strips,
-          cutLabel: lc.lengthCut,
-          inputLabel: lc.cutLength,
-          rows: rowsForCutLengths(item.pattern, `${item.key}-${item.sectionIdx}-${item.patternIdx}`, item.targetWidth, localeKey),
-        });
+      steps.push({
+        key: `${item.key}-length`,
+        stepNo: stepNo++,
+        take: item.needsWidthRip ? `W-${fmt(item.targetWidth)}` : item.take,
+        stackQty: capStackQty(item.stackQty),
+        stackUnit: lc.strips,
+        cutLabel: lc.lengthCut,
+        inputLabel: lc.cutLength,
+        rows: rowsForCutLengths(item.pattern, `${item.key}-${item.sectionIdx}-${item.patternIdx}`, item.targetWidth, localeKey),
       });
 
       stockBlocks.push({
-        key: `stock-block-${blockIdx}-${key}`,
-        take: first.take,
-        stackQty: capStackQty(first.stackQty),
+        key: `stock-block-${blockIdx}-${item.key}`,
+        take: item.take,
+        stackQty: capStackQty(item.stackQty),
         stackUnit: lc.strips,
-        trim: first.trim,
+        trim: item.trim,
         steps,
       });
     });
@@ -1391,11 +1415,11 @@ export function CutPlanTable({
 	                    <td className={`py-2 px-1.5 align-top text-center border-r border-border/20 ${rowIdx === 0 && step.cutLabel === lc.widthCut ? "font-bold" : "font-normal"}`}>
 	                      {rowIdx === 0 && !row.isLeftover ? step.cutLabel : ""}
 	                    </td>
-	                    <td className={`py-2 px-1.5 text-right font-mono ${row.isLeftover ? "text-slate-500" : ""}`}>{row.sizeLabel || fmt(row.value)}</td>
-	                    <td className="py-2 px-1.5 text-center">{row.pieces}</td>
+		                    <td className={`py-2 px-1.5 text-right font-mono ${row.isLeftover ? "text-slate-500" : ""}`}>{row.isLeftover ? "" : (row.sizeLabel || fmt(row.value))}</td>
+		                    <td className="py-2 px-1.5 text-center">{row.isLeftover ? "" : row.pieces}</td>
 	                    <td className="py-2 px-1.5 text-left">
 	                      {row.note && (
-	                        <span className={`font-semibold ${row.note === "RCV" ? "text-apple-green" : row.note === wasteText(localeKey) ? "text-slate-700" : "text-amber-700"}`}>
+		                        <span className={`font-semibold ${row.note === wasteText(localeKey) ? "text-slate-700" : "text-apple-green"}`}>
 	                          {row.note === "RCV" ? lc.recover : row.note}
 	                        </span>
 	                      )}
