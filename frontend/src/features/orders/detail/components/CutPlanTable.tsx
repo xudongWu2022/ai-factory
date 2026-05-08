@@ -154,7 +154,9 @@ interface WorkerManualCopy {
   title: string;
   print: string;
   orderNo: string;
+  cabinets: string;
   material: string;
+  trim: string;
   materialTakeList: string;
   sheets: string;
   step: string;
@@ -349,7 +351,9 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     title: "Worker Manual",
     print: "Print",
     orderNo: "Order No.",
+    cabinets: "Cabinets",
     material: "Material",
+    trim: "Trim",
     materialTakeList: "Material Take List",
     sheets: "sheets",
     step: "Step",
@@ -377,7 +381,9 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     title: "工人手册",
     print: "打印",
     orderNo: "订单号",
+    cabinets: "橱柜数量",
     material: "材料",
+    trim: "修边",
     materialTakeList: "拿料清单",
     sheets: "张",
     step: "步骤",
@@ -405,7 +411,9 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     title: "Manual del Operario",
     print: "Imprimir",
     orderNo: "No. de Pedido",
+    cabinets: "Gabinetes",
     material: "Material",
+    trim: "Recorte",
     materialTakeList: "Lista de Material",
     sheets: "hojas",
     step: "Paso",
@@ -1635,10 +1643,24 @@ export function WorkerManual({
   const { locale } = useLanguage();
   const localeKey: LocaleKey = locale === "zh" || locale === "es" ? locale : "en";
   const wm = workerManualCopy[localeKey] || workerManualCopy.en;
+  
+  const cabinetCount = useMemo(() => {
+    const breakdownCount = Object.keys(cutResult?.cabinet_breakdown || {}).length;
+    if (breakdownCount > 0) return breakdownCount;
+
+    return new Set(
+      boards
+        .flatMap((board) => board.parts || [])
+        .map((part) => part.cab_id)
+        .filter((cabId) => cabId && cabId !== "?" && cabId !== "Unknown")
+    ).size;
+  }, [boards, cutResult?.cabinet_breakdown]);
+
   const { getColor } = useBoxColors();
   const selectedColor = boards[0]?.color || DEFAULT_BOX_COLOR;
   const materialLabel = colorLabel(getColor(selectedColor), localeKey);
   const material = /18\s*mm/i.test(materialLabel) ? materialLabel : `${materialLabel} 18mm`;
+  const trimSetting = cutResult?.summary?.config_trim_loss_mm ?? 2;
   const { materialTakeCounts, sections } = useCutPlanManualData(boards, cutResult, localeKey, wm);
   const materialTakeRows = [
     { label: '48" × 96"', count: materialTakeCounts['48" × 96"'] },
@@ -1853,7 +1875,9 @@ export function WorkerManual({
       <div className="worker-manual-kicker text-[13px] font-semibold uppercase text-apple-gray mb-2">{wm.title}</div>
       <h2 className="worker-manual-title text-[22px] font-bold leading-tight mb-2">{wm.orderNo}: {orderLabel}</h2>
       <div className="worker-manual-meta text-[16px]">
+        <div><strong>{wm.cabinets}:</strong> {cabinetCount}</div>
         <div><strong>{wm.material}:</strong> {material}</div>
+        <div><strong>{wm.trim}:</strong> {trimSetting}mm</div>
       </div>
       {showMaterialList && materialTakeRows.length > 0 && (
         <div className="worker-manual-material-list mt-4 p-3 border border-slate-200 bg-slate-50 rounded">
