@@ -5,24 +5,25 @@
 ## 架构
 
 ```
-Frontend Dashboard
+Frontend Dashboard (Next.js 16 / React 19)
       │ 上传订单 Excel
       ▼
 Supabase
-  orders / storage / inventory / bom_history
+  orders / storage / inventory / bom_history /
+  inventory_transactions / box_colors / material_options / board_specs
       │ status=pending
       ▼
-backend.core.cloud_controller
-      ├── cabinet_calculator.py
-      ├── cutting.efficient
-      ├── cutting.stack
-      └── cutting.t0
+backend.core.cloud_controller  (Python，工厂本地轮询)
+      ├── cabinet_calculator.py     Excel → 柜体板件展开
+      ├── cutting.efficient         默认 FFD + 库存优先 / T0 起始
+      ├── cutting.stack             叠切策略，机器友好
+      └── cutting.t0                T0 原板混排 + 余料回收
       │
       ▼
-cut_result_json 写回 Supabase
+cut_result_json + cabinets_summary + bom_history 写回 Supabase
 ```
 
-前端负责订单上传、状态展示、库存配置和裁切结果查看。后端运行在工厂本地机器上，轮询 Supabase 并执行订单拆单和裁切优化。
+前端负责订单上传、状态展示、库存配置、目录浏览和裁切结果查看。后端运行在工厂本地机器上，轮询 Supabase 并执行订单拆单和裁切优化。
 
 ## 快速开始
 
@@ -36,7 +37,10 @@ pip install -r backend/requirements.txt
 cp .env.example .env
 # 编辑 .env，填入 Supabase key
 
-# 3. 启动后端 + 前端
+# 3. 一次性初始化 Supabase schema
+python3 scripts/setup_schema.py
+
+# 4. 启动后端 + 前端
 bash scripts/dev.sh
 
 # 或只启动后端轮询
@@ -51,7 +55,7 @@ python3 -m backend.core.cloud_controller
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev      # http://localhost:3000
 ```
 
 ## 目录结构
@@ -73,14 +77,28 @@ ai-factory/
 │   └── tools/                         # email / telegram 备用工具
 ├── frontend/
 │   └── src/
-│       ├── app/                       # Next.js 路由
-│       ├── features/orders/detail/    # 订单详情和工厂裁切 UI
-│       ├── components/                # 通用组件
-│       └── lib/                       # Supabase、i18n、订单动作
+│       ├── app/                       # Next.js App Router 路由
+│       │   ├── page.tsx               # 首页 / 仪表盘
+│       │   ├── orders/                # 订单列表
+│       │   ├── order/[id]/            # 订单详情（裁切结果可视化）
+│       │   ├── inventory/             # T0/T1 库存与流水
+│       │   ├── colors/                # 箱体颜色管理
+│       │   ├── standard-cabinets/     # 橱柜目录浏览
+│       │   ├── config/                # 板材规格 / 运行配置
+│       │   ├── bom-analytics/         # BOM 历史统计
+│       │   ├── cut-stats/             # 裁切性能统计
+│       │   ├── login/                 # 登录
+│       │   └── api/                   # cabinets/resolve、sync-board-config
+│       ├── features/orders/
+│       │   ├── components/            # 共享订单弹窗（CutSettingsModal 等）
+│       │   └── detail/                # 订单详情 UI 与组件
+│       ├── components/                # CabinetViewer 3D 预览、布局 Shell
+│       └── lib/                       # Supabase 客户端、i18n、订单/库存/目录数据访问
 ├── scripts/
 │   ├── dev.sh                         # 后端轮询 + 前端 dev server
 │   ├── start_cloud.sh                 # 仅启动后端轮询
 │   └── setup_schema.py                # Supabase schema 一次性初始化工具
+├── docs/superpowers/specs/            # 设计文档
 └── logs/
 ```
 
@@ -120,6 +138,18 @@ T2  零件   最终柜体板件
 - `TRIM_LOSS`：修边损耗
 - `SAW_KERF`：锯缝
 
+## Supabase 数据表
+
+| 表 | 用途 |
+|---|---|
+| `orders` | 订单任务队列；`status`、`cabinets_summary`、`cut_result_json`、`utilization` 等 |
+| `bom_history` | 每个订单的 BOM 聚合统计（板材使用、利用率、废料） |
+| `inventory` | T0/T1 板材、边封、五金等实时库存 |
+| `inventory_transactions` | 库存变动审计流水（消耗 / 回收 / 撤销） |
+| `box_colors` | 箱体颜色注册表（WhiteBirch / WhiteMelamine 等） |
+| `material_options` | 材料类型选项（MDF / Plywood / SolidWood） |
+| `board_specs` | T0 / T1 板材规格模板 |
+
 ## 环境变量
 
 复制 `.env.example` 为 `.env`，至少配置：
@@ -129,23 +159,26 @@ T2  零件   最终柜体板件
 | `NEXT_PUBLIC_SUPABASE_URL` | 前端 Supabase URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 前端 anon key |
 | `SUPABASE_SERVICE_KEY` | 后端 service role key |
-| `POLL_INTERVAL_SECONDS` | 后端轮询间隔，默认 30 秒 |
-| `DEFAULT_BOX_COLOR` | 默认箱体颜色，默认 `WhiteBirch` |
 
-可选：
+可选（带默认值）：
 
-| 变量 | 说明 |
-|------|------|
-| `TELEGRAM_BOT_TOKEN` | Telegram Bot Token |
-| `TELEGRAM_CHAT_ID` | Telegram Chat ID |
-| `EMAIL_USER` | Gmail 地址 |
-| `EMAIL_PASS` | Gmail 应用密码 |
-| `IMAP_SERVER` | IMAP server，默认 `imap.gmail.com` |
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `POLL_INTERVAL_SECONDS` | `30` | 后端轮询间隔（秒） |
+| `DEFAULT_BOX_COLOR` | `WhiteBirch` | Excel 中 Box Color 字段缺失时的默认值 |
+| `PANEL_THICKNESS` | `18` | 板材厚度（mm） |
+| `TRIM_LOSS` | `5` | 修边损耗（mm） |
+| `SAW_KERF` | `5` | 锯缝（mm） |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | — | Telegram 通知 |
+| `EMAIL_USER` / `EMAIL_PASS` / `IMAP_SERVER` | — | Gmail IMAP 抓取订单（默认 `imap.gmail.com`） |
 
 ## 验证命令
 
 ```bash
+# Python 编译检查
 python3 -m compileall backend scripts/setup_schema.py
+
+# 子包导入冒烟测试
 python3 - <<'PY'
 import sys
 sys.path.insert(0, "backend")
@@ -154,5 +187,7 @@ from cutting.stack import run_engine as stack
 from cutting.t0 import optimize_t0_from_strips
 print(efficient.__name__, stack.__name__, optimize_t0_from_strips.__name__)
 PY
+
+# 前端构建
 cd frontend && npm run build
 ```

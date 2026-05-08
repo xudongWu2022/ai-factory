@@ -14,6 +14,7 @@ python3 -m backend.core.cloud_controller --poll   # poll Supabase continuously
 bash scripts/start_cloud.sh                       # backend-only polling launcher
 bash scripts/dev.sh                               # backend polling + frontend dev server
 python3 -m compileall backend scripts/setup_schema.py
+python3 scripts/setup_schema.py                   # one-time Supabase schema deploy
 ```
 
 ### Frontend
@@ -144,10 +145,40 @@ The old `cutting_engine.py`, `stack_efficiency_engine.py`, and `t0_optimizer.py`
 
 ```
 frontend/src/
-├── app/                         # Next.js App Router pages and API routes
-├── features/orders/detail/      # order detail factory UI and cut-plan components
-├── components/                  # shared UI / layout / 3D cabinet viewer
-└── lib/                         # Supabase client, i18n, order actions, shared data
+├── app/                              # Next.js App Router pages and API routes
+│   ├── page.tsx                      # landing / dashboard
+│   ├── login/                        # auth gate
+│   ├── orders/                       # orders list
+│   ├── order/[id]/                   # order detail (delegates to features/orders/detail)
+│   ├── inventory/                    # T0/T1 stock + transactions
+│   ├── colors/                       # box_colors registry CRUD
+│   ├── standard-cabinets/            # cabinet catalog browser (reads cabinet_catalog_data.json)
+│   ├── config/                       # board specs and runtime config
+│   ├── bom-analytics/                # BOM history aggregation
+│   ├── cut-stats/                    # cut performance stats
+│   └── api/
+│       ├── cabinets/resolve/         # ABC Item → dimension resolver
+│       └── sync-board-config/        # push board_config.json to Supabase
+├── features/orders/
+│   ├── components/
+│   │   └── CutSettingsModal.tsx      # shared cut-strategy modal (used in upload + detail)
+│   └── detail/
+│       ├── OrderDetailPage.tsx       # main order detail container
+│       └── components/               # board tiles, machine cut plan, recovery cards,
+│                                     # cut plan table, reconciliation, modals, copy/print helpers
+├── components/
+│   ├── CabinetViewer.tsx             # 3D cabinet preview
+│   └── layout/                       # Shell, Sidebar, Topbar
+└── lib/
+    ├── supabase.ts                   # Supabase client
+    ├── i18n.tsx                      # useLanguage() / translations (en/zh/es)
+    ├── order_actions.ts              # order CRUD / cut-result mutations
+    ├── inventory_movements.ts        # inventory delta queries
+    ├── cabinet_catalog.ts            # ABC Item dimension resolver (frontend-only)
+    ├── cabinet_catalog_data.json     # ~200 SKU catalog (frontend-only, ~600KB)
+    ├── box_colors.ts                 # box color queries
+    ├── material_options.ts           # material options queries
+    └── board_size_presets.ts         # T1 strip width presets
 ```
 
-Use `useLanguage()` for UI text and keep order-detail-specific components inside `features/orders/detail/`.
+Use `useLanguage()` for UI text. Keep order-detail-specific UI inside `features/orders/detail/`, and reusable order modals/widgets inside `features/orders/components/`. The cabinet catalog is currently a frontend-only JSON; Supabase has no cabinet master data table yet.
