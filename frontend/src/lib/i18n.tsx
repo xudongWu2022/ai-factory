@@ -80,6 +80,7 @@ const translations = {
     
     "orderDetail.layout": "Cutting Layout",
     "orderDetail.dataTable": "Text Cut Plan",
+    "orderDetail.workerManual": "Worker Manual",
     "orderDetail.cabinetView": "Cabinet View",
     "orderDetail.confirmCut": "Confirm Cut Done",
     "orderDetail.processing": "Processing...",
@@ -307,6 +308,7 @@ const translations = {
     
     "orderDetail.layout": "裁切图",
     "orderDetail.dataTable": "Text Cut Plan",
+    "orderDetail.workerManual": "工人手册",
     "orderDetail.cabinetView": "柜体视图",
     "orderDetail.confirmCut": "确认裁切完成",
     "orderDetail.processing": "处理中...",
@@ -534,6 +536,7 @@ const translations = {
     
     "orderDetail.layout": "Diseño de Corte",
     "orderDetail.dataTable": "Text Cut Plan",
+    "orderDetail.workerManual": "Manual del Operario",
     "orderDetail.cabinetView": "Vista de Gabinete",
     "orderDetail.confirmCut": "Confirmar Corte",
     "orderDetail.processing": "Procesando...",

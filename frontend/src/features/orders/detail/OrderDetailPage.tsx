@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap } from "lucide-react";
+import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut } from "@/lib/order_actions";
@@ -19,7 +19,7 @@ import { BoardDetailModal } from "./components/BoardDetailModal";
 import { ConfirmCutModal } from "./components/ConfirmCutModal";
 import { MachineCutPlan } from "./components/MachineCutPlan";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
-import { CutPlanTable } from "./components/CutPlanTable";
+import { CutPlanTable, WorkerManual } from "./components/CutPlanTable";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
 
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
@@ -50,7 +50,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "machine">("layout");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "machine" | "worker">("layout");
   const [machineLang, setMachineLang] = useState<"zh" | "en" | "es">("zh");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
@@ -563,6 +563,9 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("machine")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "machine" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Scissors size={14} /> {t("machine.tabLabel")}
               </button>
+              <button onClick={() => setViewMode("worker")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "worker" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
+                <ClipboardList size={14} /> {t("orderDetail.workerManual")}
+              </button>
             </div>
           </div>
         </div>
@@ -585,6 +588,19 @@ export default function OrderDetail() {
       {/* ── Cut Plan Table View ── */}
       {viewMode === "table" && (
         <CutPlanTable
+          boards={boards}
+          orderLabel={orderDisplayName}
+          cutResult={selectedCutResult}
+        />
+      )}
+
+      {viewMode === "worker" && selectedHasLegacyMissingCutData && (
+        <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
+          Reprocess this order to generate {colorLabel(getColor(selectedColor), locale)} worker manual data.
+        </div>
+      )}
+      {viewMode === "worker" && !selectedHasLegacyMissingCutData && (
+        <WorkerManual
           boards={boards}
           orderLabel={orderDisplayName}
           cutResult={selectedCutResult}

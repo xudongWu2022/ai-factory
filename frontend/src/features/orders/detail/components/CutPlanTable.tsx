@@ -117,6 +117,68 @@ interface SummaryRow {
   source?: string;
 }
 
+interface WorkerManualInput {
+  size: string;
+  pieces: number;
+}
+
+interface WorkerManualOperation {
+  key: string;
+  label?: string;
+  sourceLine?: string;
+  feedLine: string;
+  inputs: WorkerManualInput[];
+  leftoverLines: string[];
+  stackQty?: number;
+  stackUnit?: string;
+}
+
+interface WorkerManualStep {
+  key: string;
+  sourceLine: string;
+  stackQty: number;
+  stackUnit: string;
+  operations: WorkerManualOperation[];
+  repeatCount: number;
+}
+
+interface WorkerManualSection {
+  key: string;
+  title: string;
+  steps?: WorkerManualStep[];
+  summaryRows?: SummaryRow[];
+  summaryType?: "waste" | "recovered";
+}
+
+interface WorkerManualCopy {
+  title: string;
+  print: string;
+  orderNo: string;
+  material: string;
+  materialTakeList: string;
+  sheets: string;
+  step: string;
+  stack: (qty: number) => string;
+  takeBoards: (take: string) => string;
+  takeRawSheets: string;
+  useStripsFromPrevious: (width: string) => string;
+  useStrips: (width: string) => string;
+  currentWidth: string;
+  putLongSide: string;
+  putSide: (side: string) => string;
+  machineInputOne: (size: string, pieces: number) => string;
+  machineInputTitle: string;
+  keepRecoveredLeftover: string;
+  wasteLeftover: string;
+  keepLeftover: (note: string) => string;
+  repeatTimes: (count: number) => string;
+  noData: string;
+  summaryArea: string;
+  summaryType: string;
+  summarySize: string;
+  summaryQty: string;
+}
+
 const copy: Record<LocaleKey, Record<string, string>> = {
   en: {
     title: "Text Cut Plan",
@@ -280,6 +342,93 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    trimLabel: "Trim",
 	    empty: "No hay datos de plan de corte.",
 	  },
+};
+
+const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
+  en: {
+    title: "Worker Manual",
+    print: "Print",
+    orderNo: "Order No.",
+    material: "Material",
+    materialTakeList: "Material Take List",
+    sheets: "sheets",
+    step: "Step",
+    stack: (qty) => `Stack ${qty} sheets.`,
+    takeBoards: (take) => `Take ${take} boards.`,
+    takeRawSheets: 'Take 48" × 96" sheets.',
+    useStripsFromPrevious: (width) => `Use ${width} mm strips from previous step.`,
+    useStrips: (width) => `Use ${width} mm strips.`,
+    currentWidth: "current width",
+    putLongSide: 'Put 96" long side into machine.',
+    putSide: (side) => `Put ${side} side into machine.`,
+    machineInputOne: (size, pieces) => `Machine input: ${size} mm, Pieces ${pieces}.`,
+    machineInputTitle: "Machine input:",
+    keepRecoveredLeftover: "Keep recovered leftover.",
+    wasteLeftover: "Waste leftover.",
+    keepLeftover: (note) => `Keep leftover: ${note}.`,
+    repeatTimes: (count) => `Repeat ${count} times:`,
+    noData: "No worker manual data available.",
+    summaryArea: "Area",
+    summaryType: "Type",
+    summarySize: "Size (mm)",
+    summaryQty: "Qty",
+  },
+  zh: {
+    title: "工人手册",
+    print: "打印",
+    orderNo: "订单号",
+    material: "材料",
+    materialTakeList: "拿料清单",
+    sheets: "张",
+    step: "步骤",
+    stack: (qty) => `叠切 ${qty} 张。`,
+    takeBoards: (take) => `拿 ${take} 板。`,
+    takeRawSheets: '拿 48" × 96" 大板。',
+    useStripsFromPrevious: (width) => `使用上一步的 ${width} mm 条料。`,
+    useStrips: (width) => `使用 ${width} mm 条料。`,
+    currentWidth: "当前宽度",
+    putLongSide: '把 96" 长边放进机器。',
+    putSide: (side) => `把 ${side} 这边放进机器。`,
+    machineInputOne: (size, pieces) => `机器输入：${size} mm，Pieces ${pieces}。`,
+    machineInputTitle: "机器输入：",
+    keepRecoveredLeftover: "保留回收余料。",
+    wasteLeftover: "余料报废。",
+    keepLeftover: (note) => `余料放到：${note}。`,
+    repeatTimes: (count) => `重复 ${count} 次：`,
+    noData: "暂无工人手册数据。",
+    summaryArea: "区域",
+    summaryType: "类型",
+    summarySize: "尺寸 (mm)",
+    summaryQty: "数量",
+  },
+  es: {
+    title: "Manual del Operario",
+    print: "Imprimir",
+    orderNo: "No. de Pedido",
+    material: "Material",
+    materialTakeList: "Lista de Material",
+    sheets: "hojas",
+    step: "Paso",
+    stack: (qty) => `Apilar ${qty} hojas.`,
+    takeBoards: (take) => `Tomar tableros ${take}.`,
+    takeRawSheets: 'Tomar hojas 48" × 96".',
+    useStripsFromPrevious: (width) => `Usar tiras de ${width} mm del paso anterior.`,
+    useStrips: (width) => `Usar tiras de ${width} mm.`,
+    currentWidth: "ancho actual",
+    putLongSide: 'Poner el lado largo 96" en la máquina.',
+    putSide: (side) => `Poner el lado ${side} en la máquina.`,
+    machineInputOne: (size, pieces) => `Entrada máquina: ${size} mm, Pieces ${pieces}.`,
+    machineInputTitle: "Entrada máquina:",
+    keepRecoveredLeftover: "Guardar sobrante recuperado.",
+    wasteLeftover: "Sobrante a desperdicio.",
+    keepLeftover: (note) => `Guardar sobrante: ${note}.`,
+    repeatTimes: (count) => `Repetir ${count} veces:`,
+    noData: "No hay datos del manual del operario.",
+    summaryArea: "Área",
+    summaryType: "Tipo",
+    summarySize: "Tamaño (mm)",
+    summaryQty: "Cant.",
+  },
 };
 
 function fmt(n: number): string {
@@ -948,6 +1097,846 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
         patterns,
       };
     });
+}
+
+function materialTakeLabelForWidth(width: number): '48" × 96"' | '30"' | '24"' | '12"' | null {
+  if (Math.abs(width - 1219.2) < 1) return '48" × 96"';
+  if (Math.abs(width - 762) < 1) return '30"';
+  if (Math.abs(width - 608.6) < 1) return '24"';
+  if (Math.abs(width - 303.8) < 1) return '12"';
+  return null;
+}
+
+function countMaterialTakes(boards: Board[], t0Sheets: CutPlanT0Sheet[]) {
+  const counts: Record<'48" × 96"' | '30"' | '24"' | '12"', number> = {
+    '48" × 96"': t0Sheets.reduce((n, sheet) => n + (sheet.t0_sheet_stack || 1), 0),
+    '30"': 0,
+    '24"': 0,
+    '12"': 0,
+  };
+  const seen = new Set<string>();
+
+  for (const board of boards) {
+    if (String(board.source || "").toLowerCase() === "recovery") continue;
+    if (boardCutSource(board) !== "T1") continue;
+    const targetWidth = targetWidthForBoard(board);
+    const sourceWidth = sourceWidthForBoard(board, targetWidth);
+    const label = materialTakeLabelForWidth(sourceWidth);
+    if (!label) continue;
+    const key = `${label}|||${board.source_stock_group_id || board.board_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    counts[label] += 1;
+  }
+
+  return counts;
+}
+
+function manualSideFromTake(take: string, wm: WorkerManualCopy): string {
+  const widthMatch = take.match(/^W-([\d.]+)/i);
+  if (widthMatch) return `${fmt(parseFloat(widthMatch[1]))} mm`;
+  const numericMatch = take.match(/^([\d.]+)$/);
+  if (numericMatch) return `${fmt(parseFloat(numericMatch[1]))} mm`;
+  const inchMatch = take.match(/(48|30|24|12)"/);
+  if (inchMatch) return `${inchMatch[1]}"`;
+  return wm.currentWidth;
+}
+
+function manualSourceLine(take: string, wm: WorkerManualCopy): string {
+  const widthMatch = take.match(/^W-([\d.]+)/i);
+  if (widthMatch) return wm.useStripsFromPrevious(fmt(parseFloat(widthMatch[1])));
+  const numericMatch = take.match(/^([\d.]+)$/);
+  if (numericMatch) return wm.useStripsFromPrevious(fmt(parseFloat(numericMatch[1])));
+  if (take.includes("48") && take.includes("96")) return wm.takeRawSheets;
+  return wm.takeBoards(take);
+}
+
+function manualLeftoverLine(note: string, wm: WorkerManualCopy, lc: Record<string, string>): string {
+  if (note === "RCV") return wm.keepRecoveredLeftover;
+  if (note === lc.noteWaste || note === copy.en.noteWaste || note === copy.zh.noteWaste || note === copy.es.noteWaste) {
+    return wm.wasteLeftover;
+  }
+  return wm.keepLeftover(note);
+}
+
+function isWidthCutStep(step: CutPlanStep, lc: Record<string, string>) {
+  return step.cutLabel === lc.widthCut || step.inputLabel === lc.cutWidth || step.cutLabel === "W";
+}
+
+function stripWidthFromTake(take: string): number | null {
+  const match = take.match(/^W-([\d.]+)/i);
+  if (!match) return null;
+  const width = parseFloat(match[1]);
+  return Number.isFinite(width) ? width : null;
+}
+
+function manualOperationSourceLine(take: string, wm: WorkerManualCopy): string | undefined {
+  const width = stripWidthFromTake(take);
+  if (width == null) return undefined;
+  return wm.useStrips(fmt(width));
+}
+
+function workerManualInputs(step: CutPlanStep): WorkerManualInput[] {
+  return step.rows
+    .filter((row) => !row.isLeftover)
+    .map((row) => ({
+      size: row.sizeLabel || fmt(row.value),
+      pieces: row.pieces,
+    }));
+}
+
+function workerManualLeftovers(step: CutPlanStep, wm: WorkerManualCopy, lc: Record<string, string>): string[] {
+  return step.rows
+    .filter((row) => row.isLeftover && row.note)
+    .map((row) => manualLeftoverLine(row.note as string, wm, lc));
+}
+
+function workerManualOperation(step: CutPlanStep, lc: Record<string, string>, wm: WorkerManualCopy, label?: string): WorkerManualOperation {
+  const widthCut = isWidthCutStep(step, lc);
+  return {
+    key: step.key,
+    label,
+    sourceLine: label ? manualOperationSourceLine(step.take, wm) : undefined,
+    feedLine: widthCut
+      ? wm.putLongSide
+      : wm.putSide(manualSideFromTake(step.take, wm)),
+    inputs: workerManualInputs(step),
+    leftoverLines: workerManualLeftovers(step, wm, lc),
+  };
+}
+
+function shouldMergeWithNextStep(step: CutPlanStep, nextStep: CutPlanStep | undefined, lc: Record<string, string>) {
+  if (!nextStep || !isWidthCutStep(step, lc) || isWidthCutStep(nextStep, lc)) return false;
+  const inputs = workerManualInputs(step);
+  if (inputs.length !== 1) return false;
+  const nextWidth = stripWidthFromTake(nextStep.take);
+  if (nextWidth == null) return false;
+  const currentWidth = parseFloat(inputs[0].size);
+  return Number.isFinite(currentWidth) && Math.abs(currentWidth - nextWidth) < 0.5;
+}
+
+function workerManualStepSignature(step: WorkerManualStep): string {
+  return JSON.stringify({
+    sourceLine: step.sourceLine,
+    stackQty: step.stackQty,
+    stackUnit: step.stackUnit,
+    operations: step.operations.map((operation) => ({
+      label: operation.label,
+      sourceLine: operation.sourceLine,
+      feedLine: operation.feedLine,
+      inputs: operation.inputs,
+      leftoverLines: operation.leftoverLines,
+      stackQty: operation.stackQty,
+      stackUnit: operation.stackUnit,
+    })),
+  });
+}
+
+function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, string>, wm: WorkerManualCopy): WorkerManualStep[] {
+  const steps: WorkerManualStep[] = [];
+
+  for (const block of blocks) {
+    for (let index = 0; index < block.steps.length; index += 1) {
+      const step = block.steps[index];
+      if (workerManualInputs(step).length === 0) continue;
+      const nextStep = block.steps[index + 1];
+      const mergeNext = shouldMergeWithNextStep(step, nextStep, lc);
+      const operations = mergeNext && nextStep
+        ? [
+            workerManualOperation(step, lc, wm, "A"),
+            workerManualOperation(nextStep, lc, wm, "B"),
+          ]
+        : [workerManualOperation(step, lc, wm)];
+
+      const manualStep: WorkerManualStep = {
+        key: mergeNext && nextStep ? `${block.key}-${step.key}-${nextStep.key}` : `${block.key}-${step.key}`,
+        sourceLine: manualSourceLine(step.take, wm),
+        stackQty: step.stackQty,
+        stackUnit: step.stackUnit,
+        operations,
+        repeatCount: 1,
+      };
+
+      const previous = steps[steps.length - 1];
+      const previousSignature = previous ? workerManualStepSignature(previous) : "";
+      const currentSignature = workerManualStepSignature(manualStep);
+
+      if (previous && previousSignature === currentSignature) {
+        previous.repeatCount += 1;
+      } else {
+        steps.push(manualStep);
+      }
+      if (mergeNext) index += 1;
+    }
+  }
+
+  return steps;
+}
+
+function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | undefined, localeKey: LocaleKey, wm: WorkerManualCopy) {
+  const lc = copy[localeKey] || copy.en;
+  const mergeStandardPool = isStackEfficiencyResult(cutResult);
+
+  const t0Sheets = useMemo<CutPlanT0Sheet[]>(() => {
+    const fromPlan = (cutResult?.t0_plan?.t0_sheets || [])
+      .map((sheet) => sheet as CutPlanT0Sheet)
+      .filter((sheet) => !!sheet.sheet_id);
+    if (fromPlan.length > 0) return fromPlan;
+
+    return Array.from(new Set(boards.map((board) => board.t0_sheet_id).filter(Boolean) as string[]))
+      .map((sheet_id) => ({ sheet_id }));
+  }, [boards, cutResult]);
+
+  const materialTakeCounts = useMemo(
+    () => countMaterialTakes(boards, t0Sheets),
+    [boards, t0Sheets]
+  );
+
+  const planBlocks = useMemo(() => {
+    const rawBlocks: CutPlanBlock[] = [];
+    const stockBlocks: CutPlanBlock[] = [];
+    const globalTrim = cutResult?.summary?.config_trim_loss_mm ?? 5;
+
+    t0Sheets.forEach((sheet, sheetIdx) => {
+      const widthGroups = t0WidthGroupsForSheet(sheet, boards);
+      if (widthGroups.length === 0) return;
+      const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
+      const sheetWidthWaste = t0SheetWidthWaste(sheet, widthGroups, sheetTrim);
+
+      const steps: CutPlanStep[] = [{
+        key: `raw-${sheetIdx}-width`,
+        stepNo: 1,
+        take: lc.rawSheets,
+        stackQty: capStackQty(sheet.t0_sheet_stack || 1),
+        stackUnit: lc.sheets,
+        cutLabel: lc.widthCut,
+        inputLabel: lc.cutWidth,
+        rows: [
+          ...widthGroups.map((group) => ({
+            key: `raw-${sheetIdx}-width-${group.rowNo}`,
+            rowNo: group.rowNo,
+            value: group.width,
+            pieces: group.pieces,
+            note: group.note,
+          })),
+          ...leftoverRow(
+            `raw-${sheetIdx}-width-leftover`,
+            sheetWidthWaste,
+            1,
+            widthResidualNote(sheetWidthWaste, localeKey),
+            localeKey
+          ),
+        ],
+      }];
+
+      let stepNo = 2;
+      widthGroups.forEach((widthGroup) => {
+        if (widthGroup.boards.length === 0) return;
+
+        const targetGroups = groupBoardsByTargetWidth(widthGroup.boards);
+        const needsSecondWidthCut = targetGroups.some((targetGroup) =>
+          Math.abs(targetGroup.width - widthGroup.width) > 0.5
+        );
+
+        const lengthSourceGroups = needsSecondWidthCut ? targetGroups : [{
+          rowNo: widthGroup.rowNo,
+          width: widthGroup.width,
+          pieces: widthGroup.pieces,
+          boards: widthGroup.boards,
+        }];
+
+        if (needsSecondWidthCut) {
+          steps.push({
+            key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-second-width`,
+            stepNo: stepNo++,
+            take: `W-${fmt(widthGroup.width)}`,
+            stackQty: capStackQty(widthCutStackQty(targetGroups)),
+            stackUnit: lc.strips,
+            cutLabel: lc.widthCut,
+            inputLabel: lc.cutWidth,
+            rows: [
+              ...targetGroups.map((targetGroup) => ({
+                key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-target-${targetGroup.rowNo}`,
+                rowNo: targetGroup.rowNo,
+                value: targetGroup.width,
+                pieces: targetGroup.pieces,
+              })),
+              ...aggregateLeftoverRows(targetGroups.map((targetGroup) => {
+                const wasteWidth = widthGroup.width - targetGroup.width - SAW_KERF_MM;
+                return {
+                  key: `raw-${sheetIdx}-width-${widthGroup.rowNo}-target-${targetGroup.rowNo}-leftover`,
+                  value: wasteWidth,
+                  pieces: 1,
+                  note: widthResidualNote(wasteWidth, localeKey),
+                };
+              }), localeKey),
+            ],
+          });
+        }
+
+        lengthSourceGroups.forEach((targetGroup) => {
+          buildCutSections(targetGroup.boards, mergeStandardPool).forEach((section, sectionIdx) => {
+            section.patterns.forEach((pattern, patternIdx) => {
+              steps.push({
+                key: `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`,
+                stepNo: stepNo++,
+                take: `W-${fmt(targetGroup.width)}`,
+                stackQty: capStackQty(pattern.boardCount),
+                stackUnit: lc.strips,
+                cutLabel: lc.lengthCut,
+                inputLabel: lc.cutLength,
+                rows: rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
+              });
+            });
+          });
+        });
+      });
+
+      rawBlocks.push({
+        key: `raw-${sheet.sheet_id}-${sheetIdx}`,
+        take: lc.rawSheets,
+        stackQty: capStackQty(sheet.t0_sheet_stack || 1),
+        stackUnit: lc.sheets,
+        trim: sheetTrim,
+        steps,
+      });
+    });
+
+    const stockItems: Array<{
+      key: string;
+      take: string;
+      stackQty: number;
+      trim: number;
+      targetWidth: number;
+      needsWidthRip: boolean;
+      pattern: CutPlanPattern;
+      sectionIdx: number;
+      patternIdx: number;
+    }> = [];
+
+    const stockBoards = boards.filter((board) => String(board.source || "").toLowerCase() !== "recovery" && boardCutSource(board) === "T1");
+    buildCutSections(stockBoards, mergeStandardPool).forEach((section, sectionIdx) => {
+      section.patterns.forEach((pattern, patternIdx) => {
+        const targetWidth = section.boardWidth;
+        const take = sourceTakeLabelWithWidth(pattern.sampleBoard, targetWidth);
+        stockItems.push({
+          key: `stock-${sectionIdx}-${patternIdx}`,
+          take,
+          stackQty: capStackQty(pattern.boardCount),
+          trim: section.trimSetting,
+          targetWidth,
+          needsWidthRip: boardNeedsWidthRip(pattern.sampleBoard, targetWidth) || !!pattern.sampleBoard.stretcher_phase,
+          pattern,
+          sectionIdx,
+          patternIdx,
+        });
+      });
+    });
+
+    stockItems.forEach((item, blockIdx) => {
+      const steps: CutPlanStep[] = [];
+      let stepNo = 1;
+
+      if (item.needsWidthRip) {
+        const widthWasteSize = sourceWidthWasteSize(item.pattern.sampleBoard, item.targetWidth);
+        const widthWasteNote = sourceWidthWasteNote(item.pattern.sampleBoard, item.targetWidth, localeKey);
+        steps.push({
+          key: `${item.key}-width`,
+          stepNo: stepNo++,
+          take: item.take,
+          stackQty: capStackQty(item.stackQty),
+          stackUnit: lc.sheets,
+          cutLabel: lc.widthCut,
+          inputLabel: lc.cutWidth,
+          rows: [
+            {
+              key: `${item.key}-width`,
+              rowNo: 1,
+              value: item.targetWidth,
+              pieces: widthPiecesForBoards([item.pattern.sampleBoard]),
+            },
+            ...aggregateLeftoverRows([{
+              key: `${item.key}-width-leftover`,
+              value: widthWasteSize,
+              pieces: 1,
+              note: widthWasteNote,
+            }], localeKey),
+          ],
+        });
+      }
+
+      steps.push({
+        key: `${item.key}-length`,
+        stepNo: stepNo++,
+        take: item.needsWidthRip ? `W-${fmt(item.targetWidth)}` : item.take,
+        stackQty: capStackQty(item.stackQty),
+        stackUnit: item.needsWidthRip ? lc.strips : lc.sheets,
+        cutLabel: lc.lengthCut,
+        inputLabel: lc.cutLength,
+        rows: rowsForCutLengths(item.pattern, `${item.key}-${item.sectionIdx}-${item.patternIdx}`, item.targetWidth, localeKey),
+      });
+
+      stockBlocks.push({
+        key: `stock-block-${blockIdx}-${item.key}`,
+        take: item.take,
+        stackQty: capStackQty(item.stackQty),
+        stackUnit: lc.sheets,
+        trim: item.trim,
+        steps,
+      });
+    });
+
+    rawBlocks.sort((a, b) => {
+      const maxStackDelta = maxStepStack(b) - maxStepStack(a);
+      if (maxStackDelta !== 0) return maxStackDelta;
+      if (a.stackQty !== b.stackQty) return b.stackQty - a.stackQty;
+      return a.key.localeCompare(b.key);
+    });
+
+    stockBlocks.sort((a, b) => {
+      const priorityDelta = stockBlockPriority(a) - stockBlockPriority(b);
+      if (priorityDelta !== 0) return priorityDelta;
+      const maxStackDelta = maxStepStack(b) - maxStepStack(a);
+      if (maxStackDelta !== 0) return maxStackDelta;
+      if (a.stackQty !== b.stackQty) return b.stackQty - a.stackQty;
+      if (a.trim !== b.trim) return a.trim - b.trim;
+      return a.key.localeCompare(b.key);
+    });
+
+    return { rawBlocks, stockBlocks };
+  }, [boards, cutResult?.summary?.config_trim_loss_mm, lc.cutLength, lc.cutWidth, lc.lengthCut, lc.rawSheets, lc.sheets, lc.strips, lc.widthCut, localeKey, mergeStandardPool, t0Sheets]);
+
+  const recoveryBlocks = useMemo(
+    () => buildRecoveryBlocks(cutResult?.recovery_cutting_boards || [], localeKey),
+    [cutResult?.recovery_cutting_boards, localeKey]
+  );
+  const wasteSummaryRows = useMemo(
+    () => buildWasteSummaryRows(cutResult, boards, localeKey).filter((row) => row.count > 0),
+    [boards, cutResult, localeKey]
+  );
+  const recoveredSummaryRows = useMemo(
+    () => buildRecoveredSummaryRows(cutResult).filter((row) => row.count > 0),
+    [cutResult]
+  );
+
+  const sections: WorkerManualSection[] = [
+    {
+      key: "t1",
+      title: lc.t1SectionTitle,
+      steps: buildWorkerManualSteps(planBlocks.stockBlocks, lc, wm),
+    },
+    {
+      key: "t0",
+      title: lc.t0SectionTitle,
+      steps: buildWorkerManualSteps(planBlocks.rawBlocks, lc, wm),
+    },
+    {
+      key: "recovery",
+      title: lc.recoverySectionTitle,
+      steps: buildWorkerManualSteps(recoveryBlocks, lc, wm),
+    },
+    {
+      key: "waste",
+      title: lc.wasteSectionTitle,
+      summaryRows: wasteSummaryRows,
+      summaryType: "waste" as const,
+    },
+    {
+      key: "recovered",
+      title: lc.recoveredSectionTitle,
+      summaryRows: recoveredSummaryRows,
+      summaryType: "recovered" as const,
+    },
+  ].filter((section) => {
+    if (section.steps) return section.steps.length > 0;
+    return (section.summaryRows?.length || 0) > 0;
+  });
+
+  return {
+    materialTakeCounts,
+    sections,
+  };
+}
+
+function WorkerManualMachineInput({ inputs, wm }: { inputs: WorkerManualInput[]; wm: WorkerManualCopy }) {
+  if (inputs.length === 1) {
+    const input = inputs[0];
+    return <p>{wm.machineInputOne(input.size, input.pieces)}</p>;
+  }
+
+  return (
+    <div>
+      <p>{wm.machineInputTitle}</p>
+      <ol className="worker-manual-input-list">
+        {inputs.map((input, index) => (
+          <li key={`${input.size}-${input.pieces}-${index}`}>{input.size} mm, Pieces {input.pieces}</li>
+        ))}
+      </ol>
+    </div>
+	  );
+}
+
+function WorkerManualCheckBox() {
+  return <span className="worker-manual-check absolute top-4 right-4 block w-8 h-8 border-2 border-slate-950 rounded" aria-hidden="true" />;
+}
+
+function WorkerManualRepeatChecks({ count, wm }: { count: number; wm: WorkerManualCopy }) {
+  if (count <= 1) return null;
+  return (
+    <div className="worker-manual-repeat border-t border-slate-200 pt-2 mt-2">
+      <p className="font-semibold text-[16px]">{wm.repeatTimes(count)}</p>
+      <div className="worker-manual-repeat-grid flex flex-wrap gap-x-4 gap-y-2">
+        {Array.from({ length: count }, (_, index) => (
+          <span key={index} className="worker-manual-repeat-item inline-flex items-center gap-1.5 font-semibold text-[16px]">
+            <span className="worker-manual-repeat-check inline-block w-5 h-5 border-2 border-slate-950 rounded-sm" aria-hidden="true" />
+            <span>{index + 1}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WorkerManualOperationBlock({
+  operation,
+  showLabel,
+  wm,
+}: {
+  operation: WorkerManualOperation;
+  showLabel: boolean;
+  wm: WorkerManualCopy;
+}) {
+  return (
+    <div className={showLabel ? "worker-manual-operation border-t border-slate-200 pt-2 mt-2" : undefined}>
+      {showLabel && operation.label && (
+        <p className="worker-manual-operation-label font-bold text-[17px]">{operation.label}.</p>
+      )}
+      {operation.sourceLine && <p>{operation.sourceLine}</p>}
+      {operation.stackQty && <p>{wm.stack(operation.stackQty)}</p>}
+      <p>{operation.feedLine}</p>
+      <WorkerManualMachineInput inputs={operation.inputs} wm={wm} />
+      {operation.leftoverLines.map((line, index) => (
+        <p key={`${line}-${index}`}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
+export function WorkerManual({
+  boards,
+  orderLabel,
+  cutResult,
+}: {
+  boards: Board[];
+  orderLabel: string;
+  cutResult?: CutResult | null;
+}) {
+  const printRef = useRef<HTMLDivElement | null>(null);
+  const { locale } = useLanguage();
+  const localeKey: LocaleKey = locale === "zh" || locale === "es" ? locale : "en";
+  const wm = workerManualCopy[localeKey] || workerManualCopy.en;
+  const { getColor } = useBoxColors();
+  const selectedColor = boards[0]?.color || DEFAULT_BOX_COLOR;
+  const materialLabel = colorLabel(getColor(selectedColor), localeKey);
+  const material = /18\s*mm/i.test(materialLabel) ? materialLabel : `${materialLabel} 18mm`;
+  const { materialTakeCounts, sections } = useCutPlanManualData(boards, cutResult, localeKey, wm);
+  const materialTakeRows = [
+    { label: '48" × 96"', count: materialTakeCounts['48" × 96"'] },
+    { label: '30"', count: materialTakeCounts['30"'] },
+    { label: '24"', count: materialTakeCounts['24"'] },
+    { label: '12"', count: materialTakeCounts['12"'] },
+  ].filter((row) => row.count > 0);
+
+  const handlePrint = () => {
+    if (!printRef.current) return;
+    const pw = window.open("", "_blank", "width=1000,height=800");
+    if (!pw) {
+      alert("Popup blocked — please allow popups for printing.");
+      return;
+    }
+
+    const clone = printRef.current.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".worker-manual-no-print").forEach((el) => el.remove());
+
+    pw.document.open();
+    pw.document.write(`<!DOCTYPE html><html lang="${localeKey === "zh" ? "zh-CN" : localeKey}"><head><meta charset="utf-8"><title>${wm.title} — ${orderLabel}</title></head><body></body></html>`);
+    pw.document.close();
+
+    const printStyle = pw.document.createElement("style");
+    printStyle.textContent = `
+      :root { --font-sans: ${PRINT_FONT_STACK}; }
+      * {
+        box-sizing: border-box;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #fff;
+        color: #111827;
+        font-family: var(--font-sans);
+      }
+      .worker-manual-root {
+        background: #fff !important;
+        border: 0 !important;
+        box-shadow: none !important;
+      }
+      .worker-manual-toolbar { display: none !important; }
+      .worker-manual-page {
+        width: 100%;
+        min-height: 277mm;
+        padding: 0;
+        break-after: page;
+        page-break-after: always;
+      }
+      .worker-manual-page:last-child {
+        break-after: auto;
+        page-break-after: auto;
+      }
+      .worker-manual-header {
+        border-bottom: 1px solid #d1d5db;
+        padding-bottom: 5mm;
+        margin-bottom: 5mm;
+      }
+      .worker-manual-kicker {
+        font-size: 13px;
+        font-weight: 700;
+        color: #6b7280;
+        text-transform: uppercase;
+        margin-bottom: 2mm;
+      }
+      .worker-manual-title {
+        font-size: 24px;
+        line-height: 1.15;
+        font-weight: 800;
+        margin: 0 0 3mm;
+      }
+      .worker-manual-meta {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 1.5mm;
+        font-size: 15px;
+      }
+      .worker-manual-material-list {
+        margin-top: 5mm;
+        padding: 4mm;
+        border: 1px solid #d1d5db;
+        background: #f9fafb;
+      }
+      .worker-manual-material-list h3 {
+        margin: 0 0 2mm;
+        font-size: 16px;
+      }
+      .worker-manual-material-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 2mm;
+        font-size: 15px;
+      }
+      .worker-manual-section-title {
+        font-size: 21px;
+        margin: 0 0 4mm;
+      }
+      .worker-manual-steps {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6mm;
+        align-items: start;
+      }
+      .worker-manual-step {
+        position: relative;
+        border: 1px solid #cbd5e1;
+        border-radius: 4px;
+        padding: 3.5mm 12mm 3.5mm 3.5mm;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .worker-manual-check {
+        position: absolute;
+        top: 3.5mm;
+        right: 3.5mm;
+        width: 7mm;
+        height: 7mm;
+        border: 0.7mm solid #111827;
+        border-radius: 1mm;
+        display: block;
+      }
+      .worker-manual-step h4 {
+        margin: 0 0 2.5mm;
+        font-size: 17px;
+        line-height: 1.2;
+      }
+      .worker-manual-step p,
+      .worker-manual-step li {
+        font-size: 16px;
+        line-height: 1.35;
+        margin: 0 0 1.5mm;
+      }
+      .worker-manual-input-list {
+        margin: 1mm 0 1.5mm 5mm;
+        padding: 0;
+      }
+      .worker-manual-operation {
+        border-top: 1px solid #e5e7eb;
+        padding-top: 2mm;
+        margin-top: 2mm;
+      }
+      .worker-manual-operation-label {
+        font-weight: 800;
+        margin-bottom: 1mm !important;
+      }
+      .worker-manual-repeat {
+        border-top: 1px solid #e5e7eb;
+        padding-top: 2mm;
+        margin-top: 2mm;
+      }
+      .worker-manual-repeat p {
+        font-weight: 700;
+      }
+      .worker-manual-repeat-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2mm 4mm;
+      }
+      .worker-manual-repeat-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 1.2mm;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .worker-manual-repeat-check {
+        width: 5mm;
+        height: 5mm;
+        border: 0.5mm solid #111827;
+        border-radius: 0.8mm;
+        display: inline-block;
+      }
+      .worker-manual-summary {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 16px;
+      }
+      .worker-manual-summary th,
+      .worker-manual-summary td {
+        border: 1px solid #cbd5e1;
+        padding: 3mm;
+        text-align: left;
+      }
+      .worker-manual-summary th {
+        background: #f3f4f6;
+        color: #374151;
+      }
+      @media print {
+        @page { size: A4 portrait; margin: 10mm 12mm; }
+      }
+    `;
+    pw.document.head.appendChild(printStyle);
+    pw.document.body.appendChild(clone);
+
+    setTimeout(() => {
+      try { pw.print(); } catch {}
+    }, 500);
+  };
+
+  if (boards.length === 0 || sections.length === 0) {
+    return (
+      <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
+        {wm.noData}
+      </div>
+    );
+  }
+
+  const renderHeader = (showMaterialList: boolean) => (
+    <div className="worker-manual-header border-b border-slate-200 pb-4 mb-4">
+      <div className="worker-manual-kicker text-[13px] font-semibold uppercase text-apple-gray mb-2">{wm.title}</div>
+      <h2 className="worker-manual-title text-[22px] font-bold leading-tight mb-2">{wm.orderNo}: {orderLabel}</h2>
+      <div className="worker-manual-meta text-[16px]">
+        <div><strong>{wm.material}:</strong> {material}</div>
+      </div>
+      {showMaterialList && materialTakeRows.length > 0 && (
+        <div className="worker-manual-material-list mt-4 p-3 border border-slate-200 bg-slate-50 rounded">
+          <h3 className="font-bold text-[16px] mb-2">{wm.materialTakeList}</h3>
+          <div className="worker-manual-material-grid grid grid-cols-2 lg:grid-cols-4 gap-2 text-[15px]">
+            {materialTakeRows.map((row) => (
+              <div key={row.label}>{row.label} : <strong>{row.count}</strong> {wm.sheets}</div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderSummary = (section: WorkerManualSection) => (
+    <table className="worker-manual-summary">
+      <thead>
+        <tr>
+          <th>{section.summaryType === "recovered" ? wm.summaryType : wm.summaryArea}</th>
+          {section.summaryType === "recovered" && <th>{wm.summarySize}</th>}
+          <th>{wm.summaryQty}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {(section.summaryRows || []).map((row) => (
+          <tr key={row.key}>
+            <td>{row.label}</td>
+            {section.summaryType === "recovered" && <td>{row.size || "-"}</td>}
+            <td>{row.count}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  return (
+    <div ref={printRef} className="worker-manual-root bg-card rounded-xl shadow-apple border border-border/30 overflow-hidden">
+      <div className="worker-manual-toolbar worker-manual-no-print p-4 border-b border-border/50 flex items-center justify-between">
+        <div>
+          <h2 className="text-[22px] font-bold text-foreground leading-tight">{wm.title}</h2>
+          <p className="text-[12px] text-apple-gray mt-1">{wm.orderNo}: {orderLabel}</p>
+        </div>
+        <button
+          onClick={handlePrint}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-foreground text-white text-[13px] font-semibold hover:bg-foreground/90 transition-colors shadow-sm"
+        >
+          <Printer size={14} /> {wm.print}
+        </button>
+      </div>
+
+      <div className="p-4 space-y-4">
+        {sections.map((section, sectionIndex) => (
+          <section key={section.key} className="worker-manual-page bg-white border border-border/40 rounded-lg p-5">
+            {sectionIndex === 0 && renderHeader(true)}
+            <h3 className="worker-manual-section-title">{section.title}</h3>
+            {section.steps ? (
+              <div className="worker-manual-steps grid grid-cols-1 gap-6">
+                {section.steps.map((step, stepIndex) => (
+                  <div key={step.key} className="worker-manual-step relative border border-slate-300 rounded p-4 pr-14">
+                    <WorkerManualCheckBox />
+                    <h4 className="font-bold text-[18px] mb-3">{wm.step} {stepIndex + 1}</h4>
+                    <p>{step.sourceLine}</p>
+                    <p>{wm.stack(step.stackQty)}</p>
+                    {step.operations.map((operation) => (
+                      <WorkerManualOperationBlock
+                        key={operation.key}
+                        operation={operation}
+                        showLabel={step.operations.length > 1}
+                        wm={wm}
+                      />
+                    ))}
+                    <WorkerManualRepeatChecks count={step.repeatCount} wm={wm} />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              renderSummary(section)
+            )}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function CutPlanTable({
