@@ -408,9 +408,7 @@ export default function StandardCabinetsPage() {
       }).toBlob();
 
       const baseName = uploadName.replace(/\.(xlsx|xls|csv)$/i, "") || "resolved_order";
-      const ts = new Date();
-      const stamp = `${ts.getFullYear()}${String(ts.getMonth() + 1).padStart(2, "0")}${String(ts.getDate()).padStart(2, "0")}-${String(ts.getHours()).padStart(2, "0")}${String(ts.getMinutes()).padStart(2, "0")}`;
-      const filename = `standard_cabinets_${baseName}_${stamp}.xlsx`;
+      const filename = `${baseName}.xlsx`;
 
       const result = await submitOrder({ blob, filename, settings });
       setSubmitOpen(false);

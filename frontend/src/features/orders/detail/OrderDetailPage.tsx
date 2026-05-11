@@ -5,6 +5,7 @@ import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, Ch
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut } from "@/lib/order_actions";
+import { orderDisplayName as formatOrderDisplayName } from "@/lib/order_display_name";
 import dynamic from "next/dynamic";
 import { useLanguage } from "@/lib/i18n";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
@@ -82,7 +83,7 @@ export default function OrderDetail() {
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
   const CutAlgorithmIcon = cutAlgorithm === "stack_efficiency" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
-  const orderDisplayName = order?.filename?.replace(/\.(xlsx|xls)$/i, "") || (id as string);
+  const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
 
   const colorOptions = useMemo(() => {
     const stats: Record<string, { colorKey: string; cabinets: number; boards: number; parts: number }> = {};

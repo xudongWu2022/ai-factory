@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from "react";
 import { UploadCloud, Trash2, AlertOctagon, AlertTriangle, ChevronDown, ChevronUp, Zap, Layers } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, submitOrder, CutAlgorithm, UploadSettings } from "@/lib/order_actions";
+import { orderDisplayName } from "@/lib/order_display_name";
 import CutSettingsModal from "@/features/orders/components/CutSettingsModal";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
@@ -413,6 +414,7 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
 
   const statusLabel = isCutDone ? t("orders.status.cutdone") : isCompleted ? t("orders.status.completed") : isFailed ? t("orders.status.failed") : order.status === "pending" ? t("orders.status.pending") : t("orders.status.processing");
   const statusColor = isCutDone ? "text-apple-green" : isCompleted ? "text-apple-blue" : isFailed ? "text-apple-red" : "text-apple-blue";
+  const displayName = orderDisplayName(order.filename, order.job_id);
 
   const dateObj = new Date(order.created_at);
   const dateStr = `${String(dateObj.getMonth() + 1).padStart(2, '0')}/${String(dateObj.getDate()).padStart(2, '0')} ${String(dateObj.getHours()).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')}`;
@@ -439,8 +441,8 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
             />
           </td>
         )}
-        <td className="py-4 px-4 text-[15px] font-medium text-foreground align-middle text-center max-w-[180px] truncate" title={order.filename?.replace(/\.(xlsx|xls)$/i, '') || order.job_id}>
-          {order.filename?.replace(/\.(xlsx|xls)$/i, '') || order.job_id}
+        <td className="py-4 px-4 text-[15px] font-medium text-foreground align-middle text-center max-w-[180px] truncate" title={displayName}>
+          {displayName}
         </td>
         <td className="py-4 px-4 text-[14px] text-apple-gray align-middle text-center">{cabStr}</td>
         <td className="py-4 px-4 align-middle text-center">

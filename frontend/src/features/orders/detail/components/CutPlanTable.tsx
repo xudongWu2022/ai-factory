@@ -79,6 +79,7 @@ interface CutPlanInputRow {
   pieces: number;
   note?: string;
   isLeftover?: boolean;
+  components?: string[];
 }
 
 interface CutPlanStep {
@@ -120,6 +121,7 @@ interface SummaryRow {
 interface WorkerManualInput {
   size: string;
   pieces: number;
+  components?: string[];
 }
 
 interface WorkerManualOperation {
@@ -140,6 +142,8 @@ interface WorkerManualStep {
   stackUnit: string;
   operations: WorkerManualOperation[];
   repeatCount: number;
+  widthCutStep?: CutPlanStep;
+  lengthCutSteps?: CutPlanStep[];
 }
 
 interface WorkerManualSection {
@@ -359,11 +363,11 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     step: "Step",
     stack: (qty) => `Stack ${qty} sheets.`,
     takeBoards: (take) => `Take ${take} boards.`,
-    takeRawSheets: 'Take 48" × 96" sheets.',
+    takeRawSheets: "Take 1219.2 × 2438.4 mm sheets.",
     useStripsFromPrevious: (width) => `Use ${width} mm strips from previous step.`,
     useStrips: (width) => `Use ${width} mm strips.`,
     currentWidth: "current width",
-    putLongSide: 'Put 96" long side into machine.',
+    putLongSide: "Put 2438.4 mm long side into machine.",
     putSide: (side) => `Put ${side} side into machine.`,
     machineInputOne: (size, pieces) => `Machine input: ${size} mm, Pieces ${pieces}.`,
     machineInputTitle: "Machine input:",
@@ -389,11 +393,11 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     step: "步骤",
     stack: (qty) => `叠切 ${qty} 张。`,
     takeBoards: (take) => `拿 ${take} 板。`,
-    takeRawSheets: '拿 48" × 96" 大板。',
+    takeRawSheets: "拿 1219.2 × 2438.4 mm 大板。",
     useStripsFromPrevious: (width) => `使用上一步的 ${width} mm 条料。`,
     useStrips: (width) => `使用 ${width} mm 条料。`,
     currentWidth: "当前宽度",
-    putLongSide: '把 96" 长边放进机器。',
+    putLongSide: "把 2438.4 mm 长边放进机器。",
     putSide: (side) => `把 ${side} 这边放进机器。`,
     machineInputOne: (size, pieces) => `机器输入：${size} mm，Pieces ${pieces}。`,
     machineInputTitle: "机器输入：",
@@ -419,11 +423,11 @@ const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
     step: "Paso",
     stack: (qty) => `Apilar ${qty} hojas.`,
     takeBoards: (take) => `Tomar tableros ${take}.`,
-    takeRawSheets: 'Tomar hojas 48" × 96".',
+    takeRawSheets: "Tomar hojas 1219.2 × 2438.4 mm.",
     useStripsFromPrevious: (width) => `Usar tiras de ${width} mm del paso anterior.`,
     useStrips: (width) => `Usar tiras de ${width} mm.`,
     currentWidth: "ancho actual",
-    putLongSide: 'Poner el lado largo 96" en la máquina.',
+    putLongSide: "Poner el lado largo 2438.4 mm en la máquina.",
     putSide: (side) => `Poner el lado ${side} en la máquina.`,
     machineInputOne: (size, pieces) => `Entrada máquina: ${size} mm, Pieces ${pieces}.`,
     machineInputTitle: "Entrada máquina:",
@@ -466,22 +470,22 @@ function t0SheetWidthWaste(sheet: CutPlanT0Sheet, widthGroups: WidthGroup[], tri
 function wasteCategoryLabel(key: string, locale: LocaleKey): string {
   const labels: Record<LocaleKey, Record<string, string>> = {
     en: {
-      under8: '~8"',
-      "8to12": '8"-12"',
-      "12to18": '12"-18"',
-      "18to24": '18"-24"',
+      under8: "90-203.2 mm",
+      "8to12": "203.2-304.8 mm",
+      "12to18": "304.8-457.2 mm",
+      "18to24": "457.2-609.6 mm",
     },
     zh: {
-      under8: '~8"',
-      "8to12": '8"-12"',
-      "12to18": '12"-18"',
-      "18to24": '18"-24"',
+      under8: "90-203.2 mm",
+      "8to12": "203.2-304.8 mm",
+      "12to18": "304.8-457.2 mm",
+      "18to24": "457.2-609.6 mm",
     },
     es: {
-      under8: '~8"',
-      "8to12": '8"-12"',
-      "12to18": '12"-18"',
-      "18to24": '18"-24"',
+      under8: "90-203.2 mm",
+      "8to12": "203.2-304.8 mm",
+      "12to18": "304.8-457.2 mm",
+      "18to24": "457.2-609.6 mm",
     },
   };
   return labels[locale]?.[key] || labels.en[key] || key;
@@ -596,15 +600,15 @@ function sourceWidthWasteSize(board: Board, targetWidth: number): number {
 function sourceTakeLabelWithWidth(board: Board, targetWidth: number): string {
   const sourceWidth = sourceWidthForBoard(board, targetWidth);
   const stockLabels = [
-    { width: 1219.2, label: '48" x 96"' },
-    { width: 1016, label: '40"' },
-    { width: 914.4, label: '36"' },
-    { width: 762, label: '30"' },
-    { width: 608.6, label: '24"' },
-    { width: 303.8, label: '12"' },
+    { width: 1219.2, label: "1219.2 × 2438.4 mm" },
+    { width: 1016, label: "1016 mm" },
+    { width: 914.4, label: "914.4 mm" },
+    { width: 762, label: "762 mm" },
+    { width: 608.6, label: "608.6 mm" },
+    { width: 303.8, label: "303.8 mm" },
   ];
   const matched = stockLabels.find((stock) => Math.abs(sourceWidth - stock.width) < 1);
-  return matched?.label || `${fmt(sourceWidth)}"`;
+  return matched?.label || `${fmt(sourceWidth)} mm`;
 }
 
 function recoveryTakeLabel(board: RecoveryCuttingBoard, locale: LocaleKey): string {
@@ -613,8 +617,8 @@ function recoveryTakeLabel(board: RecoveryCuttingBoard, locale: LocaleKey): stri
     const suffix = copy[locale]?.wasteAreaSuffix || copy.en.wasteAreaSuffix;
     return category ? category.label : suffix;
   }
-  if (Math.abs(board.width - 608.6) < 0.5) return '24" RCV';
-  if (Math.abs(board.width - 303.8) < 0.5) return '12" RCV';
+  if (Math.abs(board.width - 608.6) < 0.5) return "608.6 mm RCV";
+  if (Math.abs(board.width - 303.8) < 0.5) return "303.8 mm RCV";
   return "RCV";
 }
 
@@ -783,12 +787,19 @@ function groupBoardsByTargetWidth(boards: Board[]): WidthGroup[] {
 }
 
 function rowsForCutLengths(pattern: CutPlanPattern, keyPrefix: string, stripWidth: number, locale: LocaleKey): CutPlanInputRow[] {
+  const componentMap = new Map<number, Set<string>>();
+  for (const part of pattern.sampleBoard.parts) {
+    const cutLength = part.cut_length || part.Height;
+    if (!componentMap.has(cutLength)) componentMap.set(cutLength, new Set());
+    if (part.component) componentMap.get(cutLength)!.add(part.component);
+  }
   const finalNote = lengthWasteNote(stripWidth, stripLengthWasteForPattern(pattern), locale);
   const rows = pattern.cutRows.map((cutRow, index) => ({
     key: `${keyPrefix}-${index}`,
     rowNo: index + 1,
     value: cutRow.cutLength,
     pieces: cutRow.pieces,
+    components: Array.from(componentMap.get(cutRow.cutLength) || []),
   }));
   return [
     ...rows,
@@ -829,6 +840,8 @@ function widthCutStackQty(groups: WidthGroup[]): number {
 function capStackQty(qty: number): number {
   return Math.max(1, Math.min(4, qty || 1));
 }
+
+const WORKER_MANUAL_MAX_STACK_QTY = 4;
 
 function countStockTakes(boards: Board[]): { twelve: number; twentyFour: number } {
   const twelve = new Set<string>();
@@ -1018,7 +1031,7 @@ function buildRecoveredSummaryRows(cutResult: CutResult | null | undefined): Sum
     const width = Math.round((item.width || 0) * 10) / 10;
     if (Math.abs(width - 303.8) >= 0.5 && Math.abs(width - 608.6) >= 0.5) continue;
     const length = Math.round((item.length || T0_RAW_LENGTH_MM) * 10) / 10;
-    const label = Math.abs(width - 303.8) < 0.5 ? '12" RCV' : '24" RCV';
+    const label = Math.abs(width - 303.8) < 0.5 ? "303.8 mm RCV" : "608.6 mm RCV";
     const size = `${fmt(width)} x ${fmt(length)}`;
     const key = `${label}-${size}`;
     const existing = rows.get(key);
@@ -1107,7 +1120,9 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
     });
 }
 
-function materialTakeLabelForWidth(width: number): '48" × 96"' | '30"' | '24"' | '12"' | null {
+type MaterialTakeLabel = '48" × 96"' | '30"' | '24"' | '12"';
+
+function materialTakeLabelForWidth(width: number): MaterialTakeLabel | null {
   if (Math.abs(width - 1219.2) < 1) return '48" × 96"';
   if (Math.abs(width - 762) < 1) return '30"';
   if (Math.abs(width - 608.6) < 1) return '24"';
@@ -1115,8 +1130,18 @@ function materialTakeLabelForWidth(width: number): '48" × 96"' | '30"' | '24"' 
   return null;
 }
 
+function materialTakeDisplayLabel(label: MaterialTakeLabel): string {
+  const labels: Record<MaterialTakeLabel, string> = {
+    '48" × 96"': "1219.2 × 2438.4 mm",
+    '30"': "762 mm",
+    '24"': "608.6 mm",
+    '12"': "303.8 mm",
+  };
+  return labels[label];
+}
+
 function countMaterialTakes(boards: Board[], t0Sheets: CutPlanT0Sheet[]) {
-  const counts: Record<'48" × 96"' | '30"' | '24"' | '12"', number> = {
+  const counts: Record<MaterialTakeLabel, number> = {
     '48" × 96"': t0Sheets.reduce((n, sheet) => n + (sheet.t0_sheet_stack || 1), 0),
     '30"': 0,
     '24"': 0,
@@ -1143,10 +1168,20 @@ function countMaterialTakes(boards: Board[], t0Sheets: CutPlanT0Sheet[]) {
 function manualSideFromTake(take: string, wm: WorkerManualCopy): string {
   const widthMatch = take.match(/^W-([\d.]+)/i);
   if (widthMatch) return `${fmt(parseFloat(widthMatch[1]))} mm`;
+  const mmMatch = take.match(/^([\d.]+(?:\.\d+)?)\s*mm$/i);
+  if (mmMatch) return `${fmt(parseFloat(mmMatch[1]))} mm`;
   const numericMatch = take.match(/^([\d.]+)$/);
   if (numericMatch) return `${fmt(parseFloat(numericMatch[1]))} mm`;
   const inchMatch = take.match(/(48|30|24|12)"/);
-  if (inchMatch) return `${inchMatch[1]}"`;
+  if (inchMatch) {
+    const mmByInch: Record<string, string> = {
+      "48": "1219.2 mm",
+      "30": "762 mm",
+      "24": "608.6 mm",
+      "12": "303.8 mm",
+    };
+    return mmByInch[inchMatch[1]] || wm.currentWidth;
+  }
   return wm.currentWidth;
 }
 
@@ -1190,6 +1225,7 @@ function workerManualInputs(step: CutPlanStep): WorkerManualInput[] {
     .map((row) => ({
       size: row.sizeLabel || fmt(row.value),
       pieces: row.pieces,
+      components: row.components,
     }));
 }
 
@@ -1240,6 +1276,122 @@ function workerManualStepSignature(step: WorkerManualStep): string {
   });
 }
 
+function workerManualOperationLabel(index: number): string {
+  if (index >= 0 && index < 26) return String.fromCharCode(65 + index);
+  return `${index + 1}`;
+}
+
+function cutPlanRowsSignature(rows: CutPlanInputRow[]) {
+  return rows.map((row) => ({
+    value: Math.round(row.value * 10) / 10,
+    sizeLabel: row.sizeLabel || "",
+    pieces: row.pieces,
+    note: row.note || "",
+    isLeftover: !!row.isLeftover,
+  }));
+}
+
+function workerManualWidthStackSignature(step: WorkerManualStep, lc: Record<string, string>): string | null {
+  const widthStep = step.widthCutStep;
+  const lengthSteps = step.lengthCutSteps || [];
+  const firstLengthStep = lengthSteps[0];
+  if (!widthStep || !firstLengthStep || step.repeatCount !== 1) return null;
+  if (!isWidthCutStep(widthStep, lc) || isWidthCutStep(firstLengthStep, lc)) return null;
+
+  const widthInputs = workerManualInputs(widthStep);
+  if (widthInputs.length !== 1) return null;
+  const widthInput = parseFloat(widthInputs[0].size);
+  const stripWidth = stripWidthFromTake(firstLengthStep.take);
+  if (!Number.isFinite(widthInput) || stripWidth == null || Math.abs(widthInput - stripWidth) >= 0.5) {
+    return null;
+  }
+
+  const hasSameLengthSource = lengthSteps.every((lengthStep) => {
+    const nextWidth = stripWidthFromTake(lengthStep.take);
+    return nextWidth != null &&
+      Math.abs(nextWidth - stripWidth) < 0.5 &&
+      lengthStep.stackUnit === firstLengthStep.stackUnit;
+  });
+  if (!hasSameLengthSource) return null;
+
+  const widthOperation = step.operations[0];
+  const firstLengthOperation = step.operations[1];
+  if (!widthOperation || !firstLengthOperation) return null;
+
+  return JSON.stringify({
+    sourceLine: step.sourceLine,
+    stackUnit: step.stackUnit,
+    widthStep: {
+      take: widthStep.take,
+      inputLabel: widthStep.inputLabel,
+      cutLabel: widthStep.cutLabel,
+      stackUnit: widthStep.stackUnit,
+      rows: cutPlanRowsSignature(widthStep.rows),
+    },
+    widthOperation: {
+      feedLine: widthOperation.feedLine,
+      inputs: widthOperation.inputs,
+      leftoverLines: widthOperation.leftoverLines,
+    },
+    lengthSource: {
+      take: firstLengthStep.take,
+      stackUnit: firstLengthStep.stackUnit,
+      sourceLine: firstLengthOperation.sourceLine || "",
+    },
+  });
+}
+
+function normalizeStackedWidthManualOperations(step: WorkerManualStep): WorkerManualOperation[] {
+  const widthOperation = step.operations[0];
+  const lengthOperations = step.operations.slice(1);
+  const lengthSteps = step.lengthCutSteps || [];
+
+  return [
+    { ...widthOperation, label: workerManualOperationLabel(0), stackQty: undefined, stackUnit: undefined },
+    ...lengthOperations.map((operation, index) => {
+      const lengthStep = lengthSteps[index];
+      return {
+        ...operation,
+        label: workerManualOperationLabel(index + 1),
+        stackQty: lengthStep?.stackQty || operation.stackQty,
+        stackUnit: lengthStep?.stackUnit || operation.stackUnit,
+      };
+    }),
+  ];
+}
+
+function mergeWorkerManualWidthStacks(steps: WorkerManualStep[], lc: Record<string, string>): WorkerManualStep[] {
+  const merged: WorkerManualStep[] = [];
+
+  for (const step of steps) {
+    const stepSignature = workerManualWidthStackSignature(step, lc);
+    const previous = merged[merged.length - 1];
+    const previousSignature = previous ? workerManualWidthStackSignature(previous, lc) : null;
+
+    if (
+      previous &&
+      previousSignature &&
+      stepSignature &&
+      previousSignature === stepSignature &&
+      previous.stackQty + step.stackQty <= WORKER_MANUAL_MAX_STACK_QTY &&
+      (step.lengthCutSteps || []).length === 1
+    ) {
+      previous.key = `${previous.key}-${step.key}`;
+      previous.stackQty += step.stackQty;
+      previous.lengthCutSteps = [...(previous.lengthCutSteps || []), ...(step.lengthCutSteps || [])];
+      previous.operations = normalizeStackedWidthManualOperations({
+        ...previous,
+        operations: [...previous.operations, ...step.operations.slice(1)],
+      });
+      continue;
+    }
+
+    merged.push(step);
+  }
+
+  return merged;
+}
+
 function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, string>, wm: WorkerManualCopy): WorkerManualStep[] {
   const steps: WorkerManualStep[] = [];
 
@@ -1251,8 +1403,8 @@ function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, strin
       const mergeNext = shouldMergeWithNextStep(step, nextStep, lc);
       const operations = mergeNext && nextStep
         ? [
-            workerManualOperation(step, lc, wm, "A"),
-            workerManualOperation(nextStep, lc, wm, "B"),
+            workerManualOperation(step, lc, wm, `${wm.step} 1`),
+            workerManualOperation(nextStep, lc, wm, `${wm.step} 2`),
           ]
         : [workerManualOperation(step, lc, wm)];
 
@@ -1263,6 +1415,8 @@ function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, strin
         stackUnit: step.stackUnit,
         operations,
         repeatCount: 1,
+        widthCutStep: mergeNext && nextStep ? step : undefined,
+        lengthCutSteps: mergeNext && nextStep ? [nextStep] : undefined,
       };
 
       const previous = steps[steps.length - 1];
@@ -1278,7 +1432,7 @@ function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, strin
     }
   }
 
-  return steps;
+  return mergeWorkerManualWidthStacks(steps, lc);
 }
 
 function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | undefined, localeKey: LocaleKey, wm: WorkerManualCopy) {
@@ -1566,22 +1720,39 @@ function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | und
   };
 }
 
+function BoldNumbers({ text }: { text: string }) {
+  const parts = text.split(/(\d[\d.,]*)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        /^\d[\d.,]*$/.test(part) ? <strong key={i}>{part}</strong> : part
+      )}
+    </>
+  );
+}
+
 function WorkerManualMachineInput({ inputs, wm }: { inputs: WorkerManualInput[]; wm: WorkerManualCopy }) {
   if (inputs.length === 1) {
     const input = inputs[0];
-    return <p>{wm.machineInputOne(input.size, input.pieces)}</p>;
+    const comps = input.components?.length ? ` (${input.components.join(", ")})` : "";
+    return <p><BoldNumbers text={wm.machineInputOne(input.size, input.pieces)} /><span className="text-slate-500">{comps}</span></p>;
   }
 
   return (
     <div>
       <p>{wm.machineInputTitle}</p>
       <ol className="worker-manual-input-list">
-        {inputs.map((input, index) => (
-          <li key={`${input.size}-${input.pieces}-${index}`}>{input.size} mm, Pieces {input.pieces}</li>
-        ))}
+        {inputs.map((input, index) => {
+          const comps = input.components?.length ? ` (${input.components.join(", ")})` : "";
+          return (
+            <li key={`${input.size}-${input.pieces}-${index}`}>
+              <BoldNumbers text={`${input.size} mm, Pieces ${input.pieces}`} /><span className="text-slate-500">{comps}</span>
+            </li>
+          );
+        })}
       </ol>
     </div>
-	  );
+  );
 }
 
 function WorkerManualCheckBox() {
@@ -1617,14 +1788,16 @@ function WorkerManualOperationBlock({
   return (
     <div className={showLabel ? "worker-manual-operation border-t border-slate-200 pt-2 mt-2" : undefined}>
       {showLabel && operation.label && (
-        <p className="worker-manual-operation-label font-bold text-[17px]">{operation.label}.</p>
+        <p className="worker-manual-operation-label font-bold text-[17px]">{operation.label}</p>
       )}
-      {operation.sourceLine && <p>{operation.sourceLine}</p>}
-      {operation.stackQty && <p>{wm.stack(operation.stackQty)}</p>}
-      <p>{operation.feedLine}</p>
+      {operation.sourceLine && (
+        <p><BoldNumbers text={operation.sourceLine + (operation.stackQty ? `   ${wm.stack(operation.stackQty)}` : "")} /></p>
+      )}
+      {!operation.sourceLine && operation.stackQty && <p><BoldNumbers text={wm.stack(operation.stackQty)} /></p>}
+      <p><BoldNumbers text={operation.feedLine} /></p>
       <WorkerManualMachineInput inputs={operation.inputs} wm={wm} />
       {operation.leftoverLines.map((line, index) => (
-        <p key={`${line}-${index}`}>{line}</p>
+        <p key={`${line}-${index}`}><BoldNumbers text={line} /></p>
       ))}
     </div>
   );
@@ -1663,10 +1836,10 @@ export function WorkerManual({
   const trimSetting = cutResult?.summary?.config_trim_loss_mm ?? 2;
   const { materialTakeCounts, sections } = useCutPlanManualData(boards, cutResult, localeKey, wm);
   const materialTakeRows = [
-    { label: '48" × 96"', count: materialTakeCounts['48" × 96"'] },
-    { label: '30"', count: materialTakeCounts['30"'] },
-    { label: '24"', count: materialTakeCounts['24"'] },
-    { label: '12"', count: materialTakeCounts['12"'] },
+    { label: materialTakeDisplayLabel('48" × 96"'), count: materialTakeCounts['48" × 96"'] },
+    { label: materialTakeDisplayLabel('30"'), count: materialTakeCounts['30"'] },
+    { label: materialTakeDisplayLabel('24"'), count: materialTakeCounts['24"'] },
+    { label: materialTakeDisplayLabel('12"'), count: materialTakeCounts['12"'] },
   ].filter((row) => row.count > 0);
 
   const handlePrint = () => {
@@ -1735,9 +1908,9 @@ export function WorkerManual({
         margin: 0 0 3mm;
       }
       .worker-manual-meta {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 1.5mm;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.5mm 6mm;
         font-size: 15px;
       }
       .worker-manual-material-list {
@@ -1746,14 +1919,14 @@ export function WorkerManual({
         border: 1px solid #d1d5db;
         background: #f9fafb;
       }
-      .worker-manual-material-list h3 {
+      .worker-manual-material-list span.font-bold {
         margin: 0 0 2mm;
         font-size: 16px;
       }
       .worker-manual-material-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 2mm;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1mm 6mm;
         font-size: 15px;
       }
       .worker-manual-section-title {
@@ -1872,19 +2045,19 @@ export function WorkerManual({
 
   const renderHeader = (showMaterialList: boolean) => (
     <div className="worker-manual-header border-b border-slate-200 pb-4 mb-4">
-      <div className="worker-manual-kicker text-[13px] font-semibold uppercase text-apple-gray mb-2">{wm.title}</div>
+      <div className="worker-manual-kicker worker-manual-no-print text-[13px] font-semibold uppercase text-apple-gray mb-2">{wm.title}</div>
       <h2 className="worker-manual-title text-[22px] font-bold leading-tight mb-2">{wm.orderNo}: {orderLabel}</h2>
-      <div className="worker-manual-meta text-[16px]">
+      <div className="worker-manual-meta text-[16px] flex flex-wrap gap-x-6">
         <div><strong>{wm.cabinets}:</strong> {cabinetCount}</div>
         <div><strong>{wm.material}:</strong> {material}</div>
         <div><strong>{wm.trim}:</strong> {trimSetting}mm</div>
       </div>
       {showMaterialList && materialTakeRows.length > 0 && (
         <div className="worker-manual-material-list mt-4 p-3 border border-slate-200 bg-slate-50 rounded">
-          <h3 className="font-bold text-[16px] mb-2">{wm.materialTakeList}</h3>
-          <div className="worker-manual-material-grid grid grid-cols-2 lg:grid-cols-4 gap-2 text-[15px]">
+          <div className="worker-manual-material-grid flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
+            <span className="font-bold">{wm.materialTakeList}</span>
             {materialTakeRows.map((row) => (
-              <div key={row.label}>{row.label} : <strong>{row.count}</strong> {wm.sheets}</div>
+              <span key={row.label}>{row.label} : <strong>{row.count}</strong> {wm.sheets}</span>
             ))}
           </div>
         </div>
@@ -1938,9 +2111,7 @@ export function WorkerManual({
                 {section.steps.map((step, stepIndex) => (
                   <div key={step.key} className="worker-manual-step relative border border-slate-300 rounded p-4 pr-14">
                     <WorkerManualCheckBox />
-                    <h4 className="font-bold text-[18px] mb-3">{wm.step} {stepIndex + 1}</h4>
-                    <p>{step.sourceLine}</p>
-                    <p>{wm.stack(step.stackQty)}</p>
+                    <p><BoldNumbers text={`${step.sourceLine}   ${wm.stack(step.stackQty)}`} /></p>
                     {step.operations.map((operation) => (
                       <WorkerManualOperationBlock
                         key={operation.key}
