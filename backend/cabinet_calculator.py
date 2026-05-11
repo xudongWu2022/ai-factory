@@ -35,6 +35,7 @@ GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
 STRETCHER_DEPTH = 101.6      # 拉条深度 (4")
 INCHES_TO_MM = 25.4
+WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
 # Edge-banding allowance: loaded from config/board_config.json
 from config.board_config_loader import BOARD_CFG
 EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
@@ -334,13 +335,14 @@ def calculate_panels(
 
     parts = []
     eb = EDGE_BAND_THICKNESS
+    vertical_cut_reduction = WALL_VERTICAL_CUT_REDUCTION if cab_type == "wall" else 0.0
 
     # ── Side Panels (左右侧板) ── always 2; front edge banded
     parts.append({
         "component": "Side Panel",
         "length": r1(H),
         "width": r1(D),
-        "cut_length": r1(H),
+        "cut_length": r1(H - vertical_cut_reduction),
         "cut_width": r1(D - eb),
         "qty": 2,
     })
@@ -371,7 +373,7 @@ def calculate_panels(
         "component": "Back Panel",
         "length": r1(H),
         "width": r1(W - t * 2 + g * 2),        # W - 30
-        "cut_length": r1(H),
+        "cut_length": r1(H - vertical_cut_reduction),
         "cut_width": r1(W - t * 2 + g * 2),
         "qty": 1,
     })
