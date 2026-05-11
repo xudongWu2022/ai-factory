@@ -27,6 +27,8 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
+      translate="no"
     >
       <body className="min-h-full flex bg-background text-foreground">
         <Shell>{children}</Shell>

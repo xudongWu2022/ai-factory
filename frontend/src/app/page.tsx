@@ -85,7 +85,7 @@ export default function Home() {
           </div>
           <div className="h-[300px] w-full">
             {inventoryData.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
               <BarChart data={inventoryData} margin={{ top: 10, right: 0, left: -20, bottom: 0 }} barSize={40}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e5ea" />
                 <XAxis dataKey="name" stroke="#86868b" fontSize={13} tickLine={false} axisLine={false} dy={10} />

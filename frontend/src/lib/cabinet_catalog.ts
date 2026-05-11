@@ -3,7 +3,6 @@ import rawCatalog from "@/lib/cabinet_catalog_data.json";
 export type CabinetCatalogType = "base" | "wall" | "tall" | "skip";
 
 export interface CabinetCatalogRecord {
-  category: string;
   abcItem: string;
   type: CabinetCatalogType;
   width: number;
@@ -38,7 +37,6 @@ export interface CabinetDimensionResult {
   source: DimensionSource;
   abcItem: string;
   normalizedItem: string;
-  category: string;
   type?: CabinetCatalogType;
   width: number;
   height: number;
@@ -70,7 +68,6 @@ type RuleMode =
 interface CabinetRule {
   prefix: string;
   mode: RuleMode;
-  category: string;
   type: CabinetCatalogType;
   defaultHeight?: number;
   defaultDepth?: number | null;
@@ -99,49 +96,44 @@ function makeRule(rule: CabinetRule): CabinetRule {
 const ruleDefinitions: CabinetRule[] = [
   ...makeRules(["TCDRB", "TCFDB", "FDRSB", "1DRSB", "1DRB", "2DRB", "3DRB", "2CDB", "1CDB", "FDB", "SPB", "4DB", "MB", "OSB", "BCB", "LSCB"], {
     mode: "widthOnly" as const,
-    category: "Base cabinet",
     type: "base",
     defaultHeight: 34.5,
     defaultDepth: 24,
   }),
-  makeRule({ prefix: "ESB", mode: "widthOnly", category: "End shelf base", type: "base", defaultHeight: 34.5, defaultDepth: 12 }),
-  makeRule({ prefix: "CSB", mode: "cornerSink", category: "Corner sink base", type: "base", defaultHeight: 34.5 }),
+  makeRule({ prefix: "ESB", mode: "widthOnly", type: "base", defaultHeight: 34.5, defaultDepth: 12 }),
+  makeRule({ prefix: "CSB", mode: "cornerSink", type: "base", defaultHeight: 34.5 }),
   ...makeRules(["WBC", "WAC", "WOS", "WES", "WSL", "WBF", "WM", "W"], {
     mode: "widthHeight" as const,
-    category: "Wall cabinet",
     type: "wall",
     defaultDepth: 12,
   }),
-  makeRule({ prefix: "WDC", mode: "widthHeight", category: "Diagonal wall corner", type: "wall", defaultDepth: 24 }),
-  makeRule({ prefix: "RFW", mode: "widthHeight", category: "Refrigerator wall cabinet", type: "wall", defaultDepth: 24 }),
-  makeRule({ prefix: "SO", mode: "widthHeight", category: "Single oven tall cabinet", type: "tall", defaultDepth: 24 }),
-  makeRule({ prefix: "DO", mode: "widthHeight", category: "Double oven tall cabinet", type: "tall", defaultDepth: 24 }),
-  makeRule({ prefix: "TP", mode: "tallPantry", category: "Tall pantry / tall panel", type: "tall" }),
+  makeRule({ prefix: "WDC", mode: "widthHeight", type: "wall", defaultDepth: 24 }),
+  makeRule({ prefix: "RFW", mode: "widthHeight", type: "wall", defaultDepth: 24 }),
+  makeRule({ prefix: "SO", mode: "widthHeight", type: "tall", defaultDepth: 24 }),
+  makeRule({ prefix: "DO", mode: "widthHeight", type: "tall", defaultDepth: 24 }),
+  makeRule({ prefix: "TP", mode: "tallPantry", type: "tall" }),
   ...makeRules(["VFB", "VSB", "V2D", "V3D", "V4D", "V"], {
     mode: "widthOnly" as const,
-    category: "Vanity cabinet",
     type: "base",
     defaultHeight: 34.5,
     defaultDepth: 21,
   }),
   ...makeRules(["VF2D", "VF"], {
     mode: "widthOnly" as const,
-    category: "Floating vanity",
     type: "base",
     defaultHeight: 24,
     defaultDepth: 21,
   }),
-  makeRule({ prefix: "VKD", mode: "widthOnly", category: "Vanity knee drawer", type: "base", defaultHeight: 6, defaultDepth: 21 }),
+  makeRule({ prefix: "VKD", mode: "widthOnly", type: "base", defaultHeight: 6, defaultDepth: 21 }),
   ...makeRules(["DWP", "RFP", "BF", "BP", "TF", "WF", "WP", "VP"], {
     mode: "widthHeight" as const,
-    category: "Panel / filler",
     type: "skip",
     defaultDepth: null,
   }),
-  makeRule({ prefix: "IP", mode: "ipPanel", category: "Island panel", type: "skip", defaultDepth: null }),
-  makeRule({ prefix: "RT", mode: "rollOutTray", category: "Roll out tray", type: "skip", defaultDepth: 21 }),
-  makeRule({ prefix: "FLOATING-SHELF ", mode: "floatingShelf", category: "Floating shelf", type: "skip", defaultHeight: 2.25 }),
-  makeRule({ prefix: "TK", mode: "toeKick", category: "Toe kick", type: "skip", defaultDepth: null }),
+  makeRule({ prefix: "IP", mode: "ipPanel", type: "skip", defaultDepth: null }),
+  makeRule({ prefix: "RT", mode: "rollOutTray", type: "skip", defaultDepth: 21 }),
+  makeRule({ prefix: "FLOATING-SHELF ", mode: "floatingShelf", type: "skip", defaultHeight: 2.25 }),
+  makeRule({ prefix: "TK", mode: "toeKick", type: "skip", defaultDepth: null }),
 ].sort((a, b) => b.prefix.length - a.prefix.length);
 
 function stripKnownSuffix(body: string) {
@@ -314,7 +306,6 @@ function inferCabinetDimensions(normalizedItem: string): CabinetDimensionResult 
     source: "inferred",
     abcItem: normalizedItem,
     normalizedItem,
-    category: rule.category,
     type: rule.type,
     width,
     height,
@@ -343,7 +334,6 @@ export function resolveCabinetDimensions(item: string): CabinetDimensionResoluti
       source: "database",
       abcItem: record.abcItem,
       normalizedItem,
-      category: record.category,
       type: record.type,
       width: record.width,
       height: record.height,
@@ -364,6 +354,3 @@ export function resolveCabinetDimensions(item: string): CabinetDimensionResoluti
   }
 }
 
-export const cabinetCategories = Array.from(
-  new Set(cabinetCatalog.map((record) => record.category))
-).sort((a, b) => a.localeCompare(b));

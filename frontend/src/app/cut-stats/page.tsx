@@ -132,7 +132,7 @@ export default function CutStats() {
           {loading ? (
             <div className="flex items-center justify-center h-full text-apple-gray text-[15px]">{t("cutStats.loading")}</div>
           ) : top10.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
               <BarChart data={top10} layout="vertical" margin={{ top: 5, right: 30, left: 120, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e5ea" />
                 <XAxis type="number" stroke="#86868b" fontSize={13} tickLine={false} axisLine={false} />

@@ -701,11 +701,14 @@ interface LanguageContextType {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocale] = useState<Locale>(() => {
-    if (typeof window === "undefined") return "en";
+  const [locale, setLocale] = useState<Locale>("en");
+
+  React.useEffect(() => {
     const saved = localStorage.getItem("app_locale") as Locale;
-    return saved && ["en", "zh", "es"].includes(saved) ? saved : "en";
-  });
+    if (saved && ["en", "zh", "es"].includes(saved)) {
+      setLocale(saved);
+    }
+  }, []);
 
   const handleSetLocale = (newLocale: Locale) => {
     setLocale(newLocale);
