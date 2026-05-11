@@ -488,7 +488,7 @@ const CATALOG_EXPORT_COLUMNS: Array<{
 function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
   return [
     RESOLVED_SHEET_HEADERS,
-    ...toExportRows(rows).map((row) => [
+    ...toExportRows(rows.filter((r) => r.status !== "error")).map((row) => [
       row["ABC Item"],
       row.W === "" ? null : row.W,
       row.H === "" ? null : row.H,
@@ -523,7 +523,9 @@ function buildCatalogSheetData(): SheetData {
 function uniqueMissingRows(rows: ResolvedOrderRow[]) {
   const byItem = new Map<string, ResolvedOrderRow>();
   for (const row of rows) {
-    if (!row.needsDatabaseAdd || row.status !== "ready") continue;
+    const isNeedsAdd = row.needsDatabaseAdd && row.status === "ready";
+    const isUnknownItem = row.status === "error" && !!(row.cabinetName || row.abcItem);
+    if (!isNeedsAdd && !isUnknownItem) continue;
     const key = normalizeCabinetItem(row.cabinetName || row.abcItem);
     const existing = byItem.get(key);
     if (existing) {
@@ -808,12 +810,6 @@ export default function StandardCabinetsPage() {
 
   const openSubmitModal = () => {
     if (resolvedRows.length === 0) return;
-    if (uploadStats.error > 0) {
-      const proceed = window.confirm(
-        `${uploadStats.error} 行未能解析尺寸,这些行会以原值进入流水线,可能导致后端报错。继续提交吗?`
-      );
-      if (!proceed) return;
-    }
     setSubmitError(null);
     setSubmitOpen(true);
   };
@@ -928,13 +924,13 @@ export default function StandardCabinetsPage() {
               <button
                 type="button"
                 onClick={() => setExportMenuOpen((open) => !open)}
-                disabled={resolvedRows.length === 0 || uploadStats.error > 0}
+                disabled={resolvedRows.length === 0}
                 className="h-10 px-4 rounded-lg bg-apple-green text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Download size={16} />
                 Export Result
               </button>
-              {exportMenuOpen && resolvedRows.length > 0 && uploadStats.error === 0 && (
+              {exportMenuOpen && resolvedRows.length > 0 && (
                 <div className="absolute right-0 top-11 z-20 w-56 rounded-lg border border-border bg-white shadow-apple overflow-hidden">
                   <button
                     type="button"
