@@ -488,7 +488,7 @@ const CATALOG_EXPORT_COLUMNS: Array<{
 function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
   return [
     RESOLVED_SHEET_HEADERS,
-    ...toExportRows(rows.filter((r) => r.status !== "error")).map((row) => [
+    ...toExportRows(rows.filter((r) => r.status === "ready")).map((row) => [
       row["ABC Item"],
       row.W === "" ? null : row.W,
       row.H === "" ? null : row.H,

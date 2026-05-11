@@ -43,6 +43,19 @@ CREATE TABLE IF NOT EXISTS board_specs (
   updated_at timestamptz DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS cabinet_item_rules (
+  id bigserial PRIMARY KEY,
+  prefix text UNIQUE NOT NULL,
+  cab_type text NOT NULL CHECK (cab_type IN ('base', 'wall', 'tall', 'skip')),
+  cab_shape text NOT NULL DEFAULT 'standard',
+  cut_policy text NOT NULL DEFAULT 'allow' CHECK (cut_policy IN ('allow', 'skip')),
+  skip_reason text,
+  sort_order int NOT NULL DEFAULT 0,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
 -- 1. Inventory table (replaces data/t1_inventory.xlsx)
 CREATE TABLE IF NOT EXISTS inventory (
   id serial PRIMARY KEY,
@@ -171,6 +184,12 @@ CREATE TRIGGER trg_board_specs_updated
   FOR EACH ROW
   EXECUTE FUNCTION update_updated_at();
 
+DROP TRIGGER IF EXISTS trg_cabinet_item_rules_updated ON cabinet_item_rules;
+CREATE TRIGGER trg_cabinet_item_rules_updated
+  BEFORE UPDATE ON cabinet_item_rules
+  FOR EACH ROW
+  EXECUTE FUNCTION update_updated_at();
+
 -- Enable RLS but allow all for now (will tighten later with auth)
 ALTER TABLE inventory ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
@@ -179,6 +198,7 @@ ALTER TABLE inventory_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE box_colors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE material_options ENABLE ROW LEVEL SECURITY;
 ALTER TABLE board_specs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cabinet_item_rules ENABLE ROW LEVEL SECURITY;
 
 -- Permissive policies (open for development)
 DO $$
@@ -204,6 +224,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_board_specs') THEN
     CREATE POLICY allow_all_board_specs ON board_specs FOR ALL USING (true) WITH CHECK (true);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_cabinet_item_rules') THEN
+    CREATE POLICY allow_all_cabinet_item_rules ON cabinet_item_rules FOR ALL USING (true) WITH CHECK (true);
+  END IF;
 END $$;
 
 -- ════════════════════════════════════════════════
@@ -224,6 +247,80 @@ VALUES
   ('Plywood',   'Plywood',    '胶合板',       'Contrachapado', 2),
   ('SolidWood', 'Solid Wood', '实木',         'Madera Maciza', 3)
 ON CONFLICT (key) DO NOTHING;
+
+-- Cabinet Item Rules: longest prefix wins. Only standard + allow rows are cut.
+INSERT INTO cabinet_item_rules (prefix, cab_type, cab_shape, cut_policy, skip_reason, sort_order)
+VALUES
+  ('WAC', 'wall', 'special_diagonal_corner', 'skip', 'Corner wall cabinet requires custom BOM', 10),
+  ('WBC', 'wall', 'special_blind_corner', 'skip', 'Blind corner wall cabinet requires custom BOM', 20),
+  ('WDC', 'wall', 'special_diagonal_corner', 'skip', 'Diagonal corner wall cabinet requires custom BOM', 30),
+  ('WES', 'wall', 'special_end_shelf', 'skip', 'Wall end shelf requires custom BOM', 40),
+  ('WOS', 'wall', 'special_open_shelf', 'skip', 'Wall open shelf requires custom BOM', 50),
+  ('WM', 'wall', 'special_microwave', 'skip', 'Wall microwave cabinet requires custom BOM', 60),
+  ('RFW', 'wall', 'standard', 'allow', NULL, 100),
+  ('WSL', 'wall', 'standard', 'allow', NULL, 110),
+  ('WBF', 'wall', 'standard', 'allow', NULL, 120),
+  ('W', 'wall', 'standard', 'allow', NULL, 1000),
+  ('CSB', 'base', 'special_corner_sink', 'skip', 'Corner sink base requires custom BOM', 200),
+  ('BCB', 'base', 'special_blind_corner', 'skip', 'Blind corner base requires custom BOM', 210),
+  ('LSCB', 'base', 'special_lazy_susan', 'skip', 'Lazy Susan corner base requires custom BOM', 220),
+  ('ESB', 'base', 'special_end_shelf', 'skip', 'Base end shelf requires custom BOM', 230),
+  ('OSB', 'base', 'special_open_shelf', 'skip', 'Base open shelf requires custom BOM', 240),
+  ('MB', 'base', 'special_microwave', 'skip', 'Base microwave cabinet requires custom BOM', 250),
+  ('TCDRB', 'base', 'standard', 'allow', NULL, 300),
+  ('TCFDB', 'base', 'standard', 'allow', NULL, 310),
+  ('FDRSB', 'base', 'standard', 'allow', NULL, 320),
+  ('1DRSB', 'base', 'standard', 'allow', NULL, 330),
+  ('1DRB', 'base', 'standard', 'allow', NULL, 340),
+  ('2DRB', 'base', 'standard', 'allow', NULL, 350),
+  ('3DRB', 'base', 'standard', 'allow', NULL, 360),
+  ('4DB', 'base', 'standard', 'allow', NULL, 370),
+  ('2CDB', 'base', 'standard', 'allow', NULL, 380),
+  ('1CDB', 'base', 'standard', 'allow', NULL, 390),
+  ('FDB', 'base', 'standard', 'allow', NULL, 400),
+  ('SPB', 'base', 'standard', 'allow', NULL, 410),
+  ('VFB', 'base', 'standard', 'allow', NULL, 420),
+  ('VSB', 'base', 'standard', 'allow', NULL, 430),
+  ('VF2D', 'base', 'standard', 'allow', NULL, 440),
+  ('V2D', 'base', 'standard', 'allow', NULL, 450),
+  ('V3D', 'base', 'standard', 'allow', NULL, 460),
+  ('V4D', 'base', 'standard', 'allow', NULL, 470),
+  ('VKD', 'base', 'standard', 'allow', NULL, 480),
+  ('VF', 'base', 'standard', 'allow', NULL, 490),
+  ('V', 'base', 'standard', 'allow', NULL, 500),
+  ('B', 'base', 'standard', 'allow', NULL, 1000),
+  ('SO', 'tall', 'standard', 'allow', NULL, 600),
+  ('DO', 'tall', 'standard', 'allow', NULL, 610),
+  ('TP', 'tall', 'standard', 'allow', NULL, 620),
+  -- Tall panel items: longer prefixes win over generic 'TP' rule above.
+  ('TP1275',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 621),
+  ('TP1296',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 622),
+  ('TP2572',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 623),
+  ('TP2584',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 624),
+  ('TP2590',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 625),
+  ('TP2594',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 626),
+  ('TP2596',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 627),
+  ('TP25108', 'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 628),
+  ('TP3296',  'skip', 'filler_panel', 'skip', 'Tall panel is not a cabinet box', 629),
+  ('FLOATING-SHELF', 'skip', 'accessory', 'skip', 'Floating shelf is not a cabinet box', 700),
+  ('DWP', 'skip', 'filler_panel', 'skip', 'Decorative panel is not a cabinet box', 710),
+  ('RFP', 'skip', 'filler_panel', 'skip', 'Refrigerator panel is not a cabinet box', 720),
+  ('BF', 'skip', 'filler_panel', 'skip', 'Base filler is not a cabinet box', 730),
+  ('BP', 'skip', 'filler_panel', 'skip', 'Base panel is not a cabinet box', 740),
+  ('TF', 'skip', 'filler_panel', 'skip', 'Tall filler is not a cabinet box', 750),
+  ('WF', 'skip', 'filler_panel', 'skip', 'Wall filler is not a cabinet box', 760),
+  ('WP', 'skip', 'filler_panel', 'skip', 'Wall panel is not a cabinet box', 770),
+  ('VP', 'skip', 'filler_panel', 'skip', 'Vanity panel/filler is not a cabinet box', 780),
+  ('IP', 'skip', 'panel', 'skip', 'Panel item is not a cabinet box', 790),
+  ('RT', 'skip', 'accessory', 'skip', 'Roll out tray is not a cabinet box', 800),
+  ('TK', 'skip', 'accessory', 'skip', 'Toe kick is not a cabinet box', 810)
+ON CONFLICT (prefix) DO UPDATE SET
+  cab_type = EXCLUDED.cab_type,
+  cab_shape = EXCLUDED.cab_shape,
+  cut_policy = EXCLUDED.cut_policy,
+  skip_reason = EXCLUDED.skip_reason,
+  sort_order = EXCLUDED.sort_order,
+  is_active = true;
 
 -- Board Specs (edge-band corrected widths; 101.6mm marked non-recoverable)
 INSERT INTO board_specs (board_type, level, name, width, height, thickness, is_raw, is_recoverable, sort_order)

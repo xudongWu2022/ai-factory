@@ -171,6 +171,128 @@ def r1(val: float) -> float:
 
 
 VALID_CABINET_TYPES = ("wall", "base", "tall")
+CUTTABLE_CABINET_TYPES = ("wall", "base", "tall")
+
+DEFAULT_CABINET_ITEM_RULES = [
+    # Special wall cabinets: identify them, but do not generate production parts yet.
+    {"prefix": "WAC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Corner wall cabinet requires custom BOM", "sort_order": 10},
+    {"prefix": "WBC", "cab_type": "wall", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner wall cabinet requires custom BOM", "sort_order": 20},
+    {"prefix": "WDC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Diagonal corner wall cabinet requires custom BOM", "sort_order": 30},
+    {"prefix": "WES", "cab_type": "wall", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Wall end shelf requires custom BOM", "sort_order": 40},
+    {"prefix": "WOS", "cab_type": "wall", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Wall open shelf requires custom BOM", "sort_order": 50},
+    {"prefix": "WM", "cab_type": "wall", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Wall microwave cabinet requires custom BOM", "sort_order": 60},
+    {"prefix": "RFW", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 100},
+    {"prefix": "WSL", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 110},
+    {"prefix": "WBF", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 120},
+    {"prefix": "W", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 1000},
+
+    # Special base cabinets: identify them, but do not generate production parts yet.
+    {"prefix": "CSB", "cab_type": "base", "cab_shape": "special_corner_sink", "cut_policy": "skip", "skip_reason": "Corner sink base requires custom BOM", "sort_order": 200},
+    {"prefix": "BCB", "cab_type": "base", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner base requires custom BOM", "sort_order": 210},
+    {"prefix": "LSCB", "cab_type": "base", "cab_shape": "special_lazy_susan", "cut_policy": "skip", "skip_reason": "Lazy Susan corner base requires custom BOM", "sort_order": 220},
+    {"prefix": "ESB", "cab_type": "base", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Base end shelf requires custom BOM", "sort_order": 230},
+    {"prefix": "OSB", "cab_type": "base", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Base open shelf requires custom BOM", "sort_order": 240},
+    {"prefix": "MB", "cab_type": "base", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Base microwave cabinet requires custom BOM", "sort_order": 250},
+    {"prefix": "TCDRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 300},
+    {"prefix": "TCFDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 310},
+    {"prefix": "FDRSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 320},
+    {"prefix": "1DRSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 330},
+    {"prefix": "1DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 340},
+    {"prefix": "2DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 350},
+    {"prefix": "3DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 360},
+    {"prefix": "4DB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 370},
+    {"prefix": "2CDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 380},
+    {"prefix": "1CDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 390},
+    {"prefix": "FDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 400},
+    {"prefix": "SPB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 410},
+    {"prefix": "VFB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 420},
+    {"prefix": "VSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 430},
+    {"prefix": "VF2D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 440},
+    {"prefix": "V2D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 450},
+    {"prefix": "V3D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 460},
+    {"prefix": "V4D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 470},
+    {"prefix": "VKD", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 480},
+    {"prefix": "VF", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 490},
+    {"prefix": "V", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 500},
+    {"prefix": "B", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 1000},
+
+    # Standard tall cabinets.
+    {"prefix": "SO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 600},
+    {"prefix": "DO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 610},
+    {"prefix": "TP", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 620},
+    # Tall panel items (not cabinet boxes — no depth, no L/R/T suffix).
+    # These longer prefixes take priority over the generic "TP" rule above.
+    {"prefix": "TP1275", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 621},
+    {"prefix": "TP1296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 622},
+    {"prefix": "TP2572", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 623},
+    {"prefix": "TP2584", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 624},
+    {"prefix": "TP2590", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 625},
+    {"prefix": "TP2594", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 626},
+    {"prefix": "TP2596", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 627},
+    {"prefix": "TP25108", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 628},
+    {"prefix": "TP3296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 629},
+
+    # Accessories, fillers, and panels are not cabinet boxes.
+    {"prefix": "FLOATING-SHELF", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Floating shelf is not a cabinet box", "sort_order": 700},
+    {"prefix": "DWP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Decorative panel is not a cabinet box", "sort_order": 710},
+    {"prefix": "RFP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Refrigerator panel is not a cabinet box", "sort_order": 720},
+    {"prefix": "BF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base filler is not a cabinet box", "sort_order": 730},
+    {"prefix": "BP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base panel is not a cabinet box", "sort_order": 740},
+    {"prefix": "TF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall filler is not a cabinet box", "sort_order": 750},
+    {"prefix": "WF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall filler is not a cabinet box", "sort_order": 760},
+    {"prefix": "WP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall panel is not a cabinet box", "sort_order": 770},
+    {"prefix": "VP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Vanity panel/filler is not a cabinet box", "sort_order": 780},
+    {"prefix": "IP", "cab_type": "skip", "cab_shape": "panel", "cut_policy": "skip", "skip_reason": "Panel item is not a cabinet box", "sort_order": 790},
+    {"prefix": "RT", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Roll out tray is not a cabinet box", "sort_order": 800},
+    {"prefix": "TK", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Toe kick is not a cabinet box", "sort_order": 810},
+]
+
+
+def _normalize_rule_prefix(value: str) -> str:
+    return str(value or "").strip().upper()
+
+
+def _sort_cabinet_item_rules(rules: list[dict]) -> list[dict]:
+    return sorted(
+        [r for r in rules if r.get("prefix")],
+        key=lambda r: (len(_normalize_rule_prefix(r.get("prefix", ""))), -int(r.get("sort_order") or 0)),
+        reverse=True,
+    )
+
+
+def load_cabinet_item_rules() -> list[dict]:
+    """Load cabinet classification rules from Supabase, falling back to defaults."""
+    try:
+        from config.supabase_client import supabase
+        result = (
+            supabase.table("cabinet_item_rules")
+            .select("prefix,cab_type,cab_shape,cut_policy,skip_reason,sort_order,is_active")
+            .eq("is_active", True)
+            .execute()
+        )
+        rows = result.data or []
+        if rows:
+            return _sort_cabinet_item_rules(DEFAULT_CABINET_ITEM_RULES + rows)
+    except Exception:
+        pass
+    return _sort_cabinet_item_rules(DEFAULT_CABINET_ITEM_RULES)
+
+
+def resolve_cabinet_item_rule(abc_item: str, rules: list[dict] | None = None) -> dict | None:
+    s = _normalize_rule_prefix(abc_item)
+    if not s:
+        return None
+    for rule in rules or load_cabinet_item_rules():
+        prefix = _normalize_rule_prefix(rule.get("prefix", ""))
+        if prefix and s.startswith(prefix):
+            return {
+                "prefix": prefix,
+                "cab_type": str(rule.get("cab_type", "")).strip().lower(),
+                "cab_shape": str(rule.get("cab_shape", "standard")).strip().lower(),
+                "cut_policy": str(rule.get("cut_policy", "allow")).strip().lower(),
+                "skip_reason": rule.get("skip_reason"),
+            }
+    return None
 
 
 def detect_cabinet_type(abc_item: str) -> str:
@@ -348,6 +470,7 @@ def process_order(order_path: str, output_path: str = None, include_skipped_item
 
     all_parts = []
     skipped_items: list[dict] = []
+    cabinet_item_rules = load_cabinet_item_rules()
 
     def _read_qty(row) -> int:
         try:
@@ -374,18 +497,39 @@ def process_order(order_path: str, output_path: str = None, include_skipped_item
         # Used only for skipped-row reporting before the per-instance loop kicks in
         report_cab_id = item if item else f"C{cab_no}"
 
-        # ── Cabinet Type ──
-        if has_type_col:
+        # ── Cabinet Type / Shape / Cut Policy ──
+        # ABC Item rules are intentionally higher priority than the Excel Type
+        # column so special cabinets cannot be forced into standard production.
+        item_rule = resolve_cabinet_item_rule(item, cabinet_item_rules)
+        cab_shape = "standard"
+        cut_policy = "allow"
+        skip_reason = None
+        matched_prefix = None
+        if item_rule:
+            cab_type = item_rule["cab_type"]
+            cab_shape = item_rule["cab_shape"]
+            cut_policy = item_rule["cut_policy"]
+            skip_reason = item_rule.get("skip_reason")
+            matched_prefix = item_rule.get("prefix")
+        elif has_type_col:
             cab_type = str(row[col_map["Type"]]).strip().lower()
         else:
             cab_type = detect_cabinet_type(item)
 
-        if cab_type not in VALID_CABINET_TYPES:
+        if (
+            cut_policy != "allow"
+            or cab_shape != "standard"
+            or cab_type not in CUTTABLE_CABINET_TYPES
+        ):
             skipped_items.append({
                 "cab_id": report_cab_id,
                 "item": item,
                 "type": cab_type or "(blank)",
+                "shape": cab_shape,
+                "cut_policy": cut_policy,
+                "matched_prefix": matched_prefix,
                 "row": int(idx) + 2,
+                "reason": skip_reason or "Cabinet item is not supported by standard box cutting rules",
             })
             continue
 
@@ -519,9 +663,11 @@ def process_order(order_path: str, output_path: str = None, include_skipped_item
 
     # Skipped-type summary
     if skipped_items:
-        print(f"  SKIPPED: {len(skipped_items)} cabinet(s) with unknown type")
+        print(f"  SKIPPED: {len(skipped_items)} cabinet/item row(s)")
         for s in skipped_items:
-            print(f"    • row {s['row']} {s['cab_id']} (type='{s['type']}')")
+            shape = f", shape='{s['shape']}'" if s.get("shape") else ""
+            reason = f" — {s['reason']}" if s.get("reason") else ""
+            print(f"    • row {s['row']} {s['cab_id']} (type='{s['type']}'{shape}){reason}")
 
     # Per-type summary
     for ctype in ("wall", "base", "tall"):

@@ -1,6 +1,9 @@
 """
-Deploy Supabase schema — run once to create tables.
+Deploy Supabase schema — run once to create tables and seed data.
 Usage: python3 scripts/setup_schema.py
+
+Step 1 (required): paste backend/config/schema.sql into Supabase SQL Editor and run it.
+Step 2 (this script): seeds/updates data rows and creates the storage bucket.
 """
 
 import os
@@ -8,220 +11,11 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 
 from config.supabase_client import supabase, SUPABASE_URL
+from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES
 
-# We'll use the REST API to execute SQL via the Supabase Management API
-# But for simplicity, let's just create tables via the postgrest client
-# by inserting seed data — the tables must be created via SQL first.
-
-# Instead, we use httpx to call the SQL endpoint directly.
-import httpx
-
-SQL_SCHEMA = """
--- ════════════════════════════════════════════════
--- AI Factory — Supabase Schema
--- ════════════════════════════════════════════════
-
--- 0. Box Colors registry (drives non-hard-coded color options)
-CREATE TABLE IF NOT EXISTS box_colors (
-  key text PRIMARY KEY,
-  name_en text NOT NULL,
-  name_zh text NOT NULL,
-  name_es text NOT NULL,
-  hex_color text NOT NULL DEFAULT '#FFFFFF',
-  sort_order int NOT NULL DEFAULT 0,
-  is_active boolean NOT NULL DEFAULT true,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS material_options (
-  key text PRIMARY KEY,
-  name_en text NOT NULL,
-  name_zh text NOT NULL,
-  name_es text NOT NULL,
-  sort_order int NOT NULL DEFAULT 0,
-  is_active boolean NOT NULL DEFAULT true,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS board_specs (
-  id bigserial PRIMARY KEY,
-  board_type text UNIQUE NOT NULL,
-  level text NOT NULL CHECK (level IN ('T0', 'T1')),
-  name text NOT NULL,
-  width float NOT NULL,
-  height float NOT NULL,
-  thickness float NOT NULL DEFAULT 18,
-  is_raw boolean NOT NULL DEFAULT false,
-  is_recoverable boolean NOT NULL DEFAULT false,
-  is_active boolean NOT NULL DEFAULT true,
-  sort_order int NOT NULL DEFAULT 0,
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now()
-);
-
--- 1. Inventory table (replaces data/t1_inventory.xlsx)
-CREATE TABLE IF NOT EXISTS inventory (
-  id serial PRIMARY KEY,
-  board_type text NOT NULL,
-  color text NOT NULL DEFAULT 'WhiteBirch' REFERENCES box_colors(key) ON UPDATE CASCADE,
-  name text NOT NULL,
-  material text DEFAULT 'MDF',
-  category text DEFAULT 'main' CHECK (category IN ('main', 'sub', 'aux')),
-  height float NOT NULL,
-  width float NOT NULL,
-  thickness float DEFAULT 18,
-  stock int NOT NULL DEFAULT 0,
-  threshold int NOT NULL DEFAULT 10,
-  unit text DEFAULT 'pcs',
-  updated_at timestamptz DEFAULT now(),
-  CONSTRAINT inventory_board_type_color_uk UNIQUE (board_type, color)
-);
-
--- 2. Orders table (task queue)
-CREATE TABLE IF NOT EXISTS orders (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  job_id text UNIQUE NOT NULL,
-  filename text,
-  status text DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'cut_done', 'failed')),
-  cut_mode text NOT NULL DEFAULT 'inventory_first' CHECK (cut_mode IN ('inventory_first', 't0_start')),
-  cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency')),
-  trim_loss_mm float DEFAULT 2,
-  cabinets_summary text,
-  utilization float,
-  boards_used int,
-  total_parts int,
-  cut_result_json jsonb,
-  cut_confirmed_at timestamptz,
-  t0_start_requested_at timestamptz,
-  extra_boards_used jsonb DEFAULT '[]',
-  file_url text,
-  created_at timestamptz DEFAULT now(),
-  completed_at timestamptz
-);
-
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS cut_algorithm text;
-ALTER TABLE orders ADD COLUMN IF NOT EXISTS trim_loss_mm float;
-UPDATE orders SET cut_algorithm = 'efficient' WHERE cut_algorithm IS NULL;
-UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL AND cut_algorithm = 'efficient';
-UPDATE orders SET trim_loss_mm = 2 WHERE trim_loss_mm IS NULL;
-ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
-ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
-ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 2;
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'orders_cut_algorithm_check'
-  ) THEN
-    ALTER TABLE orders
-      ADD CONSTRAINT orders_cut_algorithm_check
-      CHECK (cut_algorithm IN ('efficient', 'stack_efficiency'));
-  END IF;
-END $$;
-
--- 3. BOM History table
-CREATE TABLE IF NOT EXISTS bom_history (
-  id serial PRIMARY KEY,
-  job_id text REFERENCES orders(job_id),
-  boards_used int,
-  total_parts int,
-  overall_utilization float,
-  total_waste_mm float,
-  total_cost float DEFAULT 0,
-  created_at timestamptz DEFAULT now()
-);
-
--- 4. Inventory transaction history
-CREATE TABLE IF NOT EXISTS inventory_transactions (
-  id bigserial PRIMARY KEY,
-  order_id uuid REFERENCES orders(id) ON DELETE SET NULL,
-  job_id text,
-  board_type text NOT NULL,
-  color text NOT NULL DEFAULT 'WhiteBirch' REFERENCES box_colors(key) ON UPDATE CASCADE,
-  quantity_delta int NOT NULL,
-  action text NOT NULL CHECK (
-    action IN (
-      'consume_stock',
-      'recover_stock',
-      'revert_consume',
-      'revert_recover',
-      'manual_adjust'
-    )
-  ),
-  notes text,
-  metadata jsonb DEFAULT '{}',
-  created_at timestamptz DEFAULT now()
-);
-
--- Auto-update updated_at on inventory changes
-CREATE OR REPLACE FUNCTION update_updated_at()
-RETURNS TRIGGER AS $$
-BEGIN
-  NEW.updated_at = now();
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS trg_inventory_updated ON inventory;
-CREATE TRIGGER trg_inventory_updated
-  BEFORE UPDATE ON inventory
-  FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at();
-
-DROP TRIGGER IF EXISTS trg_box_colors_updated ON box_colors;
-CREATE TRIGGER trg_box_colors_updated
-  BEFORE UPDATE ON box_colors
-  FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at();
-
-DROP TRIGGER IF EXISTS trg_material_options_updated ON material_options;
-CREATE TRIGGER trg_material_options_updated
-  BEFORE UPDATE ON material_options
-  FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at();
-
-DROP TRIGGER IF EXISTS trg_board_specs_updated ON board_specs;
-CREATE TRIGGER trg_board_specs_updated
-  BEFORE UPDATE ON board_specs
-  FOR EACH ROW
-  EXECUTE FUNCTION update_updated_at();
-
--- Enable RLS but allow all for now (will tighten later with auth)
-ALTER TABLE inventory ENABLE ROW LEVEL SECURITY;
-ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
-ALTER TABLE bom_history ENABLE ROW LEVEL SECURITY;
-ALTER TABLE inventory_transactions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE box_colors ENABLE ROW LEVEL SECURITY;
-ALTER TABLE material_options ENABLE ROW LEVEL SECURITY;
-ALTER TABLE board_specs ENABLE ROW LEVEL SECURITY;
-
--- Permissive policies (open for development)
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_inventory') THEN
-    CREATE POLICY allow_all_inventory ON inventory FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_orders') THEN
-    CREATE POLICY allow_all_orders ON orders FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_bom') THEN
-    CREATE POLICY allow_all_bom ON bom_history FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_inventory_transactions') THEN
-    CREATE POLICY allow_all_inventory_transactions ON inventory_transactions FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_box_colors') THEN
-    CREATE POLICY allow_all_box_colors ON box_colors FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_material_options') THEN
-    CREATE POLICY allow_all_material_options ON material_options FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_board_specs') THEN
-    CREATE POLICY allow_all_board_specs ON board_specs FOR ALL USING (true) WITH CHECK (true);
-  END IF;
-END $$;
-"""
+SCHEMA_SQL_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "backend", "config", "schema.sql"
+)
 
 SEED_BOX_COLORS = [
     {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "sort_order": 1},
@@ -232,6 +26,19 @@ SEED_MATERIAL_OPTIONS = [
     {"key": "MDF",       "name_en": "MDF",        "name_zh": "中密度纤维板", "name_es": "MDF",           "sort_order": 1},
     {"key": "Plywood",   "name_en": "Plywood",    "name_zh": "胶合板",       "name_es": "Contrachapado", "sort_order": 2},
     {"key": "SolidWood", "name_en": "Solid Wood", "name_zh": "实木",         "name_es": "Madera Maciza", "sort_order": 3},
+]
+
+SEED_CABINET_ITEM_RULES = [
+    {
+        "prefix": rule["prefix"],
+        "cab_type": rule["cab_type"],
+        "cab_shape": rule["cab_shape"],
+        "cut_policy": rule["cut_policy"],
+        "skip_reason": rule.get("skip_reason"),
+        "sort_order": rule["sort_order"],
+        "is_active": True,
+    }
+    for rule in DEFAULT_CABINET_ITEM_RULES
 ]
 
 SEED_BOARD_SPECS = [
@@ -358,35 +165,9 @@ def run():
     # Execute SQL schema via Supabase's REST SQL endpoint
     print("📦 Deploying schema to Supabase...")
     
-    resp = httpx.post(
-        f"{SUPABASE_URL}/rest/v1/rpc/",
-        headers={
-            "apikey": service_key,
-            "Authorization": f"Bearer {service_key}",
-            "Content-Type": "application/json",
-        },
-        json={},
-        timeout=30,
-    )
-    
-    # The RPC endpoint won't work for raw SQL. Use the pg endpoint instead.
-    # Let's use the supabase-py client's postgrest to check connectivity,
-    # and run SQL via the SQL HTTP API.
-    
-    sql_url = f"{SUPABASE_URL}/rest/v1/"
-    
-    # Actually, Supabase doesn't expose raw SQL via REST for security.
-    # We need to use the Management API or execute SQL through the dashboard.
-    # Let's write the SQL to a file and give instructions.
-    
-    sql_path = os.path.join(os.path.dirname(__file__), "schema.sql")
-    with open(sql_path, "w") as f:
-        f.write(SQL_SCHEMA)
-    print(f"✅ Schema SQL written to: {sql_path}")
-    print()
-    print("⚡ To deploy, either:")
-    print("   1. Copy/paste the SQL into Supabase Dashboard → SQL Editor → Run")
-    print(f"   2. Or use: supabase db push (if using Supabase CLI)")
+    print("⚡ Step 1 — deploy the schema SQL (if not done yet):")
+    print(f"   Open {SCHEMA_SQL_PATH}")
+    print("   Paste its contents into Supabase Dashboard → SQL Editor → Run")
     print()
     
     # Test connectivity
@@ -406,6 +187,13 @@ def run():
             print(f"✅ Material options ready ({len(SEED_MATERIAL_OPTIONS)} default materials)")
         except Exception as mat_err:
             print(f"⚠️  Material options upsert failed (table may not exist yet): {mat_err}")
+
+        print("📝 Seeding cabinet item rules...")
+        try:
+            supabase.table("cabinet_item_rules").upsert(SEED_CABINET_ITEM_RULES, on_conflict="prefix").execute()
+            print(f"✅ Cabinet item rules ready ({len(SEED_CABINET_ITEM_RULES)} default rules)")
+        except Exception as rule_err:
+            print(f"⚠️  Cabinet item rules upsert failed (table may not exist yet): {rule_err}")
 
         print("📝 Seeding board specs...")
         try:

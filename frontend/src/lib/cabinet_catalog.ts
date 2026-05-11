@@ -1,6 +1,7 @@
 import rawCatalog from "@/lib/cabinet_catalog_data.json";
 
 export type CabinetCatalogType = "base" | "wall" | "tall" | "skip";
+export type CabinetCutPolicy = "allow" | "skip";
 
 export interface CabinetCatalogRecord {
   abcItem: string;
@@ -38,10 +39,14 @@ export interface CabinetDimensionResult {
   abcItem: string;
   normalizedItem: string;
   type?: CabinetCatalogType;
+  cabShape?: string;
+  cutPolicy?: CabinetCutPolicy;
+  skipReason?: string | null;
   width: number;
   height: number;
   depth: number | null;
   matchedPrefix?: string;
+  matchedClassificationPrefix?: string;
   ignoredSuffix?: string | null;
   record?: CabinetCatalogRecord;
 }
@@ -71,6 +76,15 @@ interface CabinetRule {
   type: CabinetCatalogType;
   defaultHeight?: number;
   defaultDepth?: number | null;
+}
+
+interface CabinetClassificationRule {
+  prefix: string;
+  type: CabinetCatalogType;
+  cabShape: string;
+  cutPolicy: CabinetCutPolicy;
+  skipReason?: string | null;
+  sortOrder: number;
 }
 
 export const cabinetCatalog = rawCatalog as CabinetCatalogRecord[];
@@ -135,6 +149,66 @@ const ruleDefinitions: CabinetRule[] = [
   makeRule({ prefix: "FLOATING-SHELF ", mode: "floatingShelf", type: "skip", defaultHeight: 2.25 }),
   makeRule({ prefix: "TK", mode: "toeKick", type: "skip", defaultDepth: null }),
 ].sort((a, b) => b.prefix.length - a.prefix.length);
+
+const classificationRules = ([
+  { prefix: "WAC", type: "wall", cabShape: "special_diagonal_corner", cutPolicy: "skip", skipReason: "Corner wall cabinet requires custom BOM", sortOrder: 10 },
+  { prefix: "WBC", type: "wall", cabShape: "special_blind_corner", cutPolicy: "skip", skipReason: "Blind corner wall cabinet requires custom BOM", sortOrder: 20 },
+  { prefix: "WDC", type: "wall", cabShape: "special_diagonal_corner", cutPolicy: "skip", skipReason: "Diagonal corner wall cabinet requires custom BOM", sortOrder: 30 },
+  { prefix: "WES", type: "wall", cabShape: "special_end_shelf", cutPolicy: "skip", skipReason: "Wall end shelf requires custom BOM", sortOrder: 40 },
+  { prefix: "WOS", type: "wall", cabShape: "special_open_shelf", cutPolicy: "skip", skipReason: "Wall open shelf requires custom BOM", sortOrder: 50 },
+  { prefix: "WM", type: "wall", cabShape: "special_microwave", cutPolicy: "skip", skipReason: "Wall microwave cabinet requires custom BOM", sortOrder: 60 },
+  { prefix: "RFW", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 100 },
+  { prefix: "WSL", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 110 },
+  { prefix: "WBF", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 120 },
+  { prefix: "W", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 1000 },
+  { prefix: "CSB", type: "base", cabShape: "special_corner_sink", cutPolicy: "skip", skipReason: "Corner sink base requires custom BOM", sortOrder: 200 },
+  { prefix: "BCB", type: "base", cabShape: "special_blind_corner", cutPolicy: "skip", skipReason: "Blind corner base requires custom BOM", sortOrder: 210 },
+  { prefix: "LSCB", type: "base", cabShape: "special_lazy_susan", cutPolicy: "skip", skipReason: "Lazy Susan corner base requires custom BOM", sortOrder: 220 },
+  { prefix: "ESB", type: "base", cabShape: "special_end_shelf", cutPolicy: "skip", skipReason: "Base end shelf requires custom BOM", sortOrder: 230 },
+  { prefix: "OSB", type: "base", cabShape: "special_open_shelf", cutPolicy: "skip", skipReason: "Base open shelf requires custom BOM", sortOrder: 240 },
+  { prefix: "MB", type: "base", cabShape: "special_microwave", cutPolicy: "skip", skipReason: "Base microwave cabinet requires custom BOM", sortOrder: 250 },
+  { prefix: "TCDRB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 300 },
+  { prefix: "TCFDB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 310 },
+  { prefix: "FDRSB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 320 },
+  { prefix: "1DRSB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 330 },
+  { prefix: "1DRB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 340 },
+  { prefix: "2DRB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 350 },
+  { prefix: "3DRB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 360 },
+  { prefix: "4DB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 370 },
+  { prefix: "2CDB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 380 },
+  { prefix: "1CDB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 390 },
+  { prefix: "FDB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 400 },
+  { prefix: "SPB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 410 },
+  { prefix: "VFB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 420 },
+  { prefix: "VSB", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 430 },
+  { prefix: "VF2D", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 440 },
+  { prefix: "V2D", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 450 },
+  { prefix: "V3D", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 460 },
+  { prefix: "V4D", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 470 },
+  { prefix: "VKD", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 480 },
+  { prefix: "VF", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 490 },
+  { prefix: "V", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 500 },
+  { prefix: "B", type: "base", cabShape: "standard", cutPolicy: "allow", sortOrder: 1000 },
+  { prefix: "SO", type: "tall", cabShape: "standard", cutPolicy: "allow", sortOrder: 600 },
+  { prefix: "DO", type: "tall", cabShape: "standard", cutPolicy: "allow", sortOrder: 610 },
+  { prefix: "TP", type: "tall", cabShape: "standard", cutPolicy: "allow", sortOrder: 620 },
+  { prefix: "FLOATING-SHELF", type: "skip", cabShape: "accessory", cutPolicy: "skip", skipReason: "Floating shelf is not a cabinet box", sortOrder: 700 },
+  { prefix: "DWP", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Decorative panel is not a cabinet box", sortOrder: 710 },
+  { prefix: "RFP", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Refrigerator panel is not a cabinet box", sortOrder: 720 },
+  { prefix: "BF", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Base filler is not a cabinet box", sortOrder: 730 },
+  { prefix: "BP", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Base panel is not a cabinet box", sortOrder: 740 },
+  { prefix: "TF", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Tall filler is not a cabinet box", sortOrder: 750 },
+  { prefix: "WF", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Wall filler is not a cabinet box", sortOrder: 760 },
+  { prefix: "WP", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Wall panel is not a cabinet box", sortOrder: 770 },
+  { prefix: "VP", type: "skip", cabShape: "filler_panel", cutPolicy: "skip", skipReason: "Vanity panel/filler is not a cabinet box", sortOrder: 780 },
+  { prefix: "IP", type: "skip", cabShape: "panel", cutPolicy: "skip", skipReason: "Panel item is not a cabinet box", sortOrder: 790 },
+  { prefix: "RT", type: "skip", cabShape: "accessory", cutPolicy: "skip", skipReason: "Roll out tray is not a cabinet box", sortOrder: 800 },
+  { prefix: "TK", type: "skip", cabShape: "accessory", cutPolicy: "skip", skipReason: "Toe kick is not a cabinet box", sortOrder: 810 },
+] as CabinetClassificationRule[]).sort((a, b) => b.prefix.length - a.prefix.length || a.sortOrder - b.sortOrder);
+
+function resolveClassification(normalizedItem: string) {
+  return classificationRules.find((candidate) => normalizedItem.startsWith(candidate.prefix));
+}
 
 function stripKnownSuffix(body: string) {
   for (const suffix of nonDimensionSuffixes) {
@@ -328,22 +402,35 @@ export function resolveCabinetDimensions(item: string): CabinetDimensionResoluti
   }
 
   const record = databaseIndex.get(normalizedItem);
+  const classification = resolveClassification(normalizedItem);
   if (record) {
     return {
       resolved: true,
       source: "database",
       abcItem: record.abcItem,
       normalizedItem,
-      type: record.type,
+      type: classification?.type ?? record.type,
+      cabShape: classification?.cabShape ?? "standard",
+      cutPolicy: classification?.cutPolicy ?? (record.type === "skip" ? "skip" : "allow"),
+      skipReason: classification?.skipReason ?? null,
       width: record.width,
       height: record.height,
       depth: record.depth,
+      matchedClassificationPrefix: classification?.prefix,
       record,
     };
   }
 
   try {
-    return inferCabinetDimensions(normalizedItem);
+    const inferred = inferCabinetDimensions(normalizedItem);
+    return {
+      ...inferred,
+      type: classification?.type ?? inferred.type,
+      cabShape: classification?.cabShape ?? "standard",
+      cutPolicy: classification?.cutPolicy ?? (inferred.type === "skip" ? "skip" : "allow"),
+      skipReason: classification?.skipReason ?? null,
+      matchedClassificationPrefix: classification?.prefix,
+    };
   } catch (error) {
     return {
       resolved: false,
@@ -353,4 +440,3 @@ export function resolveCabinetDimensions(item: string): CabinetDimensionResoluti
     };
   }
 }
-
