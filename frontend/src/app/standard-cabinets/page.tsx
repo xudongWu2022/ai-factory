@@ -204,7 +204,7 @@ function resolveOrderRows(
       const cabinetName = unstandardCabinetName || abcItem;
       const cabinetNo = asText(readCell(row, ["Cabinet No.", "Cabinet No", "No.", "No", "柜号"])) || String(index + 1);
       const qty = asQty(readCell(row, ["Qty", "Quantity", "Count", "数量"]));
-      const boxColor = asText(readCell(row, ["Box Color", "BoxColor", "Color", "颜色", "箱体颜色"])) || "WhiteBirch";
+      const boxColor = asText(readCell(row, ["Box Color", "BoxColor", "Color", "颜色", "箱体颜色"]));
       const inputWidth = asOptionalNumber(readCell(row, ["W", "W\"", "Width", "宽", "宽度"]));
       const inputHeight = asOptionalNumber(readCell(row, ["H", "H\"", "Height", "高", "高度"]));
       const inputDepth = asOptionalNumber(readCell(row, ["D", "D\"", "Depth", "深", "深度"]));
@@ -537,12 +537,15 @@ function uniqueMissingRows(rows: ResolvedOrderRow[]) {
 
 function buildMissingDraft(row: ResolvedOrderRow): MissingCabinetDraft {
   const record = recordForDetails(row);
+  const resolvedType = row.type || record?.type || "wall";
+  const hasDepth = (row.depth !== null && row.depth !== "") || record?.depth != null;
+  const cabinetNeedsDepth = ["base", "wall", "tall"].includes(resolvedType) && !hasDepth;
   return {
     id: `${row.rowNumber}-${row.cabinetName || row.abcItem}`,
     selected: true,
     abcItem: row.abcItem,
     unstandardCabinetName: row.unstandardCabinetName,
-    type: row.type || record?.type || "wall",
+    type: cabinetNeedsDepth ? "" : resolvedType,
     width: toDraftText(row.width),
     height: toDraftText(row.height),
     depth: toDraftText(row.depth),
@@ -569,6 +572,7 @@ function draftToCatalogRecord(draft: MissingCabinetDraft): CabinetCatalogRecord 
   const depth = parseDraftNumber(draft.depth);
   if (!abcItem || width === null || height === null) return null;
   if (!["base", "wall", "tall", "skip"].includes(draft.type)) return null;
+  if (["base", "wall", "tall"].includes(draft.type) && depth === null) return null;
 
   return {
     abcItem,
@@ -1442,6 +1446,7 @@ function MissingCabinetModal({
                       onChange={(event) => onChange(draft.id, "type", event.target.value)}
                       className="h-8 w-full rounded-md border border-border bg-white px-2 text-[12px] outline-none focus:border-apple-blue"
                     >
+                      <option value="" disabled>-- select --</option>
                       <option value="base">base</option>
                       <option value="wall">wall</option>
                       <option value="tall">tall</option>
