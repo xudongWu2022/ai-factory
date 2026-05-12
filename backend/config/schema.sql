@@ -373,3 +373,27 @@ SELECT
 FROM production_colors
 CROSS JOIN sizes
 ON CONFLICT (board_type, color) DO NOTHING;
+
+-- ════════════════════════════════════════════════
+-- Cutting Stats (per-part records written on cut confirm)
+-- ════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS cutting_stats (
+  id bigserial PRIMARY KEY,
+  job_id text REFERENCES orders(job_id) ON DELETE CASCADE,
+  board_type text NOT NULL,
+  t2_height float NOT NULL,
+  t2_width float NOT NULL,
+  component text DEFAULT '',
+  cab_id text DEFAULT '',
+  quantity int NOT NULL DEFAULT 1,
+  created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE cutting_stats ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'allow_all_cutting_stats') THEN
+    CREATE POLICY allow_all_cutting_stats ON cutting_stats FOR ALL USING (true) WITH CHECK (true);
+  END IF;
+END $$;
