@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useMemo, useState, Fragment, useEffect } from "react";
+import { useCallback, useMemo, useState, Fragment, useEffect } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -40,8 +40,11 @@ interface ResolvedOrderRow {
   height: number | "";
   depth: number | "";
   qty: number;
+  doorQty: number;
+  hingeQty: number;
   adjustableShelfQty: number;
   fixedShelfQty: number;
+  drawerQty: number;
   boxColor: string;
   type: string;
   source: string;
@@ -51,6 +54,21 @@ interface ResolvedOrderRow {
   status: ResolvedOrderStatus;
   message: string;
 }
+
+type EditablePreviewQuantityField =
+  | "doorQty"
+  | "hingeQty"
+  | "adjustableShelfQty"
+  | "fixedShelfQty"
+  | "drawerQty";
+
+const EDITABLE_PREVIEW_QUANTITY_FIELDS: EditablePreviewQuantityField[] = [
+  "doorQty",
+  "hingeQty",
+  "adjustableShelfQty",
+  "fixedShelfQty",
+  "drawerQty",
+];
 
 interface MissingCabinetDraft {
   id: string;
@@ -75,6 +93,20 @@ interface MissingCabinetDraft {
   boxColor: string;
   specialHardware: string;
 }
+
+interface StandardCabinetOrderDraft {
+  id: string;
+  filename: string;
+  createdAt: string;
+  uploadRows: Record<string, unknown>[];
+  resolvedRows: ResolvedOrderRow[];
+  originalResolvedRows: ResolvedOrderRow[];
+  standardResolvedRows: ResolvedOrderRow[];
+  missingDrafts: MissingCabinetDraft[];
+  submittedJobId?: string | null;
+}
+
+const ORDER_DRAFTS_STORAGE_KEY = "standard-cabinet-order-drafts-v1";
 
 function formatInches(value: number | null) {
   if (value === null) return "N/A";
@@ -124,6 +156,25 @@ function asQty(value: unknown) {
   const parsed = Number(asText(value));
   if (!Number.isFinite(parsed) || parsed <= 0) return 1;
   return Math.max(1, Math.floor(parsed));
+}
+
+function asOptionalCount(value: unknown) {
+  const text = asText(value);
+  if (!text) return { hasValue: false, value: null };
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) return { hasValue: false, value: null };
+  return { hasValue: true, value: Math.max(0, Math.floor(parsed)) };
+}
+
+function asCount(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
+function parsePreviewCount(value: string) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.floor(parsed));
 }
 
 function asOptionalNumber(value: unknown) {
@@ -183,10 +234,86 @@ function parseDraftNumber(value: string, fallback: number | null = null) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function loadStoredOrderDrafts(): StandardCabinetOrderDraft[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(ORDER_DRAFTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((draft) =>
+        Boolean(
+          draft &&
+          typeof draft === "object" &&
+          typeof draft.id === "string" &&
+          typeof draft.filename === "string" &&
+          Array.isArray(draft.resolvedRows)
+        )
+      )
+      .map((draft) => {
+        const typed = draft as Partial<StandardCabinetOrderDraft> & Pick<StandardCabinetOrderDraft, "id" | "filename" | "resolvedRows">;
+        return {
+          id: typed.id,
+          filename: typed.filename,
+          createdAt: typed.createdAt || new Date().toISOString(),
+          uploadRows: Array.isArray(typed.uploadRows) ? typed.uploadRows : [],
+          resolvedRows: typed.resolvedRows,
+          originalResolvedRows: Array.isArray(typed.originalResolvedRows) ? typed.originalResolvedRows : typed.resolvedRows,
+          standardResolvedRows: Array.isArray(typed.standardResolvedRows) ? typed.standardResolvedRows : typed.resolvedRows,
+          missingDrafts: Array.isArray(typed.missingDrafts) ? typed.missingDrafts : [],
+          submittedJobId: typed.submittedJobId ?? null,
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+function storeOrderDrafts(drafts: StandardCabinetOrderDraft[]) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(ORDER_DRAFTS_STORAGE_KEY, JSON.stringify(drafts));
+}
+
+function summarizeDraftRows(rows: ResolvedOrderRow[]) {
+  return rows.reduce(
+    (acc, row) => {
+      acc.total += 1;
+      acc[row.status] += 1;
+      if (row.needsDatabaseAdd) acc.missingDatabase += 1;
+      return acc;
+    },
+    { total: 0, ready: 0, skip: 0, error: 0, missingDatabase: 0 }
+  );
+}
+
+function formatDraftTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function hasPreviewRowEdits(row: ResolvedOrderRow, original?: ResolvedOrderRow) {
+  if (!original) return false;
+  return EDITABLE_PREVIEW_QUANTITY_FIELDS.some((field) => row[field] !== original[field]);
+}
+
+function countPreviewRowEdits(rows: ResolvedOrderRow[], originalRows: ResolvedOrderRow[]) {
+  const originals = new Map(originalRows.map((row) => [row.rowNumber, row]));
+  return rows.reduce((count, row) => count + (hasPreviewRowEdits(row, originals.get(row.rowNumber)) ? 1 : 0), 0);
+}
+
 function resolveOrderRows(
   rows: Record<string, unknown>[],
-  resolver: (item: string) => CabinetDimensionResolution = resolveCabinetDimensions
+  resolver: (item: string) => CabinetDimensionResolution = resolveCabinetDimensions,
+  options: { applyQuantityOverrides?: boolean } = {}
 ) {
+  const applyQuantityOverrides = options.applyQuantityOverrides ?? true;
   return rows
     .map((row, index): ResolvedOrderRow => {
       const abcItem = asText(readCell(row, ["ABC Item", "ABCItem", "Item", "SKU"]));
@@ -208,6 +335,11 @@ function resolveOrderRows(
       const inputWidth = asOptionalNumber(readCell(row, ["W", "W\"", "Width", "宽", "宽度"]));
       const inputHeight = asOptionalNumber(readCell(row, ["H", "H\"", "Height", "高", "高度"]));
       const inputDepth = asOptionalNumber(readCell(row, ["D", "D\"", "Depth", "深", "深度"]));
+      const inputDoorQty = asOptionalCount(readCell(row, ["Door Qty", "DoorQty", "Door", "门数"]));
+      const inputHingeQty = asOptionalCount(readCell(row, ["Hinge Qty", "HingeQty", "Hinge", "铰链数量"]));
+      const inputAdjustableShelfQty = asOptionalCount(readCell(row, ["Adjustable Shelf Qty", "AdjustableShelfQty", "Adj Shelf", "活动层板数量"]));
+      const inputFixedShelfQty = asOptionalCount(readCell(row, ["Fixed Shelf Qty", "FixedShelfQty", "Fixed Shelf", "固定层板数量"]));
+      const inputDrawerQty = asOptionalCount(readCell(row, ["Drawer Qty", "DrawerQty", "Drawer", "抽屉数量"]));
 
       if (shouldSkipByCabinetName(cabinetName)) {
         return {
@@ -220,8 +352,11 @@ function resolveOrderRows(
           height: "",
           depth: 0,
           qty,
-          adjustableShelfQty: 0,
-          fixedShelfQty: 0,
+          doorQty: applyQuantityOverrides ? inputDoorQty.value ?? 0 : 0,
+          hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? 0 : 0,
+          adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? 0 : 0,
+          fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
+          drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
           type: "skip",
           source: "input",
@@ -242,8 +377,11 @@ function resolveOrderRows(
           height: "",
           depth: "",
           qty,
-          adjustableShelfQty: 0,
-          fixedShelfQty: 0,
+          doorQty: applyQuantityOverrides ? inputDoorQty.value ?? 0 : 0,
+          hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? 0 : 0,
+          adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? 0 : 0,
+          fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
+          drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
           type: "",
           source: "",
@@ -264,8 +402,11 @@ function resolveOrderRows(
           height: inputHeight.value ?? "",
           depth: 0,
           qty,
-          adjustableShelfQty: 0,
-          fixedShelfQty: 0,
+          doorQty: applyQuantityOverrides ? inputDoorQty.value ?? 0 : 0,
+          hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? 0 : 0,
+          adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? 0 : 0,
+          fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
+          drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
           type: "skip",
           source: "input",
@@ -287,8 +428,11 @@ function resolveOrderRows(
           height: "",
           depth: "",
           qty,
-          adjustableShelfQty: 0,
-          fixedShelfQty: 0,
+          doorQty: applyQuantityOverrides ? inputDoorQty.value ?? 0 : 0,
+          hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? 0 : 0,
+          adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? 0 : 0,
+          fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
+          drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
           type: "",
           source: "",
@@ -303,6 +447,11 @@ function resolveOrderRows(
       const originalRecord =
         originalResolution?.resolved ? originalResolution.record : undefined;
       const needsDatabaseAdd = resolution.source === "inferred" && resolution.type !== "skip";
+      const standardDoorQty = asCount(resolution.record?.doorQty ?? originalRecord?.doorQty);
+      const standardHingeQty = asCount(resolution.record?.hingeQty ?? originalRecord?.hingeQty);
+      const standardAdjustableShelfQty = asCount(resolution.record?.adjustableShelfQty ?? originalRecord?.adjustableShelfQty);
+      const standardFixedShelfQty = asCount(resolution.record?.fixedShelfQty ?? originalRecord?.fixedShelfQty);
+      const standardDrawerQty = asCount(resolution.record?.drawerQty ?? originalRecord?.drawerQty);
 
       return {
         rowNumber: index + 2,
@@ -314,8 +463,11 @@ function resolveOrderRows(
         height: inputHeight.value ?? resolution.height,
         depth: inputDepth.value ?? resolution.depth ?? "",
         qty,
-        adjustableShelfQty: resolution.record?.adjustableShelfQty ?? originalRecord?.adjustableShelfQty ?? 0,
-        fixedShelfQty: resolution.record?.fixedShelfQty ?? originalRecord?.fixedShelfQty ?? 0,
+        doorQty: applyQuantityOverrides ? inputDoorQty.value ?? standardDoorQty : standardDoorQty,
+        hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? standardHingeQty : standardHingeQty,
+        adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? standardAdjustableShelfQty : standardAdjustableShelfQty,
+        fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? standardFixedShelfQty : standardFixedShelfQty,
+        drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? standardDrawerQty : standardDrawerQty,
         boxColor,
         type: resolution.type ?? "",
         source: resolution.source,
@@ -340,8 +492,11 @@ function toExportRows(rows: ResolvedOrderRow[]) {
     H: row.height,
     D: row.depth,
     Qty: row.qty,
+    "Door Qty": row.doorQty,
+    "Hinge Qty": row.hingeQty,
     "Adjustable Shelf Qty": row.adjustableShelfQty,
     "Fixed Shelf Qty": row.fixedShelfQty,
+    "Drawer Qty": row.drawerQty,
     "Box Color": row.boxColor,
     Type: row.type,
   }));
@@ -369,11 +524,11 @@ function toDetailedExportRows(rows: ResolvedOrderRow[]) {
       'H"': asExportValue(row.height),
       'D"': asExportValue(row.depth),
       Qty: row.qty,
-      "Door Qty": record?.doorQty ?? null,
-      "Hinge Qty": record?.hingeQty ?? null,
+      "Door Qty": row.doorQty,
+      "Hinge Qty": row.hingeQty,
       "Adjustable Shelf Qty": row.adjustableShelfQty,
       "Fixed Shelf Qty": row.fixedShelfQty,
-      "Drawer Qty": record?.drawerQty ?? null,
+      "Drawer Qty": row.drawerQty,
       "Door Panel Area": record?.doorPlankArea ?? null,
       "Box Area": record?.boxFaceArea ?? null,
       "Edge banding Length": combinedEdgeBanding(record),
@@ -391,8 +546,11 @@ const RESOLVED_SHEET_HEADERS = [
   "H",
   "D",
   "Qty",
+  "Door Qty",
+  "Hinge Qty",
   "Adjustable Shelf Qty",
   "Fixed Shelf Qty",
+  "Drawer Qty",
   "Box Color",
   "Type",
 ];
@@ -403,8 +561,11 @@ const RESOLVED_SHEET_COLUMNS = [
   { width: 8 },
   { width: 8 },
   { width: 8 },
+  { width: 10 },
+  { width: 11 },
   { width: 22 },
   { width: 18 },
+  { width: 11 },
   { width: 16 },
   { width: 10 },
 ];
@@ -494,8 +655,11 @@ function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
       row.H === "" ? null : row.H,
       row.D === "" ? null : row.D,
       row.Qty,
+      row["Door Qty"],
+      row["Hinge Qty"],
       row["Adjustable Shelf Qty"],
       row["Fixed Shelf Qty"],
+      row["Drawer Qty"],
       row["Box Color"],
       row.Type,
     ]),
@@ -554,8 +718,8 @@ function buildMissingDraft(row: ResolvedOrderRow): MissingCabinetDraft {
     qty: toDraftText(row.qty),
     doorQty: toDraftText(record?.doorQty),
     hingeQty: toDraftText(record?.hingeQty),
-    adjustableShelfQty: toDraftText(row.adjustableShelfQty),
-    fixedShelfQty: toDraftText(row.fixedShelfQty),
+    adjustableShelfQty: toDraftText(record?.adjustableShelfQty),
+    fixedShelfQty: toDraftText(record?.fixedShelfQty),
     drawerQty: toDraftText(record?.drawerQty),
     doorPanelArea: toDraftText(record?.doorPlankArea),
     boxArea: toDraftText(record?.boxFaceArea),
@@ -614,9 +778,13 @@ export default function StandardCabinetsPage() {
   const rowsPerPage = 150;
   const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [resolvedRows, setResolvedRows] = useState<ResolvedOrderRow[]>([]);
+  const [originalResolvedRows, setOriginalResolvedRows] = useState<ResolvedOrderRow[]>([]);
+  const [standardResolvedRows, setStandardResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
   const [uploadName, setUploadName] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [orderDrafts, setOrderDrafts] = useState<StandardCabinetOrderDraft[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [addedCatalogRecords, setAddedCatalogRecords] = useState<CabinetCatalogRecord[]>([]);
   const [missingPromptOpen, setMissingPromptOpen] = useState(false);
   const [missingReviewOpen, setMissingReviewOpen] = useState(false);
@@ -652,6 +820,71 @@ export default function StandardCabinetsPage() {
   useEffect(() => {
     setCurrentPage(1);
   }, [query, selectedType]);
+
+  const loadDraftIntoEditor = useCallback((draft: StandardCabinetOrderDraft) => {
+    setActiveDraftId(draft.id);
+    setUploadName(draft.filename);
+    setUploadRows(draft.uploadRows);
+    setResolvedRows(draft.resolvedRows);
+    setOriginalResolvedRows(draft.originalResolvedRows);
+    setStandardResolvedRows(draft.standardResolvedRows);
+    setMissingDrafts(draft.missingDrafts);
+    setMissingPromptOpen(draft.missingDrafts.length > 0);
+    setMissingReviewOpen(false);
+    setMissingSaveError(null);
+    setSubmittedJobId(draft.submittedJobId ?? null);
+    setSubmitError(null);
+    setExportMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const drafts = loadStoredOrderDrafts();
+    setOrderDrafts(drafts);
+    if (drafts.length > 0) {
+      loadDraftIntoEditor(drafts[0]);
+    }
+  }, [loadDraftIntoEditor]);
+
+  const replaceOrderDrafts = (updater: (drafts: StandardCabinetOrderDraft[]) => StandardCabinetOrderDraft[]) => {
+    setOrderDrafts((drafts) => {
+      const nextDrafts = updater(drafts);
+      storeOrderDrafts(nextDrafts);
+      return nextDrafts;
+    });
+  };
+
+  const updateActiveDraft = (updates: Partial<StandardCabinetOrderDraft>) => {
+    if (!activeDraftId) return;
+    replaceOrderDrafts((drafts) =>
+      drafts.map((draft) => (draft.id === activeDraftId ? { ...draft, ...updates } : draft))
+    );
+  };
+
+  const handleSelectDraft = (draftId: string) => {
+    const draft = orderDrafts.find((candidate) => candidate.id === draftId);
+    if (draft) loadDraftIntoEditor(draft);
+  };
+
+  const handleDeleteDraft = (draftId: string) => {
+    replaceOrderDrafts((drafts) => drafts.filter((draft) => draft.id !== draftId));
+    if (activeDraftId !== draftId) return;
+    const remaining = orderDrafts.filter((draft) => draft.id !== draftId);
+    if (remaining.length > 0) {
+      loadDraftIntoEditor(remaining[0]);
+      return;
+    }
+    setActiveDraftId(null);
+    setUploadName("");
+    setUploadRows([]);
+    setResolvedRows([]);
+    setOriginalResolvedRows([]);
+    setStandardResolvedRows([]);
+    setMissingDrafts([]);
+    setMissingPromptOpen(false);
+    setMissingReviewOpen(false);
+    setSubmittedJobId(null);
+  };
+
   const resolution = useMemo(
     () => (trimmedQuery ? catalogResolver(trimmedQuery) : null),
     [catalogResolver, trimmedQuery]
@@ -685,7 +918,34 @@ export default function StandardCabinetsPage() {
       { total: 0, ready: 0, skip: 0, error: 0, missingDatabase: 0 }
     );
   }, [resolvedRows]);
-  const missingRows = useMemo(() => uniqueMissingRows(resolvedRows), [resolvedRows]);
+  const databaseSourceRows = standardResolvedRows.length > 0 ? standardResolvedRows : resolvedRows;
+  const missingRows = useMemo(() => uniqueMissingRows(databaseSourceRows), [databaseSourceRows]);
+  const originalRowByNumber = useMemo(() => {
+    return new Map(originalResolvedRows.map((row) => [row.rowNumber, row]));
+  }, [originalResolvedRows]);
+  const editedRowCount = useMemo(() => {
+    return countPreviewRowEdits(resolvedRows, originalResolvedRows);
+  }, [originalResolvedRows, resolvedRows]);
+  const reviewRows = useMemo(() => {
+    return [...resolvedRows].sort((a, b) => {
+      const aEdited = hasPreviewRowEdits(a, originalRowByNumber.get(a.rowNumber));
+      const bEdited = hasPreviewRowEdits(b, originalRowByNumber.get(b.rowNumber));
+      if (aEdited !== bEdited) return aEdited ? -1 : 1;
+      return a.rowNumber - b.rowNumber;
+    });
+  }, [originalRowByNumber, resolvedRows]);
+  const reviewDrafts = useMemo(() => {
+    return orderDrafts
+      .map((draft, index) => ({
+        draft,
+        index,
+        editedCount: countPreviewRowEdits(draft.resolvedRows, draft.originalResolvedRows),
+      }))
+      .sort((a, b) => {
+        if ((a.editedCount > 0) !== (b.editedCount > 0)) return a.editedCount > 0 ? -1 : 1;
+        return a.index - b.index;
+      });
+  }, [orderDrafts]);
 
   const handleOrderUpload = async (file: File | null) => {
     if (!file) return;
@@ -715,19 +975,97 @@ export default function StandardCabinetsPage() {
         return acc;
       }, []);
 
-      const resolved = resolveOrderRows(rows, catalogResolver);
+      const resolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: true });
+      const standardResolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: false });
       if (resolved.length === 0) throw new Error("No rows found");
-      const missing = uniqueMissingRows(resolved);
+      const missing = uniqueMissingRows(standardResolved);
+      const nextMissingDrafts = missing.map(buildMissingDraft);
+      const draft: StandardCabinetOrderDraft = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        filename: file.name,
+        createdAt: new Date().toISOString(),
+        uploadRows: rows,
+        resolvedRows: resolved,
+        originalResolvedRows: resolved,
+        standardResolvedRows: standardResolved,
+        missingDrafts: nextMissingDrafts,
+        submittedJobId: null,
+      };
+      replaceOrderDrafts((drafts) => [draft, ...drafts]);
+      setActiveDraftId(draft.id);
       setUploadRows(rows);
       setResolvedRows(resolved);
-      setMissingDrafts(missing.map(buildMissingDraft));
+      setOriginalResolvedRows(resolved);
+      setStandardResolvedRows(standardResolved);
+      setMissingDrafts(nextMissingDrafts);
       setMissingPromptOpen(missing.length > 0);
+      setSubmittedJobId(null);
     } catch (error) {
+      setActiveDraftId(null);
       setUploadRows([]);
       setResolvedRows([]);
+      setOriginalResolvedRows([]);
+      setStandardResolvedRows([]);
       setMissingDrafts([]);
+      setSubmittedJobId(null);
       setUploadError(error instanceof Error ? error.message : "Unable to read Excel file");
     }
+  };
+
+  const updatePreviewQuantity = (
+    rowNumber: number,
+    field: EditablePreviewQuantityField,
+    value: string
+  ) => {
+    const nextValue = parsePreviewCount(value);
+    setResolvedRows((rows) =>
+      {
+        const nextRows = rows.map((row) => (row.rowNumber === rowNumber ? { ...row, [field]: nextValue } : row));
+        updateActiveDraft({ resolvedRows: nextRows });
+        return nextRows;
+      }
+    );
+  };
+
+  const resetPreviewRow = (rowNumber: number) => {
+    const original = originalRowByNumber.get(rowNumber);
+    if (!original) return;
+    setResolvedRows((rows) => {
+      const nextRows = rows.map((row) =>
+        row.rowNumber === rowNumber
+          ? {
+              ...row,
+              doorQty: original.doorQty,
+              hingeQty: original.hingeQty,
+              adjustableShelfQty: original.adjustableShelfQty,
+              fixedShelfQty: original.fixedShelfQty,
+              drawerQty: original.drawerQty,
+            }
+          : row
+      );
+      updateActiveDraft({ resolvedRows: nextRows });
+      return nextRows;
+    });
+  };
+
+  const resetAllPreviewEdits = () => {
+    setResolvedRows((rows) => {
+      const nextRows = rows.map((row) => {
+        const original = originalRowByNumber.get(row.rowNumber);
+        return original
+          ? {
+              ...row,
+              doorQty: original.doorQty,
+              hingeQty: original.hingeQty,
+              adjustableShelfQty: original.adjustableShelfQty,
+              fixedShelfQty: original.fixedShelfQty,
+              drawerQty: original.drawerQty,
+            }
+          : row;
+      });
+      updateActiveDraft({ resolvedRows: nextRows });
+      return nextRows;
+    });
   };
 
   const handleExportResolvedRows = async () => {
@@ -763,12 +1101,14 @@ export default function StandardCabinetsPage() {
     field: keyof MissingCabinetDraft,
     value: string | boolean
   ) => {
-    setMissingDrafts((drafts) =>
-      drafts.map((draft) => (draft.id === id ? { ...draft, [field]: value } : draft))
-    );
+    setMissingDrafts((drafts) => {
+      const nextDrafts = drafts.map((draft) => (draft.id === id ? { ...draft, [field]: value } : draft));
+      updateActiveDraft({ missingDrafts: nextDrafts });
+      return nextDrafts;
+    });
   };
 
-  const handleAddMissingToDatabase = async () => {
+  const selectedMissingRecords = () => {
     const records = missingDrafts
       .filter((draft) => draft.selected)
       .map(draftToCatalogRecord)
@@ -776,8 +1116,45 @@ export default function StandardCabinetsPage() {
 
     if (records.length === 0) {
       setMissingSaveError("No valid selected rows to add.");
-      return;
+      return null;
     }
+    return records;
+  };
+
+  const applyMissingRecordsToCurrentUpload = (records: CabinetCatalogRecord[], rememberForSession: boolean) => {
+    const nextAddedRecords = [...addedCatalogRecords, ...records];
+    if (rememberForSession) {
+      setAddedCatalogRecords(nextAddedRecords);
+    }
+    setMissingReviewOpen(false);
+    setMissingPromptOpen(false);
+    setMissingDrafts([]);
+    if (uploadRows.length > 0) {
+      const nextResolver = createCatalogResolver(nextAddedRecords);
+      const nextResolved = resolveOrderRows(uploadRows, nextResolver, { applyQuantityOverrides: true });
+      const nextStandardResolved = resolveOrderRows(uploadRows, nextResolver, { applyQuantityOverrides: false });
+      setResolvedRows(nextResolved);
+      setOriginalResolvedRows(nextResolved);
+      setStandardResolvedRows(nextStandardResolved);
+      updateActiveDraft({
+        resolvedRows: nextResolved,
+        originalResolvedRows: nextResolved,
+        standardResolvedRows: nextStandardResolved,
+        missingDrafts: [],
+      });
+    }
+  };
+
+  const handleUseMissingForUploadOnly = () => {
+    const records = selectedMissingRecords();
+    if (!records) return;
+    setMissingSaveError(null);
+    applyMissingRecordsToCurrentUpload(records, false);
+  };
+
+  const handleAddMissingToDatabase = async () => {
+    const records = selectedMissingRecords();
+    if (!records) return;
 
     setSavingMissing(true);
     setMissingSaveError(null);
@@ -793,14 +1170,7 @@ export default function StandardCabinetsPage() {
       }
 
       const added = (payload.added || []) as CabinetCatalogRecord[];
-      const nextAddedRecords = [...addedCatalogRecords, ...added];
-      setAddedCatalogRecords(nextAddedRecords);
-      setMissingReviewOpen(false);
-      setMissingPromptOpen(false);
-      setMissingDrafts([]);
-      if (uploadRows.length > 0) {
-        setResolvedRows(resolveOrderRows(uploadRows, createCatalogResolver(nextAddedRecords)));
-      }
+      applyMissingRecordsToCurrentUpload(added.length > 0 ? added : records, true);
     } catch (error) {
       setMissingSaveError(error instanceof Error ? error.message : "Unable to add cabinets to database");
     } finally {
@@ -829,6 +1199,7 @@ export default function StandardCabinetsPage() {
       const result = await submitOrder({ blob, filename, settings });
       setSubmitOpen(false);
       setSubmittedJobId(result.jobId);
+      updateActiveDraft({ submittedJobId: result.jobId });
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Unknown error");
     } finally {
@@ -862,26 +1233,11 @@ export default function StandardCabinetsPage() {
 
   return (
     <div className="w-full space-y-6 py-4">
-      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[32px] font-semibold tracking-tight">Standard Cabinets Database</h1>
-          <p className="text-apple-gray text-[15px]">
-            ABC Item dimensions, prices, and production parameters.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void handleDownloadAllData()}
-          className="h-10 px-4 rounded-lg bg-apple-blue text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors hover:bg-apple-blue/90 lg:mt-1"
-        >
-          <Download size={16} />
-          Download All Data
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <MetricCard icon={Database} label="Database Items" value={allCatalogRecords.length.toLocaleString()} />
-        <MetricCard icon={Layers3} label="Types" value={allTypes.length.toLocaleString()} />
+      <div className="flex flex-col gap-2">
+        <h1 className="text-[32px] font-semibold tracking-tight">Standard Cabinets Database</h1>
+        <p className="text-apple-gray text-[15px]">
+          ABC Item dimensions, prices, and production parameters.
+        </p>
       </div>
 
       <div className="bg-card rounded-xl shadow-apple border border-border overflow-hidden">
@@ -961,6 +1317,84 @@ export default function StandardCabinetsPage() {
           </div>
         </div>
 
+        {orderDrafts.length > 0 && (
+          <div className="px-5 py-4 border-b border-border bg-black/[0.015]">
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div className="text-[13px] font-semibold text-foreground">Uploaded Orders</div>
+              <div className="text-[12px] text-apple-gray">{orderDrafts.length} saved locally</div>
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {reviewDrafts.map(({ draft, editedCount }) => {
+                const stats = summarizeDraftRows(draft.resolvedRows);
+                const isActive = draft.id === activeDraftId;
+                const isEdited = editedCount > 0;
+                return (
+                  <div
+                    key={draft.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleSelectDraft(draft.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        handleSelectDraft(draft.id);
+                      }
+                    }}
+                    className={clsx(
+                      "min-w-[260px] cursor-pointer rounded-lg border px-3 py-2 text-left transition-colors",
+                      isEdited && "bg-apple-orange/5",
+                      isActive
+                        ? "border-apple-blue shadow-[0_0_0_1px_rgba(0,113,227,0.18)]"
+                        : isEdited
+                          ? "border-apple-orange/55 bg-apple-orange/5 hover:border-apple-orange"
+                          : "border-border bg-white hover:border-apple-blue/40"
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] font-semibold text-foreground">{draft.filename}</div>
+                        <div className="mt-0.5 text-[11px] text-apple-gray">{formatDraftTime(draft.createdAt)}</div>
+                      </div>
+                      {draft.submittedJobId && (
+                        <span className="shrink-0 rounded-md bg-apple-blue/10 px-2 py-1 text-[10px] font-semibold uppercase text-apple-blue">
+                          Submitted
+                        </span>
+                      )}
+                      {isEdited && (
+                        <span className="shrink-0 rounded-md bg-apple-orange/15 px-2 py-1 text-[10px] font-semibold uppercase text-apple-orange">
+                          Edited {editedCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-md bg-black/[0.04] px-2 py-1 text-apple-gray">Rows {stats.total}</span>
+                      <span className="rounded-md bg-apple-green/10 px-2 py-1 text-apple-green">Ready {stats.ready}</span>
+                      {stats.missingDatabase > 0 && (
+                        <span className="rounded-md bg-apple-orange/10 px-2 py-1 text-apple-orange">Missing {stats.missingDatabase}</span>
+                      )}
+                      {stats.error > 0 && (
+                        <span className="rounded-md bg-apple-red/10 px-2 py-1 text-apple-red">Error {stats.error}</span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleDeleteDraft(draft.id);
+                        }}
+                        className="rounded-md px-2 py-1 text-[11px] font-medium text-apple-gray hover:bg-black/[0.05]"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {(resolvedRows.length > 0 || uploadError) && (
           <div className="p-5 space-y-4">
             {uploadError && (
@@ -1009,6 +1443,7 @@ export default function StandardCabinetsPage() {
                     <StatPill label="Skip" value={uploadStats.skip} tone="gray" />
                     <StatPill label="Missing DB" value={uploadStats.missingDatabase} tone="orange" />
                     <StatPill label="Error" value={uploadStats.error} tone="red" />
+                    <StatPill label="Edited" value={editedRowCount} tone={editedRowCount > 0 ? "orange" : "gray"} />
                   </div>
                 </div>
 
@@ -1037,56 +1472,143 @@ export default function StandardCabinetsPage() {
                 )}
 
                 {!missingPromptOpen && missingRows.length > 0 && (
-                  <div className="flex justify-end">
+                  <div className="flex justify-end gap-2">
+                    {editedRowCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={resetAllPreviewEdits}
+                        className="h-9 px-3 rounded-lg bg-black/[0.05] text-apple-gray text-[13px] font-semibold hover:bg-black/[0.1] transition-colors"
+                      >
+                        Reset Edits
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={openMissingReview}
                       className="h-9 px-3 rounded-lg bg-apple-orange/10 text-apple-orange text-[13px] font-semibold hover:bg-apple-orange/15 transition-colors"
                     >
-                      Add Missing To Database
+                      Review Missing Items
                     </button>
                   </div>
                 )}
 
-                <div className="overflow-x-auto border border-border rounded-lg">
-                  <table className="w-full min-w-[1180px] text-left">
+                {(missingPromptOpen || missingRows.length === 0) && editedRowCount > 0 && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={resetAllPreviewEdits}
+                      className="h-9 px-3 rounded-lg bg-black/[0.05] text-apple-gray text-[13px] font-semibold hover:bg-black/[0.1] transition-colors"
+                    >
+                      Reset Edits
+                    </button>
+                  </div>
+                )}
+
+                {editedRowCount > 0 && (
+                  <div className="rounded-lg border border-apple-orange/20 bg-apple-orange/5 px-3 py-2 text-[12px] font-medium text-apple-orange">
+                    Edited rows are pinned to the top. Orange fields are manually changed values.
+                  </div>
+                )}
+
+                <div className="max-h-[65vh] overflow-auto border border-border rounded-lg">
+                  <table className="w-full min-w-[1460px] text-left">
                     <thead className="bg-black/[0.02] border-b border-border">
                       <tr>
-                        <TableHeader>ABC Item</TableHeader>
-                        <TableHeader>Unstandard Cabinets Name</TableHeader>
-                        <TableHeader align="right">W</TableHeader>
-                        <TableHeader align="right">H</TableHeader>
-                        <TableHeader align="right">D</TableHeader>
-                        <TableHeader align="right">Qty</TableHeader>
-                        <TableHeader align="right">Adj Shelf</TableHeader>
-                        <TableHeader align="right">Fixed Shelf</TableHeader>
-                        <TableHeader>Box Color</TableHeader>
-                        <TableHeader>Type</TableHeader>
-                        <TableHeader>Status</TableHeader>
+                        <TableHeader sticky>ABC Item</TableHeader>
+                        <TableHeader sticky>Unstandard Cabinets Name</TableHeader>
+                        <TableHeader sticky align="right">W</TableHeader>
+                        <TableHeader sticky align="right">H</TableHeader>
+                        <TableHeader sticky align="right">D</TableHeader>
+                        <TableHeader sticky align="right">Qty</TableHeader>
+                        <TableHeader sticky align="right">Door</TableHeader>
+                        <TableHeader sticky align="right">Hinge</TableHeader>
+                        <TableHeader sticky align="right">Adj Shelf</TableHeader>
+                        <TableHeader sticky align="right">Fixed Shelf</TableHeader>
+                        <TableHeader sticky align="right">Drawer</TableHeader>
+                        <TableHeader sticky>Box Color</TableHeader>
+                        <TableHeader sticky>Type</TableHeader>
+                        <TableHeader sticky>Status</TableHeader>
+                        <TableHeader sticky align="right">Edit</TableHeader>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {resolvedRows.slice(0, 80).map((row) => (
-                        <tr key={`${row.rowNumber}-${row.abcItem}-${row.cabinetName}`} className="hover:bg-black/[0.015]">
-                          <td className="py-3 px-4 font-mono text-[13px] font-semibold whitespace-nowrap">
-                            {row.abcItem || `Row ${row.rowNumber}`}
-                          </td>
-                          <td className="py-3 px-4 font-mono text-[13px] whitespace-nowrap">
-                            {row.unstandardCabinetName || "N/A"}
-                          </td>
-                          <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.width)}</td>
-                          <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.height)}</td>
-                          <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.depth)}</td>
-                          <td className="py-3 px-4 text-[13px] text-right">{row.qty}</td>
-                          <td className="py-3 px-4 text-[13px] text-right">{row.adjustableShelfQty}</td>
-                          <td className="py-3 px-4 text-[13px] text-right">{row.fixedShelfQty}</td>
-                          <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.boxColor}</td>
-                          <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.type || "N/A"}</td>
-                          <td className="py-3 px-4 text-[13px]">
-                            <StatusBadge status={row.status} source={row.source} message={row.message} />
-                          </td>
-                        </tr>
-                      ))}
+                      {reviewRows.slice(0, 80).map((row) => {
+                        const original = originalRowByNumber.get(row.rowNumber);
+                        const isEdited = hasPreviewRowEdits(row, original);
+                        return (
+                          <tr
+                            key={`${row.rowNumber}-${row.abcItem}-${row.cabinetName}`}
+                            className={clsx(
+                              "hover:bg-black/[0.015]",
+                              isEdited && "bg-apple-orange/5 shadow-[inset_3px_0_0_rgba(255,149,0,0.85)]"
+                            )}
+                          >
+                            <td className="py-3 px-4 font-mono text-[13px] font-semibold whitespace-nowrap">
+                              {row.abcItem || `Row ${row.rowNumber}`}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-[13px] whitespace-nowrap">
+                              {row.unstandardCabinetName || "N/A"}
+                            </td>
+                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.width)}</td>
+                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.height)}</td>
+                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.depth)}</td>
+                            <td className="py-3 px-4 text-[13px] text-right">{row.qty}</td>
+                            <td className="py-2 px-3 min-w-[92px]">
+                              <PreviewQuantityInput
+                                value={row.doorQty}
+                                edited={!!original && row.doorQty !== original.doorQty}
+                                onChange={(value) => updatePreviewQuantity(row.rowNumber, "doorQty", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[92px]">
+                              <PreviewQuantityInput
+                                value={row.hingeQty}
+                                edited={!!original && row.hingeQty !== original.hingeQty}
+                                onChange={(value) => updatePreviewQuantity(row.rowNumber, "hingeQty", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[102px]">
+                              <PreviewQuantityInput
+                                value={row.adjustableShelfQty}
+                                edited={!!original && row.adjustableShelfQty !== original.adjustableShelfQty}
+                                onChange={(value) => updatePreviewQuantity(row.rowNumber, "adjustableShelfQty", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[102px]">
+                              <PreviewQuantityInput
+                                value={row.fixedShelfQty}
+                                edited={!!original && row.fixedShelfQty !== original.fixedShelfQty}
+                                onChange={(value) => updatePreviewQuantity(row.rowNumber, "fixedShelfQty", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[92px]">
+                              <PreviewQuantityInput
+                                value={row.drawerQty}
+                                edited={!!original && row.drawerQty !== original.drawerQty}
+                                onChange={(value) => updatePreviewQuantity(row.rowNumber, "drawerQty", value)}
+                              />
+                            </td>
+                            <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.boxColor}</td>
+                            <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.type || "N/A"}</td>
+                            <td className="py-3 px-4 text-[13px]">
+                              <StatusBadge status={row.status} source={row.source} message={row.message} />
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {isEdited ? (
+                                <button
+                                  type="button"
+                                  onClick={() => resetPreviewRow(row.rowNumber)}
+                                  className="h-7 px-2 rounded-md bg-black/[0.05] text-apple-gray text-[12px] font-medium hover:bg-black/[0.1] transition-colors"
+                                >
+                                  Reset
+                                </button>
+                              ) : (
+                                <span className="text-[12px] text-apple-gray">--</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1103,8 +1625,8 @@ export default function StandardCabinetsPage() {
       </div>
 
       <div className="bg-card rounded-xl shadow-apple border border-border overflow-hidden">
-        <div className="p-5 border-b border-border flex flex-col xl:flex-row gap-4 xl:items-center xl:justify-between">
-          <div className="relative w-full xl:max-w-xl">
+        <div className="p-5 border-b border-border">
+          <div className="relative w-full">
             <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-apple-gray" />
             <input
               value={query}
@@ -1112,24 +1634,6 @@ export default function StandardCabinetsPage() {
               placeholder="Search ABC Item / Category"
               className="w-full h-11 rounded-lg border border-border bg-white pl-11 pr-4 text-[14px] outline-none focus:border-apple-blue"
             />
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-3">
-            <select
-              value={selectedType}
-              onChange={(event) => setSelectedType(event.target.value)}
-              className="h-11 rounded-lg border border-border bg-white px-4 text-[14px] outline-none focus:border-apple-blue"
-            >
-              <option value="all">All types</option>
-              {allTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-            <div className="h-11 rounded-lg bg-black/[0.04] px-4 text-[13px] font-medium text-apple-gray flex items-center">
-              {filteredRecords.length.toLocaleString()} rows
-            </div>
           </div>
         </div>
 
@@ -1184,116 +1688,6 @@ export default function StandardCabinetsPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto mt-5">
-          <table className="w-full min-w-[1080px] text-left">
-            <thead className="bg-black/[0.02] border-y border-border">
-              <tr>
-                <TableHeader>ABC Item</TableHeader>
-                <TableHeader>Type</TableHeader>
-                <TableHeader align="right">W</TableHeader>
-                <TableHeader align="right">H</TableHeader>
-                <TableHeader align="right">D</TableHeader>
-                <TableHeader align="right">Door</TableHeader>
-                <TableHeader align="right">Drawer</TableHeader>
-                <TableHeader align="right">Shelf</TableHeader>
-                <TableHeader align="right">Hinge</TableHeader>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {visibleRecords.map((record) => (
-                <Fragment key={record.abcItem}>
-                  <tr 
-                    onClick={() => setExpandedItem(expandedItem === record.abcItem ? null : record.abcItem)}
-                    className="hover:bg-black/[0.02] cursor-pointer transition-colors"
-                  >
-                    <td className="py-3 px-4 font-mono text-[13px] font-semibold whitespace-nowrap">
-                      {record.abcItem}
-                    </td>
-                    <td className="py-3 px-4 text-[13px] text-foreground/80 uppercase">{record.type}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatInches(record.width)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatInches(record.height)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatInches(record.depth)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatQty(record.doorQty)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatQty(record.drawerQty)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{shelvesTotal(record)}</td>
-                    <td className="py-3 px-4 text-[13px] text-right">{formatQty(record.hingeQty)}</td>
-                  </tr>
-                  {expandedItem === record.abcItem && (
-                    <tr className="bg-black/[0.01]">
-                      <td colSpan={10} className="px-4 py-6 border-b border-border shadow-inner">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-y-6 gap-x-4">
-                          <DetailItem label="List Price" value={formatMoney(record.listPrice)} />
-                          <DetailItem label="Adj. Shelf Qty" value={formatQty(record.adjustableShelfQty)} />
-                          <DetailItem label="Fixed Shelf Qty" value={formatQty(record.fixedShelfQty)} />
-                          <DetailItem label="Door Plank Area" value={formatNumber(record.doorPlankArea)} />
-                          <DetailItem label="Left Panel Area" value={formatNumber(record.leftPanelArea)} />
-                          <DetailItem label="Right Panel Area" value={formatNumber(record.rightPanelArea)} />
-                          <DetailItem label="Top Panel Area" value={formatNumber(record.topPanelArea)} />
-                          <DetailItem label="Base Panel Area" value={formatNumber(record.basePanelArea)} />
-                          <DetailItem label="Backboard Area" value={formatNumber(record.backboardArea)} />
-                          <DetailItem label="Laminate Area" value={formatNumber(record.laminateArea)} />
-                          <DetailItem label="Box Face Area" value={formatNumber(record.boxFaceArea)} />
-                          <DetailItem label="Door Edge Banding" value={formatNumber(record.doorEdgeBandingLength)} />
-                          <DetailItem label="Cabinet Edge Banding" value={formatNumber(record.cabinetEdgeBandingLength)} />
-                          <DetailItem label="Straight Blind Hinge" value={formatQty(record.straightBlindHinge)} />
-                          <DetailItem label="155° Hinge" value={formatQty(record.lazySusan155Hinge)} />
-                          <DetailItem label="Pie Cut Hinge" value={formatQty(record.lazySusanPieCut)} />
-                          <DetailItem label="Pentagon Hinge" value={formatQty(record.pentagonHinge)} />
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-
-              {visibleRecords.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="py-12 px-4 text-center text-[14px] text-apple-gray">
-                    No matching cabinet items.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="px-5 py-4 border-t border-border flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="text-[13px] text-apple-gray">
-              Showing {startIndex + 1} to {Math.min(startIndex + rowsPerPage, filteredRecords.length)} of {filteredRecords.length.toLocaleString()} entries
-            </span>
-            <div className="flex flex-wrap items-center gap-1">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="px-3 h-8 rounded-lg text-[13px] font-medium flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-black/[0.04] hover:bg-black/[0.08] text-foreground"
-              >
-                Prev
-              </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => setCurrentPage(page)}
-                  className={clsx(
-                    "w-8 h-8 rounded-lg text-[13px] font-medium flex items-center justify-center transition-colors cursor-pointer",
-                    currentPage === page
-                      ? "bg-apple-blue text-white"
-                      : "bg-black/[0.04] hover:bg-black/[0.08] text-foreground"
-                  )}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="px-3 h-8 rounded-lg text-[13px] font-medium flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-black/[0.04] hover:bg-black/[0.08] text-foreground"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {submitOpen && (
@@ -1313,7 +1707,8 @@ export default function StandardCabinetsPage() {
           error={missingSaveError}
           onChange={updateMissingDraft}
           onCancel={() => { if (!savingMissing) setMissingReviewOpen(false); }}
-          onSave={() => void handleAddMissingToDatabase()}
+          onUseForUpload={handleUseMissingForUploadOnly}
+          onAddToDatabase={() => void handleAddMissingToDatabase()}
         />
       )}
     </div>
@@ -1341,20 +1736,49 @@ function DraftInput({
   );
 }
 
+function PreviewQuantityInput({
+  value,
+  edited,
+  onChange,
+}: {
+  value: number;
+  edited: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <input
+      type="number"
+      min={0}
+      step={1}
+      value={value}
+      title={edited ? "Manually edited value" : undefined}
+      onChange={(event) => onChange(event.target.value)}
+      className={clsx(
+        "h-8 w-full rounded-md border bg-white px-2 text-right text-[13px] font-mono outline-none transition-colors focus:border-apple-blue",
+        edited
+          ? "border-apple-orange bg-apple-orange/15 font-semibold text-apple-orange shadow-[0_0_0_1px_rgba(255,149,0,0.28)]"
+          : "border-border"
+      )}
+    />
+  );
+}
+
 function MissingCabinetModal({
   drafts,
   saving,
   error,
   onChange,
   onCancel,
-  onSave,
+  onUseForUpload,
+  onAddToDatabase,
 }: {
   drafts: MissingCabinetDraft[];
   saving: boolean;
   error: string | null;
   onChange: (id: string, field: keyof MissingCabinetDraft, value: string | boolean) => void;
   onCancel: () => void;
-  onSave: () => void;
+  onUseForUpload: () => void;
+  onAddToDatabase: () => void;
 }) {
   const selectedCount = drafts.filter((draft) => draft.selected).length;
   return (
@@ -1378,11 +1802,19 @@ function MissingCabinetModal({
             </button>
             <button
               type="button"
-              onClick={onSave}
+              onClick={onUseForUpload}
+              disabled={saving || selectedCount === 0}
+              className="h-9 px-4 rounded-lg bg-black/[0.05] text-[13px] font-medium hover:bg-black/[0.1] transition-colors disabled:opacity-50"
+            >
+              Use For This Upload
+            </button>
+            <button
+              type="button"
+              onClick={onAddToDatabase}
               disabled={saving || selectedCount === 0}
               className="h-9 px-4 rounded-lg bg-apple-blue text-white text-[13px] font-medium hover:bg-apple-blue/90 transition-colors disabled:opacity-50"
             >
-              {saving ? "Saving..." : "Add to Database"}
+              {saving ? "Saving..." : "Add to Standard Database"}
             </button>
           </div>
         </div>
@@ -1518,14 +1950,17 @@ function DimensionCell({ label, value }: { label: string; value: string }) {
 function TableHeader({
   children,
   align = "left",
+  sticky = false,
 }: {
   children: ReactNode;
   align?: "left" | "right";
+  sticky?: boolean;
 }) {
   return (
     <th
       className={clsx(
         "py-3 px-4 text-[11px] uppercase tracking-wide text-apple-gray font-semibold whitespace-nowrap",
+        sticky && "sticky top-0 z-20 bg-[#f9f9f9] shadow-[inset_0_-1px_0_rgba(0,0,0,0.08)]",
         align === "right" && "text-right"
       )}
     >
