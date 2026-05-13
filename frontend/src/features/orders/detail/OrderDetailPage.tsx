@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList } from "lucide-react";
+import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList, Database } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut } from "@/lib/order_actions";
@@ -22,6 +22,7 @@ import { MachineCutPlan } from "./components/MachineCutPlan";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
 import { CutPlanTable, WorkerManual } from "./components/CutPlanTable";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
+import { BoardDataView } from "./components/BoardDataView";
 
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
@@ -51,7 +52,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "machine" | "worker">("layout");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "machine" | "worker" | "data">("layout");
   const [machineLang, setMachineLang] = useState<"zh" | "en" | "es">("zh");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
@@ -558,6 +559,9 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("cabinets")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "cabinets" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Box size={14} /> {t("orderDetail.cabinetView")}
               </button>
+              <button onClick={() => setViewMode("data")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "data" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
+                <Database size={14} /> {t("boardData.tabLabel")}
+              </button>
               <button onClick={() => setViewMode("table")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "table" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Table2 size={14} /> {t("orderDetail.dataTable")}
               </button>
@@ -584,6 +588,15 @@ export default function OrderDetail() {
             </p>
           </div>
         </div>
+      )}
+
+      {/* ── Board Data View ── */}
+      {viewMode === "data" && (
+        <BoardDataView
+          boards={boards}
+          orderLabel={orderDisplayName}
+          cutResult={selectedCutResult}
+        />
       )}
 
       {/* ── Cut Plan Table View ── */}
