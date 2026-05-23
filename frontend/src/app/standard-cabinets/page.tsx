@@ -70,6 +70,14 @@ const EDITABLE_PREVIEW_QUANTITY_FIELDS: EditablePreviewQuantityField[] = [
   "drawerQty",
 ];
 
+type EditablePreviewDimensionField = "width" | "height" | "depth";
+
+const EDITABLE_PREVIEW_DIMENSION_FIELDS: EditablePreviewDimensionField[] = [
+  "width",
+  "height",
+  "depth",
+];
+
 interface MissingCabinetDraft {
   id: string;
   selected: boolean;
@@ -177,16 +185,20 @@ function parsePreviewCount(value: string) {
   return Math.max(0, Math.floor(parsed));
 }
 
+function parsePreviewDimension(value: string): number | "" {
+  const trimmed = value.trim();
+  if (trimmed === "") return "";
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return "";
+  return Math.max(0, parsed);
+}
+
 function asOptionalNumber(value: unknown) {
   const text = asText(value);
   if (!text) return { hasValue: false, value: null };
   const parsed = Number(text);
   if (!Number.isFinite(parsed)) return { hasValue: false, value: null };
   return { hasValue: true, value: parsed };
-}
-
-function displayDimension(value: number | "") {
-  return value === "" ? "N/A" : value;
 }
 
 function shouldSkipByCabinetName(value: string) {
@@ -300,7 +312,10 @@ function formatDraftTime(value: string) {
 
 function hasPreviewRowEdits(row: ResolvedOrderRow, original?: ResolvedOrderRow) {
   if (!original) return false;
-  return EDITABLE_PREVIEW_QUANTITY_FIELDS.some((field) => row[field] !== original[field]);
+  if (EDITABLE_PREVIEW_QUANTITY_FIELDS.some((field) => row[field] !== original[field])) {
+    return true;
+  }
+  return EDITABLE_PREVIEW_DIMENSION_FIELDS.some((field) => row[field] !== original[field]);
 }
 
 function countPreviewRowEdits(rows: ResolvedOrderRow[], originalRows: ResolvedOrderRow[]) {
@@ -1027,6 +1042,19 @@ export default function StandardCabinetsPage() {
     );
   };
 
+  const updatePreviewDimension = (
+    rowNumber: number,
+    field: EditablePreviewDimensionField,
+    value: string
+  ) => {
+    const nextValue = parsePreviewDimension(value);
+    setResolvedRows((rows) => {
+      const nextRows = rows.map((row) => (row.rowNumber === rowNumber ? { ...row, [field]: nextValue } : row));
+      updateActiveDraft({ resolvedRows: nextRows });
+      return nextRows;
+    });
+  };
+
   const resetPreviewRow = (rowNumber: number) => {
     const original = originalRowByNumber.get(rowNumber);
     if (!original) return;
@@ -1035,6 +1063,9 @@ export default function StandardCabinetsPage() {
         row.rowNumber === rowNumber
           ? {
               ...row,
+              width: original.width,
+              height: original.height,
+              depth: original.depth,
               doorQty: original.doorQty,
               hingeQty: original.hingeQty,
               adjustableShelfQty: original.adjustableShelfQty,
@@ -1055,6 +1086,9 @@ export default function StandardCabinetsPage() {
         return original
           ? {
               ...row,
+              width: original.width,
+              height: original.height,
+              depth: original.depth,
               doorQty: original.doorQty,
               hingeQty: original.hingeQty,
               adjustableShelfQty: original.adjustableShelfQty,
@@ -1209,9 +1243,19 @@ export default function StandardCabinetsPage() {
 
   const handleDownloadTemplate = async () => {
     const data: SheetData = [
-      ["ABC Item", "Unstandard Cabinets Name", "Qty", "Box Color"],
-      ["FDB24R", "FDB24R-MOD", 1, "WhiteBirch"],
-      ["W3030L", "", 2, "WhiteBirch"],
+      [
+        "ABC Item",
+        "Unstandard Cabinets Name",
+        "Qty",
+        "Box Color",
+        "Door Qty",
+        "Hinge Qty",
+        "Adjustable Shelf Qty",
+        "Fixed Shelf Qty",
+        "Drawer Qty",
+      ],
+      ["FDB24R", "FDB24R-MOD", 1, "WhiteBirch", "", "", "", "", ""],
+      ["W3030L", "", 2, "WhiteBirch", "", "", "", "", ""],
     ];
     await writeXlsxFile(data, {
       sheet: "Order Input",
@@ -1220,6 +1264,11 @@ export default function StandardCabinetsPage() {
         { width: 28 },
         { width: 8 },
         { width: 16 },
+        { width: 10 },
+        { width: 10 },
+        { width: 20 },
+        { width: 18 },
+        { width: 12 },
       ],
     }).toFile("standard_cabinet_order_template.xlsx");
   };
@@ -1511,9 +1560,10 @@ export default function StandardCabinetsPage() {
                 )}
 
                 <div className="max-h-[65vh] overflow-auto border border-border rounded-lg">
-                  <table className="w-full min-w-[1460px] text-left">
+                  <table className="w-full min-w-[1510px] text-left">
                     <thead className="bg-black/[0.02] border-b border-border">
                       <tr>
+                        <TableHeader sticky align="right">No.</TableHeader>
                         <TableHeader sticky>ABC Item</TableHeader>
                         <TableHeader sticky>Unstandard Cabinets Name</TableHeader>
                         <TableHeader sticky align="right">W</TableHeader>
@@ -1543,15 +1593,39 @@ export default function StandardCabinetsPage() {
                               isEdited && "bg-apple-orange/5 shadow-[inset_3px_0_0_rgba(255,149,0,0.85)]"
                             )}
                           >
+                            <td
+                              className="py-3 px-4 text-right font-mono text-[12px] font-semibold text-apple-gray whitespace-nowrap"
+                              title={`Original upload row ${row.rowNumber}`}
+                            >
+                              {row.rowNumber - 1}
+                            </td>
                             <td className="py-3 px-4 font-mono text-[13px] font-semibold whitespace-nowrap">
                               {row.abcItem || `Row ${row.rowNumber}`}
                             </td>
                             <td className="py-3 px-4 font-mono text-[13px] whitespace-nowrap">
                               {row.unstandardCabinetName || "N/A"}
                             </td>
-                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.width)}</td>
-                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.height)}</td>
-                            <td className="py-3 px-4 text-[13px] text-right">{displayDimension(row.depth)}</td>
+                            <td className="py-2 px-3 min-w-[88px]">
+                              <PreviewDimensionInput
+                                value={row.width}
+                                edited={!!original && row.width !== original.width}
+                                onChange={(value) => updatePreviewDimension(row.rowNumber, "width", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[88px]">
+                              <PreviewDimensionInput
+                                value={row.height}
+                                edited={!!original && row.height !== original.height}
+                                onChange={(value) => updatePreviewDimension(row.rowNumber, "height", value)}
+                              />
+                            </td>
+                            <td className="py-2 px-3 min-w-[88px]">
+                              <PreviewDimensionInput
+                                value={row.depth}
+                                edited={!!original && row.depth !== original.depth}
+                                onChange={(value) => updatePreviewDimension(row.rowNumber, "depth", value)}
+                              />
+                            </td>
                             <td className="py-3 px-4 text-[13px] text-right">{row.qty}</td>
                             <td className="py-2 px-3 min-w-[92px]">
                               <PreviewQuantityInput
@@ -1751,6 +1825,33 @@ function PreviewQuantityInput({
       min={0}
       step={1}
       value={value}
+      title={edited ? "Manually edited value" : undefined}
+      onChange={(event) => onChange(event.target.value)}
+      className={clsx(
+        "h-8 w-full rounded-md border bg-white px-2 text-right text-[13px] font-mono outline-none transition-colors focus:border-apple-blue",
+        edited
+          ? "border-apple-orange bg-apple-orange/15 font-semibold text-apple-orange shadow-[0_0_0_1px_rgba(255,149,0,0.28)]"
+          : "border-border"
+      )}
+    />
+  );
+}
+
+function PreviewDimensionInput({
+  value,
+  edited,
+  onChange,
+}: {
+  value: number | "";
+  edited: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      value={value === "" ? "" : value}
       title={edited ? "Manually edited value" : undefined}
       onChange={(event) => onChange(event.target.value)}
       className={clsx(
