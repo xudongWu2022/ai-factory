@@ -14,6 +14,9 @@ import { machineI18n, type MachineLanguage } from "./machineCutPlanCopy";
 import { boardCutSource, comparePatternPriority, formatCutNote, indexToNumberStr, maxPatternStack, parseT0SheetDims, sourcePriority, type MachineCutSection, type MachinePattern, type MachineT0RipBatch, type MachineT0Sheet } from "./machineCutPlanModel";
 import { openMachineCutPrintWindow } from "./machineCutPlanPrint";
 
+/** Physical limit of how many strips/sheets the saw can stack in one pass. */
+const MACHINE_MAX_STACK = 4;
+
 export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang, patternNumbering, cutResult }: { boards: Board[], orderLabel: string, machineLang: MachineLanguage, setMachineLang: (l: MachineLanguage) => void, patternNumbering: { byIndex: Record<number, number>; byFingerprint: Record<string, number>; total: number }, cutResult?: CutResult | null }) {
   const { locale, t } = useLanguage();
   const { getColor } = useBoxColors();
@@ -673,10 +676,18 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
                 {tileItems.map(({ section, pattern }, pIdx) => {
                   const numLabel = indexToNumberStr(pIdx);
                   const boardLabel = `${mt("boardWord")} ${numLabel}`;
-                  const isSingle = pattern.boardCount === 1;
+                  const rawStackTotal = pattern.boardCount;
+                  const cappedStack = Math.min(MACHINE_MAX_STACK, rawStackTotal);
+                  const isSingle = cappedStack === 1;
+                  const exceedsMachine = rawStackTotal > MACHINE_MAX_STACK;
                   const badgeText = isSingle
                     ? mt("singleSheet")
-                    : mt("stackBadge").replace("{n}", String(pattern.boardCount));
+                    : exceedsMachine
+                      ? mt("stackBadgeCapped")
+                          .replace("{n}", String(cappedStack))
+                          .replace("{total}", String(rawStackTotal))
+                          .replace("{passes}", String(Math.ceil(rawStackTotal / MACHINE_MAX_STACK)))
+                      : mt("stackBadge").replace("{n}", String(cappedStack));
 
                   return (
                     <div key={pIdx} data-print-step={`${grp.engNo}-B-${pIdx}`} className="space-y-3 border-l-4 border-blue-200/60 pl-4">
@@ -714,7 +725,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
                                   <td className="text-center py-2.5 px-4 font-mono text-[15px]">{row.cutLength}</td>
                                   <td className="text-center py-2.5 px-4 text-[15px]">{row.pieces}</td>
                                   <td className="py-2.5 px-4 text-[12px] font-mono text-slate-500 whitespace-nowrap">
-                                    {formatCutNote(machineLang, pattern.sampleBoard, row.stackOf || pattern.boardCount, section.boardWidth, row.cutLength, pattern.cutRows.length)}
+                                    {formatCutNote(machineLang, pattern.sampleBoard, Math.min(MACHINE_MAX_STACK, row.stackOf || pattern.boardCount), section.boardWidth, row.cutLength, pattern.cutRows.length, row.stackOf || pattern.boardCount)}
                                   </td>
                                 </tr>
                               ))}
@@ -730,7 +741,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
                             board={pattern.sampleBoard}
                             index={pIdx}
                             color={{ bg: "#fad2a4", border: "#f47820", text: "#c2410c", light: "#ffffff" }}
-                            stackInfo={{ groupSize: pattern.boardCount, stackOf: pattern.boardCount, isLeader: true }}
+                            stackInfo={{ groupSize: cappedStack, stackOf: cappedStack, isLeader: true }}
                             onClick={() => {}}
                             disableHover={true}
                             hideWidthWaste={false}

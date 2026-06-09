@@ -124,14 +124,23 @@ export function maxPatternStack(patterns: MachinePattern[]): number {
   return Math.max(0, ...patterns.map((pattern) => pattern.boardCount));
 }
 
+function stackTotalPart(lang: "zh" | "en" | "es", stackQty: number, rawStackTotal?: number): string {
+  if (!rawStackTotal || rawStackTotal <= stackQty) return "";
+  if (lang === "zh") return `(共${rawStackTotal})`;
+  if (lang === "es") return `(de ${rawStackTotal})`;
+  return `(of ${rawStackTotal})`;
+}
+
 export function formatCutNote(
   lang: "zh" | "en" | "es",
   board: Board,
   stackQty: number,
   targetWidth: number,
   rowCutLength: number,
-  cutRows: number
+  cutRows: number,
+  rawStackTotal?: number
 ): string {
+  const totalPart = stackTotalPart(lang, stackQty, rawStackTotal);
   if (board.stretcher_phase) {
     const yieldCount = board.source_stock_yield_count || 1;
     const width = fmtMm(targetWidth || 101.6);
@@ -141,15 +150,15 @@ export function formatCutNote(
       if (lang === "es") return `[rip ${yieldCount}×${width} / largo→${len}]`;
       return `[rip ${yieldCount}×${width} / length→${len}]`;
     }
-    if (lang === "zh") return `[叠 ${stackQty} / rip ${yieldCount}×${width} / length→${len}]`;
-    if (lang === "es") return `[apilar ${stackQty} / rip ${yieldCount}×${width} / largo→${len}]`;
-    return `[stack ${stackQty} / rip ${yieldCount}×${width} / length→${len}]`;
+    if (lang === "zh") return `[叠 ${stackQty}${totalPart} / rip ${yieldCount}×${width} / length→${len}]`;
+    if (lang === "es") return `[apilar ${stackQty}${totalPart} / rip ${yieldCount}×${width} / largo→${len}]`;
+    return `[stack ${stackQty}${totalPart} / rip ${yieldCount}×${width} / length→${len}]`;
   }
 
   const nominal = nominalStockWidthForBoard(board);
   const needsRip = nominal != null && nominal - targetWidth > 0.5;
   const widthPart = needsRip ? ` / width→${fmtMm(targetWidth)}` : "";
-  if (lang === "zh") return `[叠 ${stackQty}${widthPart} / length ${cutRows} 刀]`;
-  if (lang === "es") return `[apilar ${stackQty}${widthPart} / largo ${cutRows} corte${cutRows === 1 ? "" : "s"}]`;
-  return `[stack ${stackQty}${widthPart} / length ${cutRows} cut${cutRows === 1 ? "" : "s"}]`;
+  if (lang === "zh") return `[叠 ${stackQty}${totalPart}${widthPart} / length ${cutRows} 刀]`;
+  if (lang === "es") return `[apilar ${stackQty}${totalPart}${widthPart} / largo ${cutRows} corte${cutRows === 1 ? "" : "s"}]`;
+  return `[stack ${stackQty}${totalPart}${widthPart} / length ${cutRows} cut${cutRows === 1 ? "" : "s"}]`;
 }
