@@ -431,7 +431,12 @@ def calculate_panels(
     return parts
 
 
-def process_order(order_path: str, output_path: str = None, include_skipped_items: bool = False):
+def process_order(
+    order_path: str,
+    output_path: str = None,
+    include_skipped_items: bool = False,
+    structure: CabinetStructure = "v2",
+):
     """
     Read an order Excel, calculate all panels for every cabinet,
     and output a flat parts list.
@@ -447,6 +452,7 @@ def process_order(order_path: str, output_path: str = None, include_skipped_item
         (DataFrame, cabinet_breakdown dict, skipped_items list).
         cabinet_breakdown maps cab_id -> {cab_type, count, parts:[{part_id,component,Height,Width}]}
     """
+    structure = normalize_cabinet_structure(structure)
     df = pd.read_excel(order_path)
 
     # Normalize column names (strip whitespace and newlines)
@@ -614,6 +620,7 @@ def process_order(order_path: str, output_path: str = None, include_skipped_item
                 fixed_shelf=fixed_shelf,
                 cab_id=inst_cab_id,
                 color=color_key,
+                structure=structure,
             )
             all_parts.extend(panels)
 

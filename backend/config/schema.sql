@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS orders (
   status text DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'cut_done', 'failed')),
   cut_mode text NOT NULL DEFAULT 'inventory_first' CHECK (cut_mode IN ('inventory_first', 't0_start')),
   cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency')),
+  cabinet_structure text NOT NULL DEFAULT 'v2' CHECK (cabinet_structure IN ('v1', 'v2')),
   trim_loss_mm float DEFAULT 2,
   cabinets_summary text,
   utilization float,
@@ -100,12 +101,16 @@ CREATE TABLE IF NOT EXISTS orders (
 -- efficient-algorithm runs, while defaulting new rows to stack efficiency.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cut_algorithm text;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trim_loss_mm float;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cabinet_structure text;
 UPDATE orders SET cut_algorithm = 'efficient' WHERE cut_algorithm IS NULL;
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL AND cut_algorithm = 'efficient';
 UPDATE orders SET trim_loss_mm = 2 WHERE trim_loss_mm IS NULL;
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
 ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 2;
+UPDATE orders SET cabinet_structure = 'v2' WHERE cabinet_structure IS NULL;
+ALTER TABLE orders ALTER COLUMN cabinet_structure SET DEFAULT 'v2';
+ALTER TABLE orders ALTER COLUMN cabinet_structure SET NOT NULL;
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -114,6 +119,16 @@ BEGIN
     ALTER TABLE orders
       ADD CONSTRAINT orders_cut_algorithm_check
       CHECK (cut_algorithm IN ('efficient', 'stack_efficiency'));
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'orders_cabinet_structure_check'
+  ) THEN
+    ALTER TABLE orders
+      ADD CONSTRAINT orders_cabinet_structure_check
+      CHECK (cabinet_structure IN ('v1', 'v2'));
   END IF;
 END $$;
 

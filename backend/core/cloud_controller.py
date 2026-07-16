@@ -118,6 +118,7 @@ def _is_missing_order_settings_column(exc: Exception) -> bool:
     text = str(exc)
     return (
         "cut_algorithm" in text
+        or "cabinet_structure" in text
         or "trim_loss_mm" in text
         or "PGRST204" in text
         or "schema cache" in text
@@ -228,10 +229,20 @@ def process_order(order: dict):
         spec.loader.exec_module(cab_mod)
         calc_order = cab_mod.process_order
 
+        # Structure is an order-level setting, with legacy v2 as the default.
+        # Keep normalization in the calculator module so all callers share the
+        # same accepted values and fallback behavior.
+        upload_settings = _upload_settings(order)
+        raw_structure = order.get("cabinet_structure") or upload_settings.get("cabinet_structure")
+        normalize_structure = getattr(cab_mod, "normalize_cabinet_structure", lambda value: "v1" if str(value or "").strip() == "v1" else "v2")
+        cabinet_structure = normalize_structure(raw_structure)
+
         parts_path = os.path.join(tempfile.gettempdir(), f"{job_id}_parts.xlsx")
         calc_kwargs = {}
         if "include_skipped_items" in inspect.signature(calc_order).parameters:
             calc_kwargs["include_skipped_items"] = True
+        if "structure" in inspect.signature(calc_order).parameters:
+            calc_kwargs["structure"] = cabinet_structure
 
         calc_result = calc_order(order_path, parts_path, **calc_kwargs)
         if len(calc_result) == 3:
@@ -285,7 +296,8 @@ def process_order(order: dict):
         print(f"\n  Step 2: Cutting Engine")
 
         cut_result_path = os.path.join(tempfile.gettempdir(), f"{job_id}_cut_result.json")
-        upload_settings = _upload_settings(order)
+        upload_settings = dict(_upload_settings(order))
+        upload_settings["cabinet_structure"] = cabinet_structure
         cut_mode = order.get("cut_mode") or upload_settings.get("cut_mode") or "inventory_first"
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = order.get("cut_algorithm") or upload_settings.get("cut_algorithm") or "efficient"
@@ -312,7 +324,10 @@ def process_order(order: dict):
                 force_t0_start=force_t0_start,
             )
         result["cut_algorithm"] = cut_algorithm
+        result["cabinet_structure"] = cabinet_structure
+        result["upload_settings"] = upload_settings
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
+        result["summary"]["cabinet_structure"] = cabinet_structure
         if cut_algorithm == "stack_efficiency":
             result["summary"]["config_trim_loss_mm"] = trim_loss_mm
 
@@ -368,6 +383,7 @@ def process_order(order: dict):
             "cut_result_json": result,
             "cut_mode": "t0_start" if force_t0_start else "inventory_first",
             "cut_algorithm": cut_algorithm,
+            "cabinet_structure": cabinet_structure,
             "trim_loss_mm": trim_loss_mm if cut_algorithm == "stack_efficiency" else order.get("trim_loss_mm"),
             "completed_at": datetime.now().isoformat(),
         }
@@ -378,6 +394,7 @@ def process_order(order: dict):
                 raise
             fallback_payload = dict(update_payload)
             fallback_payload.pop("cut_algorithm", None)
+            fallback_payload.pop("cabinet_structure", None)
             fallback_payload.pop("trim_loss_mm", None)
             print("  ⚠️  Supabase REST schema missing order setting columns; writing settings inside cut_result_json only")
             supabase.table("orders").update(fallback_payload).eq("id", order["id"]).execute()
