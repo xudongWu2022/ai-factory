@@ -547,7 +547,7 @@ const translations = {
     "orders.trim.efficientDisabled": "El algoritmo eficiente usa la configuración actual del motor.",
     "orders.cabinetStructure": "Estructura del gabinete",
     "orders.cabinetStructure.v1": "Estructura v1",
-    "orders.cabinetStructure.v1.description": "Sin ranuras laterales; los laterales envuelven las tapas y el fondo cubre todo el gabinete.",
+    "orders.cabinetStructure.v1.description": "Sin ranuras laterales; los laterales envuelven las tapas y el panel trasero envuelve todo el gabinete.",
     "orders.cabinetStructure.v2": "Estructura v2",
     "orders.cabinetStructure.v2.description": "Con ranuras laterales; el panel trasero se inserta en los laterales.",
     

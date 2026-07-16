@@ -6,14 +6,15 @@ import {
   logInventoryTransaction,
   summarizeRecoveredInventory,
 } from "@/lib/inventory_movements";
+import {
+  buildSettingsPayload,
+} from "@/lib/cabinet_structure_settings.mjs";
 
 export type CutMode = "inventory_first" | "t0_start";
 export type CutAlgorithm = "efficient" | "stack_efficiency";
 export type CabinetStructure = "v1" | "v2";
 
-export function normalizeCabinetStructure(value: unknown): CabinetStructure {
-  return value === "v1" ? "v1" : "v2";
-}
+export { normalizeCabinetStructure } from "@/lib/cabinet_structure_settings.mjs";
 
 export interface UploadSettings {
   cutAlgorithm: CutAlgorithm;
@@ -67,11 +68,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
 
   const fileUrl = supabase.storage.from("order-files").getPublicUrl(storagePath).data.publicUrl;
 
-  const settingsPayload = {
-    cut_algorithm: settings.cutAlgorithm,
-    cabinet_structure: normalizeCabinetStructure(settings.cabinetStructure),
-    trim_loss_mm: settings.trimLossMm,
-  };
+  const settingsPayload = buildSettingsPayload(settings);
   const orderPayload = {
     job_id: jobId,
     filename,

@@ -1,21 +1,25 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { buildSettingsPayload, normalizeCabinetStructure } from "../src/lib/cabinet_structure_settings.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const source = readFileSync(resolve(root, "src/lib/order_actions.ts"), "utf8");
+if (normalizeCabinetStructure(undefined) !== "v2") {
+  throw new Error("Missing structure must normalize to v2");
+}
+if (normalizeCabinetStructure("invalid") !== "v2") {
+  throw new Error("Invalid structure must normalize to v2");
+}
+if (normalizeCabinetStructure("v1") !== "v1") {
+  throw new Error("v1 must be preserved");
+}
 
-if (!source.includes('export type CabinetStructure = "v1" | "v2"')) {
-  throw new Error("CabinetStructure type must support v1 and v2");
+const payload = buildSettingsPayload({
+  cutAlgorithm: "stack_efficiency",
+  trimLossMm: 2,
+  cabinetStructure: "v1",
+});
+if (payload.cabinet_structure !== "v1") {
+  throw new Error("Submit payload must serialize cabinet_structure");
 }
-if (!source.includes('return value === "v1" ? "v1" : "v2"')) {
-  throw new Error("Missing-value normalization must default to v2");
-}
-if (!source.includes('cabinet_structure: normalizeCabinetStructure(settings.cabinetStructure)')) {
-  throw new Error("Submit payload must include cabinet_structure");
-}
-if (!source.includes('cabinetStructure: "v2"')) {
-  throw new Error("Default upload settings must use v2");
+if (payload.cut_algorithm !== "stack_efficiency" || payload.trim_loss_mm !== 2) {
+  throw new Error("Submit payload must retain existing cut settings");
 }
 
 console.log("cabinet structure settings regression checks passed");

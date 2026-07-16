@@ -79,10 +79,10 @@ export default function CutSettingsModal({
         </div>
 
         <div className="space-y-5">
-          <div>
-            <div className="text-[12px] font-semibold text-apple-gray mb-2">
+          <fieldset aria-labelledby="cabinet-structure-label">
+            <legend id="cabinet-structure-label" className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.cabinetStructure")}
-            </div>
+            </legend>
             <div className="grid grid-cols-2 gap-1 rounded-full bg-black/5 p-1">
               {(["v2", "v1"] as CabinetStructure[]).map((cabinetStructure) => (
                 <button
@@ -103,7 +103,7 @@ export default function CutSettingsModal({
             <p className="text-[12px] text-apple-gray mt-2">
               {t(`orders.cabinetStructure.${settings.cabinetStructure}.description`)}
             </p>
-          </div>
+          </fieldset>
 
           <div>
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
