@@ -27,8 +27,10 @@ export function BoardDataView({ boards, orderLabel, cutResult }: BoardDataViewPr
 
     for (const b of boards) {
       for (const p of (b.parts || [])) {
-        const w = Math.round((p.Width || 0) * 10) / 10;
-        const h = Math.round((p.Height || 0) * 10) / 10;
+        // Print the actual machine cut size, including edge-band allowances.
+        // Height/Width are nominal cabinet dimensions and may be 1mm larger.
+        const w = Math.round(((p.cut_width ?? p.Width) || 0) * 10) / 10;
+        const h = Math.round(((p.cut_length ?? p.Height) || 0) * 10) / 10;
         const comp = p.component || "—";
         // Group by exact dimensions + component
         const key = `${w}×${h}|${comp}`;
