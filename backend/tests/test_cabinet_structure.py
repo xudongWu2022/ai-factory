@@ -85,8 +85,8 @@ def test_base_back_panel_reduces_by_configured_toe_kick_height_for_both_structur
         assert side["length"] == 876.3
 
 
-def test_non_base_back_panel_keeps_full_height_when_toe_kick_is_configured():
-    for cab_type in ("wall", "tall"):
+def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
+    for cab_type, expected_height in (("tall", 774.7), ("wall", 876.3)):
         parts = calculate_panels(
             width_mm=762.0,
             depth_mm=609.6,
@@ -98,4 +98,4 @@ def test_non_base_back_panel_keeps_full_height_when_toe_kick_is_configured():
             toe_kick_height_mm=101.6,
         )
         back = next(p for p in parts if p["component"] == "Back Panel")
-        assert back["length"] == 876.3
+        assert back["length"] == expected_height

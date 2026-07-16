@@ -392,7 +392,7 @@ def calculate_panels(
 
     # ── Back Panel (背板) ── all types, +6mm for grooves; no banding
     back_width = W if structure == "v1" else W - t * 2 + g * 2
-    back_height = H - toe_kick_height_mm if cab_type == "base" else H
+    back_height = H - toe_kick_height_mm if cab_type in ("base", "tall") else H
     parts.append({
         "component": "Back Panel",
         "length": r1(back_height),
