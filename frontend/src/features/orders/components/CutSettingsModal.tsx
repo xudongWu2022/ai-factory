@@ -6,7 +6,9 @@ import { useLanguage } from "@/lib/i18n";
 import {
   CutAlgorithm,
   CutMode,
+  CabinetStructure,
   DEFAULT_UPLOAD_SETTINGS,
+  normalizeCabinetStructure,
   UploadSettings,
 } from "@/lib/order_actions";
 
@@ -28,7 +30,10 @@ export default function CutSettingsModal({
   onConfirm,
 }: CutSettingsModalProps) {
   const { t } = useLanguage();
-  const [settings, setSettings] = useState<UploadSettings>(initialSettings ?? DEFAULT_UPLOAD_SETTINGS);
+  const [settings, setSettings] = useState<UploadSettings>(() => ({
+    ...(initialSettings ?? DEFAULT_UPLOAD_SETTINGS),
+    cabinetStructure: normalizeCabinetStructure(initialSettings?.cabinetStructure),
+  }));
 
   const setAlgorithm = (cutAlgorithm: CutAlgorithm) => {
     setSettings(prev => ({
@@ -38,6 +43,7 @@ export default function CutSettingsModal({
     }));
   };
   const setCutMode = (cutMode: CutMode) => setSettings(prev => ({ ...prev, cutMode }));
+  const setCabinetStructure = (cabinetStructure: CabinetStructure) => setSettings(prev => ({ ...prev, cabinetStructure }));
   const setTrim = (value: number) => setSettings(prev => ({
     ...prev,
     trimLossMm: Number.isFinite(value) ? Math.max(0, Math.min(10, value)) : 2,
@@ -73,6 +79,32 @@ export default function CutSettingsModal({
         </div>
 
         <div className="space-y-5">
+          <div>
+            <div className="text-[12px] font-semibold text-apple-gray mb-2">
+              {t("orders.cabinetStructure")}
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-full bg-black/5 p-1">
+              {(["v2", "v1"] as CabinetStructure[]).map((cabinetStructure) => (
+                <button
+                  key={cabinetStructure}
+                  type="button"
+                  aria-pressed={settings.cabinetStructure === cabinetStructure}
+                  onClick={() => setCabinetStructure(cabinetStructure)}
+                  className={`rounded-full px-3 py-2 text-[13px] font-semibold transition-colors ${
+                    settings.cabinetStructure === cabinetStructure
+                      ? "bg-white text-foreground shadow-sm"
+                      : "text-apple-gray hover:text-foreground"
+                  }`}
+                >
+                  {t(`orders.cabinetStructure.${cabinetStructure}`)}
+                </button>
+              ))}
+            </div>
+            <p className="text-[12px] text-apple-gray mt-2">
+              {t(`orders.cabinetStructure.${settings.cabinetStructure}.description`)}
+            </p>
+          </div>
+
           <div>
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.algorithm")}

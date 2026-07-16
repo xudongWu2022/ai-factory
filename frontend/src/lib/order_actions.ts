@@ -9,17 +9,24 @@ import {
 
 export type CutMode = "inventory_first" | "t0_start";
 export type CutAlgorithm = "efficient" | "stack_efficiency";
+export type CabinetStructure = "v1" | "v2";
+
+export function normalizeCabinetStructure(value: unknown): CabinetStructure {
+  return value === "v1" ? "v1" : "v2";
+}
 
 export interface UploadSettings {
   cutAlgorithm: CutAlgorithm;
   cutMode: CutMode;
   trimLossMm: number;
+  cabinetStructure: CabinetStructure;
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
   cutAlgorithm: "stack_efficiency",
   cutMode: "inventory_first",
   trimLossMm: 2,
+  cabinetStructure: "v2",
 };
 
 export interface SubmitOrderInput {
@@ -62,6 +69,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
 
   const settingsPayload = {
     cut_algorithm: settings.cutAlgorithm,
+    cabinet_structure: normalizeCabinetStructure(settings.cabinetStructure),
     trim_loss_mm: settings.trimLossMm,
   };
   const orderPayload = {
@@ -78,6 +86,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
 
   if (insertError) {
     const missingSettingsColumn = insertError.message.includes("cut_algorithm")
+      || insertError.message.includes("cabinet_structure")
       || insertError.message.includes("trim_loss_mm");
     if (!missingSettingsColumn) {
       throw new Error(`订单创建失败: ${insertError.message}`);
