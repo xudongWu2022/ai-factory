@@ -2,6 +2,7 @@ import {
   buildSettingsPayload,
   isMissingOrderSettingsColumn,
   normalizeCabinetStructure,
+  normalizeToeKickHeight,
   resolveCabinetStructureMetadata,
 } from "../src/lib/cabinet_structure_settings.mjs";
 
@@ -13,6 +14,9 @@ if (normalizeCabinetStructure("invalid") !== "v2") {
 }
 if (normalizeCabinetStructure("v1") !== "v1") {
   throw new Error("v1 must be preserved");
+}
+if (normalizeToeKickHeight(undefined) !== 101.6 || normalizeToeKickHeight(0) !== 0) {
+  throw new Error("Toe-kick height must default to 101.6mm and preserve zero");
 }
 
 if (resolveCabinetStructureMetadata(undefined, undefined) !== "v2") {
@@ -33,9 +37,13 @@ const payload = buildSettingsPayload({
   cutAlgorithm: "stack_efficiency",
   trimLossMm: 2,
   cabinetStructure: "v1",
+  toeKickHeightMm: 101.6,
 });
 if (payload.cabinet_structure !== "v1") {
   throw new Error("Submit payload must serialize cabinet_structure");
+}
+if (payload.toe_kick_height_mm !== 101.6) {
+  throw new Error("Submit payload must serialize toe_kick_height_mm");
 }
 if (payload.cut_algorithm !== "stack_efficiency" || payload.trim_loss_mm !== 2) {
   throw new Error("Submit payload must retain existing cut settings");

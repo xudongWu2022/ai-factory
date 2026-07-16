@@ -1,4 +1,6 @@
 export function normalizeCabinetStructure(value: unknown): "v1" | "v2";
+export const DEFAULT_TOE_KICK_HEIGHT_MM: number;
+export function normalizeToeKickHeight(value: unknown): number;
 export function resolveCabinetStructureMetadata(
   order: { cabinet_structure?: unknown } | null | undefined,
   cutResult: {
@@ -12,9 +14,11 @@ export function buildSettingsPayload(settings: {
   cutMode?: "inventory_first" | "t0_start";
   trimLossMm: number;
   cabinetStructure?: unknown;
+  toeKickHeightMm?: unknown;
 }): {
   cut_algorithm: "efficient" | "stack_efficiency";
   cabinet_structure: "v1" | "v2";
   trim_loss_mm: number;
+  toe_kick_height_mm: number;
 };
 export function isMissingOrderSettingsColumn(error: unknown): boolean;

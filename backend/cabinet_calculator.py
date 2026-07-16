@@ -35,6 +35,7 @@ BOARD_THICKNESS = 18.0       # 板材厚度
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
 STRETCHER_DEPTH = 101.6      # 拉条深度 (4")
+DEFAULT_TOE_KICK_HEIGHT = STRETCHER_DEPTH
 INCHES_TO_MM = 25.4
 WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
 # Edge-banding allowance: loaded from config/board_config.json
@@ -180,6 +181,15 @@ CabinetStructure = Literal["v1", "v2"]
 def normalize_cabinet_structure(value) -> CabinetStructure:
     """Normalize a structure selector; unknown or missing values use legacy v2."""
     return "v1" if str(value or "").strip() == "v1" else "v2"
+
+
+def normalize_toe_kick_height(value) -> float:
+    """Normalize the base-cabinet back-panel toe-kick reduction in mm."""
+    try:
+        height = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_TOE_KICK_HEIGHT
+    return round(height, 1) if 0 <= height <= 300 else DEFAULT_TOE_KICK_HEIGHT
 
 DEFAULT_CABINET_ITEM_RULES = [
     # Special wall cabinets: identify them, but do not generate production parts yet.
@@ -328,6 +338,7 @@ def calculate_panels(
     cab_id: str = "",
     color: str = DEFAULT_BOX_COLOR,
     structure: CabinetStructure = "v2",
+    toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
@@ -341,6 +352,7 @@ def calculate_panels(
     t = BOARD_THICKNESS
     g = GROOVE_DEPTH
     structure = normalize_cabinet_structure(structure)
+    toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
 
     parts = []
     eb = EDGE_BAND_THICKNESS
@@ -380,11 +392,12 @@ def calculate_panels(
 
     # ── Back Panel (背板) ── all types, +6mm for grooves; no banding
     back_width = W if structure == "v1" else W - t * 2 + g * 2
+    back_height = H - toe_kick_height_mm if cab_type == "base" else H
     parts.append({
         "component": "Back Panel",
-        "length": r1(H),
+        "length": r1(back_height),
         "width": r1(back_width),
-        "cut_length": r1(H - vertical_cut_reduction),
+        "cut_length": r1(back_height - vertical_cut_reduction),
         "cut_width": r1(back_width),
         "qty": 1,
     })
@@ -436,6 +449,7 @@ def process_order(
     output_path: str = None,
     include_skipped_items: bool = False,
     structure: CabinetStructure = "v2",
+    toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
 ):
     """
     Read an order Excel, calculate all panels for every cabinet,
@@ -453,6 +467,7 @@ def process_order(
         cabinet_breakdown maps cab_id -> {cab_type, count, parts:[{part_id,component,Height,Width}]}
     """
     structure = normalize_cabinet_structure(structure)
+    toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
     df = pd.read_excel(order_path)
 
     # Normalize column names (strip whitespace and newlines)
@@ -621,6 +636,7 @@ def process_order(
                 cab_id=inst_cab_id,
                 color=color_key,
                 structure=structure,
+                toe_kick_height_mm=toe_kick_height_mm,
             )
             all_parts.extend(panels)
 

@@ -253,6 +253,11 @@ def process_order(order: dict):
         raw_structure = order.get("cabinet_structure") or upload_settings.get("cabinet_structure")
         normalize_structure = getattr(cab_mod, "normalize_cabinet_structure", lambda value: "v1" if str(value or "").strip() == "v1" else "v2")
         cabinet_structure = normalize_structure(raw_structure)
+        normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 101.6)
+        raw_toe_kick = order.get("toe_kick_height_mm")
+        if raw_toe_kick is None:
+            raw_toe_kick = upload_settings.get("toe_kick_height_mm")
+        toe_kick_height_mm = normalize_toe_kick(raw_toe_kick)
 
         parts_path = os.path.join(tempfile.gettempdir(), f"{job_id}_parts.xlsx")
         calc_kwargs = {}
@@ -260,6 +265,8 @@ def process_order(order: dict):
             calc_kwargs["include_skipped_items"] = True
         if "structure" in inspect.signature(calc_order).parameters:
             calc_kwargs["structure"] = cabinet_structure
+        if "toe_kick_height_mm" in inspect.signature(calc_order).parameters:
+            calc_kwargs["toe_kick_height_mm"] = toe_kick_height_mm
 
         calc_result = calc_order(order_path, parts_path, **calc_kwargs)
         if len(calc_result) == 3:
@@ -315,6 +322,7 @@ def process_order(order: dict):
         cut_result_path = os.path.join(tempfile.gettempdir(), f"{job_id}_cut_result.json")
         upload_settings = dict(_upload_settings(order))
         upload_settings["cabinet_structure"] = cabinet_structure
+        upload_settings["toe_kick_height_mm"] = toe_kick_height_mm
         cut_mode = order.get("cut_mode") or upload_settings.get("cut_mode") or "inventory_first"
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = order.get("cut_algorithm") or upload_settings.get("cut_algorithm") or "efficient"
@@ -342,9 +350,11 @@ def process_order(order: dict):
             )
         result["cut_algorithm"] = cut_algorithm
         result["cabinet_structure"] = cabinet_structure
+        result["toe_kick_height_mm"] = toe_kick_height_mm
         result["upload_settings"] = upload_settings
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
+        result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm
         if cut_algorithm == "stack_efficiency":
             result["summary"]["config_trim_loss_mm"] = trim_loss_mm
 
@@ -401,6 +411,7 @@ def process_order(order: dict):
             "cut_mode": "t0_start" if force_t0_start else "inventory_first",
             "cut_algorithm": cut_algorithm,
             "cabinet_structure": cabinet_structure,
+            "toe_kick_height_mm": toe_kick_height_mm,
             "trim_loss_mm": trim_loss_mm if cut_algorithm == "stack_efficiency" else order.get("trim_loss_mm"),
             "completed_at": datetime.now().isoformat(),
         }
@@ -412,6 +423,7 @@ def process_order(order: dict):
             fallback_payload = dict(update_payload)
             fallback_payload.pop("cut_algorithm", None)
             fallback_payload.pop("cabinet_structure", None)
+            fallback_payload.pop("toe_kick_height_mm", None)
             fallback_payload.pop("trim_loss_mm", None)
             print("  ⚠️  Supabase REST schema missing order setting columns; writing settings inside cut_result_json only")
             supabase.table("orders").update(fallback_payload).eq("id", order["id"]).execute()

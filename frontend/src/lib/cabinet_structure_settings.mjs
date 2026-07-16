@@ -6,6 +6,15 @@ export function normalizeCabinetStructure(value) {
   return value === "v1" ? "v1" : "v2";
 }
 
+export const DEFAULT_TOE_KICK_HEIGHT_MM = 101.6;
+
+export function normalizeToeKickHeight(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 300
+    ? Math.round(parsed * 10) / 10
+    : DEFAULT_TOE_KICK_HEIGHT_MM;
+}
+
 /**
  * Resolve the persisted structure metadata used by the order detail page.
  * Legacy results may not have any of these fields, so they intentionally use
@@ -24,6 +33,7 @@ export function buildSettingsPayload(settings) {
     cut_algorithm: settings.cutAlgorithm,
     cabinet_structure: normalizeCabinetStructure(settings.cabinetStructure),
     trim_loss_mm: settings.trimLossMm,
+    toe_kick_height_mm: normalizeToeKickHeight(settings.toeKickHeightMm),
   };
 }
 

@@ -15,13 +15,14 @@ export type CutMode = "inventory_first" | "t0_start";
 export type CutAlgorithm = "efficient" | "stack_efficiency";
 export type CabinetStructure = "v1" | "v2";
 
-export { normalizeCabinetStructure } from "@/lib/cabinet_structure_settings.mjs";
+export { normalizeCabinetStructure, normalizeToeKickHeight } from "@/lib/cabinet_structure_settings.mjs";
 
 export interface UploadSettings {
   cutAlgorithm: CutAlgorithm;
   cutMode: CutMode;
   trimLossMm: number;
   cabinetStructure: CabinetStructure;
+  toeKickHeightMm: number;
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
@@ -29,6 +30,7 @@ export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
   cutMode: "inventory_first",
   trimLossMm: 2,
   cabinetStructure: "v2",
+  toeKickHeightMm: 101.6,
 };
 
 export interface SubmitOrderInput {

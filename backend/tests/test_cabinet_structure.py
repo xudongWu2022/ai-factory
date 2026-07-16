@@ -63,3 +63,39 @@ def test_missing_or_invalid_structure_defaults_to_v2():
         parts = _parts("base", structure)
         assert parts["Side Panel"]["width"] == baseline["Side Panel"]["width"]
         assert parts["Back Panel"]["width"] == baseline["Back Panel"]["width"]
+
+
+def test_base_back_panel_reduces_by_configured_toe_kick_height_for_both_structures():
+    for structure, expected_width in (("v1", 762.0), ("v2", 732.0)):
+        parts = calculate_panels(
+            width_mm=762.0,
+            depth_mm=609.6,
+            height_mm=876.3,
+            cab_type="base",
+            adj_shelf=0,
+            fixed_shelf=0,
+            structure=structure,
+            toe_kick_height_mm=101.6,
+        )
+        back = next(p for p in parts if p["component"] == "Back Panel")
+        side = next(p for p in parts if p["component"] == "Side Panel")
+        assert back["length"] == 774.7
+        assert back["cut_length"] == 774.7
+        assert back["width"] == expected_width
+        assert side["length"] == 876.3
+
+
+def test_non_base_back_panel_keeps_full_height_when_toe_kick_is_configured():
+    for cab_type in ("wall", "tall"):
+        parts = calculate_panels(
+            width_mm=762.0,
+            depth_mm=609.6,
+            height_mm=876.3,
+            cab_type=cab_type,
+            adj_shelf=0,
+            fixed_shelf=0,
+            structure="v1",
+            toe_kick_height_mm=101.6,
+        )
+        back = next(p for p in parts if p["component"] == "Back Panel")
+        assert back["length"] == 876.3

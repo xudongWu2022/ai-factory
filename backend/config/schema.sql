@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS orders (
   cut_mode text NOT NULL DEFAULT 'inventory_first' CHECK (cut_mode IN ('inventory_first', 't0_start')),
   cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency')),
   cabinet_structure text NOT NULL DEFAULT 'v2' CHECK (cabinet_structure IN ('v1', 'v2')),
+  toe_kick_height_mm float NOT NULL DEFAULT 101.6,
   trim_loss_mm float DEFAULT 2,
   cabinets_summary text,
   utilization float,
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS orders (
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cut_algorithm text;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trim_loss_mm float;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cabinet_structure text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS toe_kick_height_mm float;
 UPDATE orders SET cut_algorithm = 'efficient' WHERE cut_algorithm IS NULL;
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL AND cut_algorithm = 'efficient';
 UPDATE orders SET trim_loss_mm = 2 WHERE trim_loss_mm IS NULL;
@@ -109,8 +111,11 @@ ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
 ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 2;
 UPDATE orders SET cabinet_structure = 'v2' WHERE cabinet_structure IS NULL;
+UPDATE orders SET toe_kick_height_mm = 101.6 WHERE toe_kick_height_mm IS NULL;
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET DEFAULT 'v2';
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET NOT NULL;
+ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET DEFAULT 101.6;
+ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET NOT NULL;
 DO $$
 BEGIN
   IF NOT EXISTS (

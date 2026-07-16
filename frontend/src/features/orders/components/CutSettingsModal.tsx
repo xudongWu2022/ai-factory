@@ -9,6 +9,7 @@ import {
   CabinetStructure,
   DEFAULT_UPLOAD_SETTINGS,
   normalizeCabinetStructure,
+  normalizeToeKickHeight,
   UploadSettings,
 } from "@/lib/order_actions";
 
@@ -33,6 +34,7 @@ export default function CutSettingsModal({
   const [settings, setSettings] = useState<UploadSettings>(() => ({
     ...(initialSettings ?? DEFAULT_UPLOAD_SETTINGS),
     cabinetStructure: normalizeCabinetStructure(initialSettings?.cabinetStructure),
+    toeKickHeightMm: normalizeToeKickHeight(initialSettings?.toeKickHeightMm),
   }));
 
   const setAlgorithm = (cutAlgorithm: CutAlgorithm) => {
@@ -47,6 +49,10 @@ export default function CutSettingsModal({
   const setTrim = (value: number) => setSettings(prev => ({
     ...prev,
     trimLossMm: Number.isFinite(value) ? Math.max(0, Math.min(10, value)) : 2,
+  }));
+  const setToeKickHeight = (value: number) => setSettings(prev => ({
+    ...prev,
+    toeKickHeightMm: normalizeToeKickHeight(value),
   }));
 
   const handleBackdrop = (e: React.MouseEvent) => {
@@ -193,6 +199,25 @@ export default function CutSettingsModal({
             {settings.cutAlgorithm === "efficient" && (
               <p className="text-[12px] text-apple-gray mt-2">{t("orders.trim.efficientDisabled")}</p>
             )}
+          </div>
+
+          <div>
+            <label className="text-[12px] font-semibold text-apple-gray mb-2 block">
+              {t("orders.toeKickHeight")}
+            </label>
+            <div className="flex items-center gap-3">
+              <input
+                type="number"
+                min={0}
+                max={300}
+                step={0.1}
+                value={settings.toeKickHeightMm}
+                onChange={(e) => setToeKickHeight(Number(e.target.value))}
+                className="w-28 rounded-xl bg-black/[0.04] border border-transparent px-4 py-2.5 text-[14px] font-semibold focus:outline-none focus:bg-white focus:border-apple-blue/30"
+              />
+              <span className="text-[14px] font-medium text-apple-gray">mm</span>
+            </div>
+            <p className="text-[12px] text-apple-gray mt-2">{t("orders.toeKickHeight.description")}</p>
           </div>
 
           {error && (
