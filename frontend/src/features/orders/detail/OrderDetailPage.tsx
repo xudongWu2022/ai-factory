@@ -314,7 +314,8 @@ export default function OrderDetail() {
           color: cabColor,
           parts: cabData.parts.map((p): Part => ({
             ...p,
-            cut_length: p.Height,
+            cut_length: p.cut_length ?? p.Height,
+            cut_width: p.cut_width ?? p.Width,
             cab_id: cabId,
             cab_type: cabData.cab_type || "Unknown",
             color: cabColor,
@@ -1077,9 +1078,9 @@ export default function OrderDetail() {
                       {p.component || t("orderDetail.unnamedPart")}
                     </div>
                     <div className="text-[12px] mt-1 text-apple-gray flex items-center gap-2 font-mono">
-                      <span className="inline-flex items-center gap-1"><span className="text-black/40 font-sans">H</span>{p.rotated ? p.Width : p.Height}</span>
+                      <span className="inline-flex items-center gap-1"><span className="text-black/40 font-sans">H</span>{p.rotated ? (p.cut_width ?? p.Width) : (p.cut_length ?? p.Height)}</span>
                       <span className="text-black/20 font-sans">×</span>
-                      <span className="inline-flex items-center gap-1"><span className="text-black/40 font-sans">W</span>{p.rotated ? p.Height : p.Width}</span>
+                      <span className="inline-flex items-center gap-1"><span className="text-black/40 font-sans">W</span>{p.rotated ? (p.cut_length ?? p.Height) : (p.cut_width ?? p.Width)}</span>
                       {p.rotated && <span className="ml-2 text-[10px] text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200 inline-flex items-center gap-1">🔄</span>}
                     </div>
                   </div>

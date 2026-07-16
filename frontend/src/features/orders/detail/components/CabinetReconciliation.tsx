@@ -31,15 +31,19 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
         if (!cab) continue;
         if (!renderedByCab[cab]) renderedByCab[cab] = new Map();
         renderedByCab[cab].set(p.part_id, {
-          Height: p.Height,
-          Width: p.Width,
+          Height: p.cut_length ?? p.Height,
+          Width: p.cut_width ?? p.Width,
           auto_swapped: p.rotated || (p as unknown as { auto_swapped?: boolean }).auto_swapped,
         });
       }
     }
 
     for (const [cab_id, entry] of Object.entries(breakdown)) {
-      const expectedMap = new Map(entry.parts.map((pp) => [pp.part_id, pp]));
+      const expectedMap = new Map(entry.parts.map((pp) => [pp.part_id, {
+        ...pp,
+        Height: pp.cut_length ?? pp.Height,
+        Width: pp.cut_width ?? pp.Width,
+      }]));
       const renderedMap = renderedByCab[cab_id] || new Map();
 
       const missing: Row["missing"] = [];

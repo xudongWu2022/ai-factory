@@ -27,7 +27,14 @@ export interface CabinetBreakdownEntry {
   cab_type: string;
   color?: string;
   count: number;
-  parts: { part_id: string; component: string; Height: number; Width: number }[];
+  parts: {
+    part_id: string;
+    component: string;
+    Height: number;
+    Width: number;
+    cut_length?: number;
+    cut_width?: number;
+  }[];
 }
 
 export interface Board {

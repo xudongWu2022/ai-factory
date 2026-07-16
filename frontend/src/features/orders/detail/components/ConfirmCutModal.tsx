@@ -196,8 +196,8 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
             statsRows.push({
               job_id: order.job_id,
               board_type: board.board,
-              t2_height: part.Height,
-              t2_width: part.Width,
+              t2_height: part.cut_length ?? part.Height,
+              t2_width: part.cut_width ?? part.Width,
               component: part.component || "",
               cab_id: part.cab_id || "",
               quantity: 1,
