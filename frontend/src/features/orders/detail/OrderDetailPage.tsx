@@ -12,6 +12,7 @@ import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
 
 /* ── Component imports ── */
 import type { Part, Board, CutResult, Order, Cabinet } from "./components/types";
+import { resolveCabinetStructure } from "./components/types";
 import { SIZE_COLORS } from "./components/constants";
 import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, safeNum } from "./components/utils";
 import { BoardTile } from "./components/BoardTile";
@@ -82,6 +83,7 @@ export default function OrderDetail() {
   );
   const summary = cutResult?.summary;
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
+  const cabinetStructure = resolveCabinetStructure(order, cutResult);
   const CutAlgorithmIcon = cutAlgorithm === "stack_efficiency" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
   const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
@@ -470,6 +472,11 @@ export default function OrderDetail() {
               <CutAlgorithmIcon size={14} className={cutAlgorithm === "stack_efficiency" ? "text-apple-blue" : "text-apple-gray"} />
               <span className="text-apple-gray">{t("orderDetail.algorithm")}</span>
               <span>{t(cutAlgorithmLabelKey(cutAlgorithm))}</span>
+            </div>
+            <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-black/[0.04] px-3 py-1.5 text-[13px] font-semibold text-foreground">
+              <Box size={14} className="text-apple-gray" />
+              <span className="text-apple-gray">{t("orders.cabinetStructure")}</span>
+              <span>{t(`orders.cabinetStructure.${cabinetStructure}`)}</span>
             </div>
           </div>
         </div>

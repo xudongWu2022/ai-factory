@@ -154,6 +154,7 @@ export interface CutResult {
     total_waste: number;
     cut_mode?: "inventory_first" | "t0_start";
     cut_algorithm?: "efficient" | "stack_efficiency";
+    cabinet_structure?: "v1" | "v2";
     config_trim_loss_mm?: number;
     max_stack?: number;
     inventory_shortage?: InventoryShortage[];
@@ -172,10 +173,12 @@ export interface CutResult {
   boards: Board[];
   cut_mode?: "inventory_first" | "t0_start";
   cut_algorithm?: "efficient" | "stack_efficiency";
+  cabinet_structure?: "v1" | "v2";
   upload_settings?: {
     cut_algorithm?: "efficient" | "stack_efficiency";
     cut_mode?: "inventory_first" | "t0_start";
     trim_loss_mm?: number;
+    cabinet_structure?: "v1" | "v2";
   };
   recovered_inventory?: RecoveredStrip[];
   recovery_cutting_boards?: RecoveryCuttingBoard[];
@@ -206,10 +209,25 @@ export interface Order {
   status: string;
   cut_mode?: "inventory_first" | "t0_start";
   cut_algorithm?: "efficient" | "stack_efficiency";
+  cabinet_structure?: "v1" | "v2" | null;
   trim_loss_mm?: number;
   cut_result_json: CutResult | null;
   cabinets_summary: string;
   extra_boards_used?: { board_type: string; color?: string; count: number }[];
+}
+
+export type CabinetStructure = "v1" | "v2";
+
+/** Resolve persisted structure metadata while keeping legacy results on v2. */
+export function resolveCabinetStructure(
+  order: Pick<Order, "cabinet_structure"> | null | undefined,
+  cutResult: Pick<CutResult, "cabinet_structure" | "summary" | "upload_settings"> | null | undefined,
+): CabinetStructure {
+  const raw = order?.cabinet_structure
+    || cutResult?.cabinet_structure
+    || cutResult?.summary?.cabinet_structure
+    || cutResult?.upload_settings?.cabinet_structure;
+  return raw === "v1" ? "v1" : "v2";
 }
 
 export interface Cabinet {

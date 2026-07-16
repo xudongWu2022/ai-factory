@@ -19,6 +19,7 @@ interface Order {
   total_parts: number | null;
   created_at: string;
   cut_algorithm?: CutAlgorithm | null;
+  cabinet_structure?: "v1" | "v2" | null;
   trim_loss_mm?: number | null;
   cut_result_json: Record<string, unknown> | null;
 }
@@ -38,6 +39,17 @@ function algorithmLabelKey(algorithm: CutAlgorithm): "orders.algorithm.stackEffi
   return algorithm === "stack_efficiency"
     ? "orders.algorithm.stackEfficiency"
     : "orders.algorithm.efficient";
+}
+
+function orderCabinetStructure(order: Order): "v1" | "v2" {
+  const result = order.cut_result_json || {};
+  const summary = (result.summary || {}) as Record<string, unknown>;
+  const uploadSettings = (result.upload_settings || {}) as Record<string, unknown>;
+  const raw = order.cabinet_structure
+    || (result.cabinet_structure as string | undefined)
+    || (summary.cabinet_structure as string | undefined)
+    || (uploadSettings.cabinet_structure as string | undefined);
+  return raw === "v1" ? "v1" : "v2";
 }
 
 export default function Orders() {
@@ -406,6 +418,8 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
   const algorithm = orderCutAlgorithm(order);
   const algorithmText = t(algorithmLabelKey(algorithm));
   const AlgorithmIcon = algorithm === "stack_efficiency" ? Layers : Zap;
+  const cabinetStructure = orderCabinetStructure(order);
+  const cabinetStructureText = t(`orders.cabinetStructure.${cabinetStructure}`);
 
   // Extract error message from cut_result_json when order failed
   const errorMessage = isFailed && order.cut_result_json
@@ -456,6 +470,9 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
           >
             <AlgorithmIcon size={13} />
             {algorithmText}
+          </span>
+          <span className="inline-flex items-center justify-center rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap bg-black/[0.05] text-foreground" title={cabinetStructureText}>
+            {cabinetStructureText}
           </span>
         </td>
         <td className="py-4 px-4 align-middle text-center">
