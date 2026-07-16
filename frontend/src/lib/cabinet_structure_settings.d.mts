@@ -17,3 +17,4 @@ export function buildSettingsPayload(settings: {
   cabinet_structure: "v1" | "v2";
   trim_loss_mm: number;
 };
+export function isMissingOrderSettingsColumn(error: unknown): boolean;

@@ -8,6 +8,7 @@ import {
 } from "@/lib/inventory_movements";
 import {
   buildSettingsPayload,
+  isMissingOrderSettingsColumn,
 } from "@/lib/cabinet_structure_settings.mjs";
 
 export type CutMode = "inventory_first" | "t0_start";
@@ -82,10 +83,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
     .insert({ ...orderPayload, ...settingsPayload });
 
   if (insertError) {
-    const missingSettingsColumn = insertError.message.includes("cut_algorithm")
-      || insertError.message.includes("cabinet_structure")
-      || insertError.message.includes("trim_loss_mm");
-    if (!missingSettingsColumn) {
+    if (!isMissingOrderSettingsColumn(insertError)) {
       throw new Error(`订单创建失败: ${insertError.message}`);
     }
     const { error: fallbackError } = await supabase
