@@ -12,6 +12,7 @@ Usage:
 import os
 import sys
 import json
+import re
 import time
 import inspect
 import traceback
@@ -115,14 +116,30 @@ def _upload_settings(order: dict) -> dict:
 
 
 def _is_missing_order_settings_column(exc: Exception) -> bool:
-    text = str(exc)
-    return (
-        "cut_algorithm" in text
-        or "cabinet_structure" in text
-        or "trim_loss_mm" in text
-        or "PGRST204" in text
-        or "schema cache" in text
-    )
+    """Return True only for an error indicating an absent REST column.
+
+    Supabase/PostgREST value and constraint errors can mention a column name
+    (notably ``cabinet_structure``) without indicating that the schema is
+    stale.  Those errors must be propagated instead of silently dropping
+    settings from the update payload.
+    """
+    text = str(exc).lower()
+
+    # PostgREST's canonical response for a column absent from the schema
+    # cache, plus the common PostgreSQL/REST equivalent token.
+    if "pgrst204" in text or "column-not-found" in text:
+        return True
+
+    # Typical PostgREST wording: "could not find the 'foo' column ... in the
+    # schema cache".  Require both the cache context and explicit absence
+    # wording; a constraint/value error mentioning the column is not enough.
+    if "schema cache" in text and "column" in text:
+        return any(phrase in text for phrase in ("could not find", "not found", "does not exist"))
+
+    # PostgreSQL undefined-column wording when the schema-cache context is
+    # omitted.  Keep this deliberately narrow to avoid matching arbitrary
+    # messages containing a settings column name.
+    return bool(re.search(r"\bcolumn\b[^\n]*(?:does not exist|not found)", text))
 
 
 def _progress_payload(order: dict, pct: int, msg: str) -> dict:

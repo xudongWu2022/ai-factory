@@ -20,6 +20,12 @@ def test_calculator_receives_v1_structure(tmp_path, monkeypatch):
 
 
 def test_missing_structure_column_is_only_fallback_trigger():
-    assert cloud_controller._is_missing_order_settings_column(Exception("cabinet_structure missing"))
+    assert cloud_controller._is_missing_order_settings_column(
+        Exception("PGRST204: Could not find the 'cabinet_structure' column of 'orders' in the schema cache")
+    )
     assert not cloud_controller._is_missing_order_settings_column(Exception("permission denied"))
 
+
+def test_constraint_error_mentioning_structure_is_not_schema_fallback():
+    error = Exception("new row violates check constraint orders_cabinet_structure_check: cabinet_structure must be v1 or v2")
+    assert not cloud_controller._is_missing_order_settings_column(error)
