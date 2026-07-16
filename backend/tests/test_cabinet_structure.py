@@ -82,7 +82,7 @@ def test_base_back_panel_reduces_by_configured_toe_kick_height_for_both_structur
         assert back["length"] == 774.7
         assert back["cut_length"] == 774.7
         assert back["width"] == expected_width
-        assert side["length"] == 876.3
+        assert side["length"] == (774.7 if cab_type == "tall" else 876.3)
 
 
 def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():

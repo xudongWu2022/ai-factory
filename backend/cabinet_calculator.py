@@ -360,11 +360,12 @@ def calculate_panels(
 
     # ── Side Panels (左右侧板) ── always 2; front edge banded
     side_depth = D - t if structure == "v1" else D
+    side_height = H - toe_kick_height_mm if cab_type == "tall" else H
     parts.append({
         "component": "Side Panel",
-        "length": r1(H),
+        "length": r1(side_height),
         "width": r1(side_depth),
-        "cut_length": r1(H - vertical_cut_reduction),
+        "cut_length": r1(side_height - vertical_cut_reduction),
         "cut_width": r1(side_depth - eb),
         "qty": 2,
     })
