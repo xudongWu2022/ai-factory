@@ -6,6 +6,19 @@ export function normalizeCabinetStructure(value) {
   return value === "v1" ? "v1" : "v2";
 }
 
+/**
+ * Resolve the persisted structure metadata used by the order detail page.
+ * Legacy results may not have any of these fields, so they intentionally use
+ * v2 (the historical structure) as the safe default.
+ */
+export function resolveCabinetStructureMetadata(order, cutResult) {
+  const raw = order?.cabinet_structure
+    || cutResult?.cabinet_structure
+    || cutResult?.summary?.cabinet_structure
+    || cutResult?.upload_settings?.cabinet_structure;
+  return normalizeCabinetStructure(raw);
+}
+
 export function buildSettingsPayload(settings) {
   return {
     cut_algorithm: settings.cutAlgorithm,

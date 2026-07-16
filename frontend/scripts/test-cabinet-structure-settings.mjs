@@ -1,4 +1,8 @@
-import { buildSettingsPayload, normalizeCabinetStructure } from "../src/lib/cabinet_structure_settings.mjs";
+import {
+  buildSettingsPayload,
+  normalizeCabinetStructure,
+  resolveCabinetStructureMetadata,
+} from "../src/lib/cabinet_structure_settings.mjs";
 
 if (normalizeCabinetStructure(undefined) !== "v2") {
   throw new Error("Missing structure must normalize to v2");
@@ -8,6 +12,20 @@ if (normalizeCabinetStructure("invalid") !== "v2") {
 }
 if (normalizeCabinetStructure("v1") !== "v1") {
   throw new Error("v1 must be preserved");
+}
+
+if (resolveCabinetStructureMetadata(undefined, undefined) !== "v2") {
+  throw new Error("Missing detail metadata must resolve to v2");
+}
+if (resolveCabinetStructureMetadata({ cabinet_structure: "legacy" }, {
+  summary: { cabinet_structure: "invalid" },
+}) !== "v2") {
+  throw new Error("Invalid detail metadata must resolve to v2");
+}
+if (resolveCabinetStructureMetadata(undefined, {
+  upload_settings: { cabinet_structure: "v1" },
+}) !== "v1") {
+  throw new Error("Exact v1 detail metadata must resolve to v1");
 }
 
 const payload = buildSettingsPayload({

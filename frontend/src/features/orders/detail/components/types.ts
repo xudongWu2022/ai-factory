@@ -1,5 +1,7 @@
 /* ── Shared types for the Order Detail page ── */
 
+import { resolveCabinetStructureMetadata } from "@/lib/cabinet_structure_settings.mjs";
+
 export interface Part {
   part_id: string;
   Height: number;
@@ -223,11 +225,7 @@ export function resolveCabinetStructure(
   order: Pick<Order, "cabinet_structure"> | null | undefined,
   cutResult: Pick<CutResult, "cabinet_structure" | "summary" | "upload_settings"> | null | undefined,
 ): CabinetStructure {
-  const raw = order?.cabinet_structure
-    || cutResult?.cabinet_structure
-    || cutResult?.summary?.cabinet_structure
-    || cutResult?.upload_settings?.cabinet_structure;
-  return raw === "v1" ? "v1" : "v2";
+  return resolveCabinetStructureMetadata(order, cutResult);
 }
 
 export interface Cabinet {
