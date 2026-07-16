@@ -2108,7 +2108,7 @@ export function WorkerManual({
             <h3 className="worker-manual-section-title">{section.title}</h3>
             {section.steps ? (
               <div className="worker-manual-steps grid grid-cols-1 gap-6">
-                {section.steps.map((step, stepIndex) => (
+                {section.steps.map((step) => (
                   <div key={step.key} className="worker-manual-step relative border border-slate-300 rounded p-4 pr-14">
                     <WorkerManualCheckBox />
                     <p><BoldNumbers text={`${step.sourceLine}   ${wm.stack(step.stackQty)}`} /></p>

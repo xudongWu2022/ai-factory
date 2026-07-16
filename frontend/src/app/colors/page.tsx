@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Plus, Save, X, Edit2, Power } from "lucide-react";
 import clsx from "clsx";
 import { supabase } from "@/lib/supabase";
@@ -21,23 +21,15 @@ const emptyForm: ColorForm = {
 
 export default function ColorsPage() {
   const { t, locale } = useLanguage();
-  const { colors, loading } = useBoxColors(true);
-  const [rows, setRows] = useState<BoxColor[]>(colors);
+  const { colors: rows, loading, refresh: refreshColors } = useBoxColors(true);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<ColorForm>({});
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState<ColorForm>(emptyForm);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => setRows(colors), [colors]);
-
   const refresh = async () => {
-    const { data } = await supabase
-      .from("box_colors")
-      .select("*")
-      .order("sort_order", { ascending: true })
-      .order("key", { ascending: true });
-    if (data) setRows(data as BoxColor[]);
+    await refreshColors();
   };
 
   const startEdit = (color: BoxColor) => {

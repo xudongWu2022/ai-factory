@@ -13,11 +13,19 @@ interface InvItem {
   threshold: number;
 }
 
+interface RecentOperation {
+  job_id: string;
+  utilization: number | null;
+  completed_at: string | null;
+  created_at: string;
+  boards_used: number | null;
+}
+
 export default function Home() {
   const { t } = useLanguage();
   const [inventoryData, setInventoryData] = useState<InvItem[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
-  const [recentOps, setRecentOps] = useState<any[]>([]);
+  const [recentOps, setRecentOps] = useState<RecentOperation[]>([]);
 
   useEffect(() => {
     // Fetch main materials for chart

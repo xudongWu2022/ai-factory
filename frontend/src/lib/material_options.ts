@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 export const DEFAULT_MATERIAL = "Plywood";
@@ -46,10 +46,17 @@ export function useMaterialOptions(includeInactive = false) {
   const [materials, setMaterials] = useState<MaterialOption[]>(materialCache || FALLBACK_MATERIALS);
   const [loading, setLoading] = useState(!materialCache);
 
+  const refresh = useCallback(() => {
+    return fetchMaterialOptions(includeInactive).then((rows) => {
+      setMaterials(rows);
+      setLoading(false);
+      return rows;
+    });
+  }, [includeInactive]);
+
   useEffect(() => {
     let alive = true;
-    setLoading(!materialCache);
-    fetchMaterialOptions(includeInactive).then((rows) => {
+    refresh().then((rows) => {
       if (!alive) return;
       setMaterials(rows);
       setLoading(false);
@@ -57,7 +64,7 @@ export function useMaterialOptions(includeInactive = false) {
     return () => {
       alive = false;
     };
-  }, [includeInactive]);
+  }, [refresh]);
 
   const materialMap = useMemo(() => {
     const map: Record<string, MaterialOption> = {};
@@ -67,5 +74,5 @@ export function useMaterialOptions(includeInactive = false) {
 
   const getMaterial = (key?: string | null) => materialMap[key || DEFAULT_MATERIAL] || materialMap[DEFAULT_MATERIAL] || FALLBACK_MATERIALS[0];
 
-  return { materials, materialMap, getMaterial, loading };
+  return { materials, materialMap, getMaterial, loading, refresh };
 }

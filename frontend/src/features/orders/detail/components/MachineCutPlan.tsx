@@ -592,7 +592,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
             <div data-print-content className="p-5 space-y-8 flex flex-col">
 
               {hasT0RipStep && (
-                <div data-print-phase={`A-${grp.engNo}`} className="space-y-4 order-2">
+                <div data-print-phase={`A-${grp.engNo}`} className="space-y-4 order-1">
                   <h4 data-print-step-title className="text-[16px] font-bold text-slate-800 border-b-2 border-emerald-200 pb-2">
                     {mt("phaseATitle")}
                   </h4>
@@ -668,7 +668,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
                 </div>
               )}
 
-              <div data-print-phase={`B-${grp.engNo}`} className="space-y-5 order-1">
+              <div data-print-phase={`B-${grp.engNo}`} className="space-y-5 order-2">
                 <h4 data-print-step-title className="text-[16px] font-bold text-slate-800 border-b-2 border-blue-200 pb-2">
                   {mt("phaseBTitle")}
                 </h4>

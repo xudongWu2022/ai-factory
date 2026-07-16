@@ -7,7 +7,7 @@ import type { Board, CutResult } from "./types";
 interface BoardDataViewProps {
   boards: Board[];
   orderLabel: string;
-  cutResult: CutResult | null;
+  cutResult?: CutResult | null;
 }
 
 interface SizeRow {
@@ -18,7 +18,7 @@ interface SizeRow {
   qty: number;
 }
 
-export function BoardDataView({ boards, orderLabel, cutResult }: BoardDataViewProps) {
+export function BoardDataView({ boards, orderLabel }: BoardDataViewProps) {
   const { t } = useLanguage();
   const printRef = useRef<HTMLDivElement>(null);
 

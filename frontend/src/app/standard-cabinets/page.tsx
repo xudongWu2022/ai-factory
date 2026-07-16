@@ -5,25 +5,18 @@ import { useCallback, useMemo, useState, Fragment, useEffect } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Database,
   Download,
   FileSpreadsheet,
-  Layers3,
   Search,
   Send,
   Upload,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
 import readXlsxFile from "read-excel-file/browser";
 import writeXlsxFile from "write-excel-file/browser";
 import type { SheetData } from "write-excel-file/browser";
-import {
-  cabinetCatalog,
-  normalizeCabinetItem,
-  resolveCabinetDimensions,
-} from "@/lib/cabinet_catalog";
+import { normalizeCabinetItem, resolveCabinetDimensions } from "@/lib/cabinet_catalog";
 import type { CabinetCatalogRecord, CabinetDimensionResolution } from "@/lib/cabinet_catalog";
 import { submitOrder, UploadSettings } from "@/lib/order_actions";
 import CutSettingsModal from "@/features/orders/components/CutSettingsModal";
@@ -119,28 +112,6 @@ const ORDER_DRAFTS_STORAGE_KEY = "standard-cabinet-order-drafts-v1";
 function formatInches(value: number | null) {
   if (value === null) return "N/A";
   return `${Number.isInteger(value) ? value : Number(value.toFixed(3))}"`;
-}
-
-function formatQty(value: number | null) {
-  return value === null ? "N/A" : String(value);
-}
-
-function formatMoney(value: number | null) {
-  if (value === null) return "N/A";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
-function shelvesTotal(record: CabinetCatalogRecord) {
-  return (record.adjustableShelfQty ?? 0) + (record.fixedShelfQty ?? 0);
-}
-
-function formatNumber(value: number | null) {
-  if (value === null) return "N/A";
-  return String(Number(value.toFixed(2)));
 }
 
 function normalizeHeader(value: string) {
@@ -629,38 +600,6 @@ const DETAILED_SHEET_COLUMNS = [
   { width: 18 },
 ];
 
-const CATALOG_EXPORT_COLUMNS: Array<{
-  header: string;
-  width: number;
-  value: (record: CabinetCatalogRecord) => string | number | null;
-}> = [
-  { header: "ABC Item", width: 18, value: (record) => record.abcItem },
-  { header: "Type", width: 10, value: (record) => record.type },
-  { header: "W", width: 8, value: (record) => record.width },
-  { header: "H", width: 8, value: (record) => record.height },
-  { header: "D", width: 8, value: (record) => record.depth },
-  { header: "List Price", width: 12, value: (record) => record.listPrice },
-  { header: "Door Qty", width: 10, value: (record) => record.doorQty },
-  { header: "Hinge Qty", width: 11, value: (record) => record.hingeQty },
-  { header: "Adjustable Shelf Qty", width: 22, value: (record) => record.adjustableShelfQty },
-  { header: "Fixed Shelf Qty", width: 18, value: (record) => record.fixedShelfQty },
-  { header: "Drawer Qty", width: 11, value: (record) => record.drawerQty },
-  { header: "Door Plank Area", width: 17, value: (record) => record.doorPlankArea },
-  { header: "Left Panel Area", width: 17, value: (record) => record.leftPanelArea },
-  { header: "Right Panel Area", width: 18, value: (record) => record.rightPanelArea },
-  { header: "Top Panel Area", width: 16, value: (record) => record.topPanelArea },
-  { header: "Base Panel Area", width: 17, value: (record) => record.basePanelArea },
-  { header: "Backboard Area", width: 16, value: (record) => record.backboardArea },
-  { header: "Laminate Area", width: 16, value: (record) => record.laminateArea },
-  { header: "Box Face Area", width: 16, value: (record) => record.boxFaceArea },
-  { header: "Door Edge Banding Length", width: 26, value: (record) => record.doorEdgeBandingLength },
-  { header: "Cabinet Edge Banding Length", width: 29, value: (record) => record.cabinetEdgeBandingLength },
-  { header: "Straight Blind Hinge", width: 21, value: (record) => record.straightBlindHinge },
-  { header: "155 Hinge", width: 12, value: (record) => record.lazySusan155Hinge },
-  { header: "Pie Cut Hinge", width: 15, value: (record) => record.lazySusanPieCut },
-  { header: "Pentagon Hinge", width: 16, value: (record) => record.pentagonHinge },
-];
-
 function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
   return [
     RESOLVED_SHEET_HEADERS,
@@ -686,15 +625,6 @@ function buildDetailedSheetData(rows: ResolvedOrderRow[]): SheetData {
     DETAILED_SHEET_HEADERS,
     ...toDetailedExportRows(rows).map((row) =>
       DETAILED_SHEET_HEADERS.map((header) => row[header as keyof typeof row])
-    ),
-  ];
-}
-
-function buildCatalogSheetData(): SheetData {
-  return [
-    CATALOG_EXPORT_COLUMNS.map((column) => column.header),
-    ...cabinetCatalog.map((record) =>
-      CATALOG_EXPORT_COLUMNS.map((column) => column.value(record))
     ),
   ];
 }
@@ -788,10 +718,6 @@ function draftToCatalogRecord(draft: MissingCabinetDraft): CabinetCatalogRecord 
 export default function StandardCabinetsPage() {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [selectedType, setSelectedType] = useState("all");
-  const [currentPage, setCurrentPage] = useState(1);
-  const rowsPerPage = 150;
-  const [expandedItem, setExpandedItem] = useState<string | null>(null);
   const [resolvedRows, setResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [originalResolvedRows, setOriginalResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [standardResolvedRows, setStandardResolvedRows] = useState<ResolvedOrderRow[]>([]);
@@ -817,25 +743,6 @@ export default function StandardCabinetsPage() {
     () => createCatalogResolver(addedCatalogRecords),
     [addedCatalogRecords]
   );
-  const allCatalogRecords = useMemo(
-    () => {
-      const byItem = new Map<string, CabinetCatalogRecord>();
-      for (const record of [...cabinetCatalog, ...addedCatalogRecords]) {
-        byItem.set(normalizeCabinetItem(record.abcItem), record);
-      }
-      return Array.from(byItem.values());
-    },
-    [addedCatalogRecords]
-  );
-  const allTypes = useMemo(
-    () => Array.from(new Set(allCatalogRecords.map((record) => record.type))).sort(),
-    [allCatalogRecords]
-  );
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [query, selectedType]);
-
   const loadDraftIntoEditor = useCallback((draft: StandardCabinetOrderDraft) => {
     setActiveDraftId(draft.id);
     setUploadName(draft.filename);
@@ -905,23 +812,6 @@ export default function StandardCabinetsPage() {
     [catalogResolver, trimmedQuery]
   );
 
-  const filteredRecords = useMemo(() => {
-    const normalizedQuery = trimmedQuery.toLowerCase();
-
-    return allCatalogRecords.filter((record) => {
-      const typeMatch = selectedType === "all" || record.type === selectedType;
-      const queryMatch =
-        !normalizedQuery ||
-        record.abcItem.toLowerCase().includes(normalizedQuery) ||
-        record.type.toLowerCase().includes(normalizedQuery);
-
-      return typeMatch && queryMatch;
-    });
-  }, [allCatalogRecords, selectedType, trimmedQuery]);
-
-  const totalPages = Math.ceil(filteredRecords.length / rowsPerPage);
-  const startIndex = (currentPage - 1) * rowsPerPage;
-  const visibleRecords = filteredRecords.slice(startIndex, startIndex + rowsPerPage);
   const uploadStats = useMemo(() => {
     return resolvedRows.reduce(
       (acc, row) => {
@@ -1271,13 +1161,6 @@ export default function StandardCabinetsPage() {
         { width: 12 },
       ],
     }).toFile("standard_cabinet_order_template.xlsx");
-  };
-
-  const handleDownloadAllData = async () => {
-    await writeXlsxFile(buildCatalogSheetData(), {
-      sheet: "Standard Cabinets",
-      columns: CATALOG_EXPORT_COLUMNS.map((column) => ({ width: column.width })),
-    }).toFile("standard_cabinets_all_data.xlsx");
   };
 
   return (
@@ -2008,37 +1891,6 @@ function MissingCabinetModal({
   );
 }
 
-function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  accent = "blue",
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  accent?: "blue" | "green";
-}) {
-  return (
-    <div className="bg-card rounded-xl p-5 shadow-apple border border-border">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-[13px] font-medium text-apple-gray">{label}</p>
-          <div className="text-[28px] font-semibold tracking-tight mt-1">{value}</div>
-        </div>
-        <div
-          className={clsx(
-            "w-10 h-10 rounded-lg flex items-center justify-center shrink-0",
-            accent === "green" ? "bg-apple-green/10 text-apple-green" : "bg-apple-blue/10 text-apple-blue"
-          )}
-        >
-          <Icon size={19} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function DimensionCell({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-white border border-border px-4 py-3">
@@ -2067,15 +1919,6 @@ function TableHeader({
     >
       {children}
     </th>
-  );
-}
-
-function DetailItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <span className="text-[11px] text-apple-gray font-semibold uppercase">{label}</span>
-      <span className="text-[13px] text-foreground font-medium mt-0.5">{value}</span>
-    </div>
   );
 }
 

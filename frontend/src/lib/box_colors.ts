@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 export const DEFAULT_BOX_COLOR = "WhiteBirch";
@@ -64,9 +64,17 @@ export function useBoxColors(includeInactive = false) {
   const [colors, setColors] = useState<BoxColor[]>(colorCache || FALLBACK_COLORS);
   const [loading, setLoading] = useState(!colorCache);
 
+  const refresh = useCallback(() => {
+    return fetchBoxColors(includeInactive).then((rows) => {
+      setColors(rows);
+      setLoading(false);
+      return rows;
+    });
+  }, [includeInactive]);
+
   useEffect(() => {
     let alive = true;
-    fetchBoxColors(includeInactive).then((rows) => {
+    refresh().then((rows) => {
       if (!alive) return;
       setColors(rows);
       setLoading(false);
@@ -74,7 +82,7 @@ export function useBoxColors(includeInactive = false) {
     return () => {
       alive = false;
     };
-  }, [includeInactive]);
+  }, [refresh]);
 
   const colorMap = useMemo(() => {
     const map: Record<string, BoxColor> = {};
@@ -84,5 +92,5 @@ export function useBoxColors(includeInactive = false) {
 
   const getColor = (key?: string | null) => colorMap[key || DEFAULT_BOX_COLOR] || colorMap[DEFAULT_BOX_COLOR] || FALLBACK_COLORS[0];
 
-  return { colors, colorMap, getColor, loading };
+  return { colors, colorMap, getColor, loading, refresh };
 }

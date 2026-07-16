@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useRef } from "react";
+import React, { useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, Edges } from "@react-three/drei";
 import * as THREE from "three";
@@ -34,6 +34,12 @@ interface Cabinet {
   dimensions: { width: number; height: number; depth: number };
 }
 
+interface Board3DData {
+  part: Part;
+  position: [number, number, number];
+  args: [number, number, number];
+}
+
 const THICKNESS = 18; // 18mm standard board thickness
 
 const highlightedMaterial = new THREE.MeshStandardMaterial({
@@ -47,14 +53,12 @@ const highlightedMaterial = new THREE.MeshStandardMaterial({
 });
 
 function Board3D({ 
-  part, 
   position, 
   args, 
   material,
   isHovered, 
   onHover 
 }: { 
-  part: Part; 
   position: [number, number, number]; 
   args: [number, number, number];
   material: THREE.MeshStandardMaterial;
@@ -93,7 +97,7 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
 
   // We map the parts to 3D positions based on heuristics
   const boards3D = useMemo(() => {
-    const boards: any[] = [];
+    const boards: Board3DData[] = [];
     
     // Group parts by component type to manage indices
     const grouped: Record<string, Part[]> = {
@@ -211,7 +215,6 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
         {boards3D.map((b, idx) => (
           <Board3D 
             key={`${b.part.part_id}-${idx}`} 
-            part={b.part}
             position={b.position}
             args={b.args}
             material={material}

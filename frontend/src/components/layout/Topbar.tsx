@@ -7,6 +7,10 @@ import clsx from "clsx";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 
+interface OrderStatusRow {
+  status: string;
+}
+
 export default function Topbar() {
   const { locale, setLocale, t } = useLanguage();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -36,8 +40,9 @@ export default function Topbar() {
     async function fetchCounts() {
       const { data } = await supabase.from("orders").select("status");
       if (data) {
-        setPendingCount(data.filter((d: any) => d.status === "pending").length);
-        setCompletedCount(data.filter((d: any) => d.status === "completed").length);
+        const rows = data as OrderStatusRow[];
+        setPendingCount(rows.filter((d) => d.status === "pending").length);
+        setCompletedCount(rows.filter((d) => d.status === "completed").length);
       }
     }
     

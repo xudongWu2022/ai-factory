@@ -150,7 +150,7 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
           </div>
 
           <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
-            {board.lanes.map((lane, laneIdx) => {
+            {board.lanes.map((lane) => {
               const stripColor = STRETCHER_COLOR;
               return (
                 <span key={`lane-${lane.lane_index}`} className="inline-flex items-center gap-1 rounded bg-black/[0.03] px-1.5 py-0.5">

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Search, Edit2, Save, X, Trash2, AlertOctagon, Plus, ChevronDown } from "lucide-react";
+import { Search, Edit2, Trash2, AlertOctagon, Plus, ChevronDown } from "lucide-react";
 import clsx from "clsx";
 import { supabase } from "@/lib/supabase";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
@@ -53,21 +53,24 @@ export default function Inventory() {
 
   // Fetch inventory from Supabase
   useEffect(() => {
-    fetchInventory();
+    let alive = true;
+    const loadInventory = async () => {
+      setLoading(true);
+      const { data, error } = await supabase
+        .from("inventory")
+        .select("*")
+        .eq("category", activeTab)
+        .order("width", { ascending: false });
+      if (alive && !error && data) {
+        setItems(data as InventoryItem[]);
+      }
+      if (alive) setLoading(false);
+    };
+    void loadInventory();
+    return () => {
+      alive = false;
+    };
   }, [activeTab]);
-
-  async function fetchInventory() {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("inventory")
-      .select("*")
-      .eq("category", activeTab)
-      .order("width", { ascending: false });
-    if (!error && data) {
-      setItems(data as InventoryItem[]);
-    }
-    setLoading(false);
-  }
 
   // Unique colors found in current items (for main tab filter)
   const colorOptions = activeTab === "main"

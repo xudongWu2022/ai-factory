@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Edit2, Palette, Power, Ruler, Save, Settings2, X, Plus, Trash2, RefreshCw } from "lucide-react";
 import clsx from "clsx";
 import { supabase } from "@/lib/supabase";
-import { BoxColor, colorLabel, useBoxColors } from "@/lib/box_colors";
+import { BoxColor, useBoxColors } from "@/lib/box_colors";
 import { MaterialOption, materialLabel, useMaterialOptions } from "@/lib/material_options";
 import { useLanguage } from "@/lib/i18n";
 
@@ -47,7 +47,7 @@ export default function ConfigPage() {
   const [syncing, setSyncing] = useState(false);
   const [deletingSpecBt, setDeletingSpecBt] = useState<string | null>(null);
 
-  async function refreshSpecs() {
+  const refreshSpecs = useCallback(async () => {
     const { data } = await supabase
       .from("inventory")
       .select("id,board_type,width,name,color")
@@ -55,8 +55,8 @@ export default function ConfigPage() {
       .eq("color", "WhiteBirch")
       .order("width");
     if (data) setSpecRows(data as BoardSpecRow[]);
-  }
-  useEffect(() => { refreshSpecs(); }, []);
+  }, []);
+  useEffect(() => { void refreshSpecs(); }, [refreshSpecs]);
 
   async function refreshColors() {
     const { data } = await supabase.from("box_colors").select("*").order("sort_order").order("key");
