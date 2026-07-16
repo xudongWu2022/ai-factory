@@ -32,3 +32,10 @@
 - `python3 -m compileall backend/core/cloud_controller.py backend/tests/test_cloud_controller_structure.py` — passed.
 - Manual detector assertions for PGRST204, undefined-column, constraint, and value-error messages — passed.
 - `pytest` remains unavailable because pytest is not installed in the environment.
+
+## Re-review Test Gap
+
+- Added controller-level mocked pipeline tests proving an order-level `v1` value is passed as `structure="v1"` to `cabinet_calculator.process_order` and persisted in the final update payload.
+- Added coverage for both missing and invalid order structure values resolving to `v2` before calculator invocation.
+- `python3 -m compileall backend/tests/test_cloud_controller_structure.py backend/core/cloud_controller.py` — passed.
+- `python3 -m pytest backend/tests/test_cloud_controller_structure.py -q` — unavailable because pytest is not installed in the environment.

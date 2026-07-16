@@ -1,4 +1,6 @@
 import pandas as pd
+import types
+import importlib.util
 
 from backend import cabinet_calculator as calculator
 from backend.core import cloud_controller
@@ -29,3 +31,84 @@ def test_missing_structure_column_is_only_fallback_trigger():
 def test_constraint_error_mentioning_structure_is_not_schema_fallback():
     error = Exception("new row violates check constraint orders_cabinet_structure_check: cabinet_structure must be v1 or v2")
     assert not cloud_controller._is_missing_order_settings_column(error)
+
+
+def test_process_order_passes_v1_to_calculator_and_persists_it(tmp_path, monkeypatch):
+    """The controller resolves the order setting and forwards it to the calculator."""
+    order_path = tmp_path / "order.xlsx"
+    pd.DataFrame([{"Type": "wall"}]).to_excel(order_path, index=False)
+    seen = {}
+
+    def calculator_process(path, output, *, include_skipped_items=False, structure="v2"):
+        seen["structure"] = structure
+        return pd.DataFrame([{"component": "Side Panel", "Height": 1, "Width": 1}]), {}, []
+
+    class Loader:
+        def exec_module(self, module):
+            module.process_order = calculator_process
+            module.normalize_cabinet_structure = lambda value: "v1" if value == "v1" else "v2"
+
+    monkeypatch.setattr(importlib.util, "spec_from_file_location", lambda *a, **k: types.SimpleNamespace(loader=Loader()))
+    monkeypatch.setattr(cloud_controller, "download_order_file", lambda order: str(order_path))
+    monkeypatch.setattr(cloud_controller, "claim_order", lambda order: True)
+
+    class Query:
+        def __init__(self, table): self.table_name, self.payload = table, None
+        def update(self, payload): self.payload = payload; return self
+        def insert(self, payload): self.payload = payload; return self
+        def delete(self): return self
+        def eq(self, *args): return self
+        def execute(self):
+            if self.table_name == "orders" and self.payload and "cabinet_structure" in self.payload:
+                seen["persisted"] = self.payload["cabinet_structure"]
+            return types.SimpleNamespace(data=[{"id": "o1"}])
+
+    class Supabase:
+        def table(self, name): return Query(name)
+
+    monkeypatch.setattr(cloud_controller, "supabase", Supabase())
+    import cutting.efficient as efficient
+    monkeypatch.setattr(efficient, "run_engine", lambda **kwargs: {
+        "boards": [],
+        "summary": {"boards_used": 0, "overall_utilization": 0.0, "total_parts_placed": 0, "total_waste": 0},
+    })
+
+    cloud_controller.process_order({"id": "o1", "job_id": "j1", "status": "processing", "cabinet_structure": "v1"})
+    assert seen["structure"] == "v1"
+    assert seen["persisted"] == "v1"
+
+
+def test_process_order_missing_or_invalid_structure_defaults_to_v2(tmp_path, monkeypatch):
+    """Legacy orders and invalid values retain the v2 default during processing."""
+    order_path = tmp_path / "order.xlsx"
+    pd.DataFrame([{"Type": "wall"}]).to_excel(order_path, index=False)
+    seen = []
+
+    def calculator_process(path, output, *, include_skipped_items=False, structure="v2"):
+        seen.append(structure)
+        return pd.DataFrame([{"component": "Side Panel", "Height": 1, "Width": 1}]), {}, []
+
+    class Loader:
+        def exec_module(self, module):
+            module.process_order = calculator_process
+            module.normalize_cabinet_structure = lambda value: "v1" if str(value or "").strip() == "v1" else "v2"
+    monkeypatch.setattr(importlib.util, "spec_from_file_location", lambda *a, **k: types.SimpleNamespace(loader=Loader()))
+    monkeypatch.setattr(cloud_controller, "download_order_file", lambda order: str(order_path))
+    monkeypatch.setattr(cloud_controller, "claim_order", lambda order: True)
+
+    class Query:
+        def __init__(self, table): self.table_name, self.payload = table, None
+        def update(self, payload): self.payload = payload; return self
+        def insert(self, payload): self.payload = payload; return self
+        def delete(self): return self
+        def eq(self, *args): return self
+        def execute(self): return types.SimpleNamespace(data=[{"id": "o1"}])
+    class Supabase:
+        def table(self, name): return Query(name)
+    monkeypatch.setattr(cloud_controller, "supabase", Supabase())
+    import cutting.efficient as efficient
+    monkeypatch.setattr(efficient, "run_engine", lambda **kwargs: {"boards": [], "summary": {"boards_used": 0, "overall_utilization": 0.0, "total_parts_placed": 0, "total_waste": 0}})
+
+    cloud_controller.process_order({"id": "o1", "job_id": "j1", "status": "processing"})
+    cloud_controller.process_order({"id": "o1", "job_id": "j2", "status": "processing", "cabinet_structure": "bogus"})
+    assert seen == ["v2", "v2"]
