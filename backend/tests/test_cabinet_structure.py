@@ -1,0 +1,65 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from cabinet_calculator import calculate_panels, EDGE_BAND_THICKNESS
+
+
+def _parts(cab_type, structure="v2"):
+    return {
+        p["component"]: p
+        for p in calculate_panels(
+            width_mm=762.0,
+            depth_mm=609.6,
+            height_mm=876.3,
+            cab_type=cab_type,
+            adj_shelf=1,
+            fixed_shelf=2,
+            structure=structure,
+        )
+    }
+
+
+@pytest.mark.parametrize("cab_type", ["wall", "base", "tall"])
+def test_v2_preserves_current_dimensions(cab_type):
+    parts = _parts(cab_type)
+    assert parts["Side Panel"]["width"] == 609.6
+    assert parts["Side Panel"]["cut_width"] == 608.6
+    assert parts["Back Panel"]["width"] == 732.0
+    assert parts["Back Panel"]["cut_width"] == 732.0
+    assert parts["Bottom Panel"]["width"] == 591.6
+    assert parts["Bottom Panel"]["cut_width"] == 590.6
+
+
+@pytest.mark.parametrize("cab_type", ["wall", "base", "tall"])
+def test_v1_wrap_structure_changes_side_and_back_only(cab_type):
+    parts = _parts(cab_type, "v1")
+    assert parts["Side Panel"]["length"] == 876.3
+    assert parts["Side Panel"]["width"] == 591.6
+    assert parts["Side Panel"]["cut_width"] == 590.6
+    assert parts["Back Panel"]["length"] == 876.3
+    assert parts["Back Panel"]["width"] == 762.0
+    assert parts["Back Panel"]["cut_width"] == 762.0
+    assert parts["Bottom Panel"]["length"] == 726.0
+    assert parts["Bottom Panel"]["width"] == 591.6
+    assert parts["Bottom Panel"]["cut_width"] == 590.6
+    assert parts["Adjustable Shelf"]["width"] == 571.6
+    assert parts["Fixed Shelf"]["width"] == 591.6
+
+
+def test_wall_vertical_cut_reduction_applies_to_both_structures():
+    for structure in ("v1", "v2"):
+        parts = _parts("wall", structure)
+        assert parts["Side Panel"]["cut_length"] == 874.3
+        assert parts["Back Panel"]["cut_length"] == 874.3
+
+
+def test_missing_or_invalid_structure_defaults_to_v2():
+    baseline = _parts("base", "v2")
+    for structure in (None, "", "legacy", "V1"):
+        parts = _parts("base", structure)
+        assert parts["Side Panel"]["width"] == baseline["Side Panel"]["width"]
+        assert parts["Back Panel"]["width"] == baseline["Back Panel"]["width"]

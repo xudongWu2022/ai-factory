@@ -28,6 +28,7 @@ Construction:
 import os
 import re
 import pandas as pd
+from typing import Literal
 
 # ─── Constants (mm) ─────────────────────────────────────
 BOARD_THICKNESS = 18.0       # 板材厚度
@@ -173,6 +174,12 @@ def r1(val: float) -> float:
 
 VALID_CABINET_TYPES = ("wall", "base", "tall")
 CUTTABLE_CABINET_TYPES = ("wall", "base", "tall")
+CabinetStructure = Literal["v1", "v2"]
+
+
+def normalize_cabinet_structure(value) -> CabinetStructure:
+    """Normalize a structure selector; unknown or missing values use legacy v2."""
+    return "v1" if str(value or "").strip() == "v1" else "v2"
 
 DEFAULT_CABINET_ITEM_RULES = [
     # Special wall cabinets: identify them, but do not generate production parts yet.
@@ -320,6 +327,7 @@ def calculate_panels(
     fixed_shelf: int,
     cab_id: str = "",
     color: str = DEFAULT_BOX_COLOR,
+    structure: CabinetStructure = "v2",
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
@@ -332,18 +340,20 @@ def calculate_panels(
     H = height_mm
     t = BOARD_THICKNESS
     g = GROOVE_DEPTH
+    structure = normalize_cabinet_structure(structure)
 
     parts = []
     eb = EDGE_BAND_THICKNESS
     vertical_cut_reduction = WALL_VERTICAL_CUT_REDUCTION if cab_type == "wall" else 0.0
 
     # ── Side Panels (左右侧板) ── always 2; front edge banded
+    side_depth = D - t if structure == "v1" else D
     parts.append({
         "component": "Side Panel",
         "length": r1(H),
-        "width": r1(D),
+        "width": r1(side_depth),
         "cut_length": r1(H - vertical_cut_reduction),
-        "cut_width": r1(D - eb),
+        "cut_width": r1(side_depth - eb),
         "qty": 2,
     })
 
@@ -369,12 +379,13 @@ def calculate_panels(
     })
 
     # ── Back Panel (背板) ── all types, +6mm for grooves; no banding
+    back_width = W if structure == "v1" else W - t * 2 + g * 2
     parts.append({
         "component": "Back Panel",
         "length": r1(H),
-        "width": r1(W - t * 2 + g * 2),        # W - 30
+        "width": r1(back_width),
         "cut_length": r1(H - vertical_cut_reduction),
-        "cut_width": r1(W - t * 2 + g * 2),
+        "cut_width": r1(back_width),
         "qty": 1,
     })
 
