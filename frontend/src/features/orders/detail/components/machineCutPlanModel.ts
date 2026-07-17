@@ -37,6 +37,7 @@ export interface MachineT0Recovered {
 
 export interface MachineT0Sheet {
   sheet_id: string;
+  trim_loss?: number;
   color?: string;
   strips?: Array<{ strip_width?: number; width?: number; target_width?: number; board_type?: string; strip_label?: string }>;
   recovered_strips?: MachineT0Recovered[];

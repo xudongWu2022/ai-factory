@@ -89,14 +89,11 @@ def _rip_recovery_entry(
 
 def _stamp_rip_meta(strip: dict, src_width: float, target_width: float, color: str,
                     rip_recovered_out: list[dict], source_board_type: str | None = None) -> None:
+    """Record a wider-T1 rip without converting its offcut into inventory."""
     leftover = max(0.0, src_width - target_width - SAW_KERF)
-    source_id = f"RC-T1-{color}-{source_board_type or _r1(src_width)}-{len(rip_recovered_out) + 1:03d}"
-    recovery = _rip_recovery_entry(leftover, color, source_board_type=source_board_type, source_id=source_id)
     strip["rip_from"] = _r1(src_width)
     strip["rip_leftover"] = round(leftover, 1)
-    strip["rip_leftover_recovered"] = bool(recovery)
-    if recovery:
-        rip_recovered_out.append(recovery)
+    strip["rip_leftover_recovered"] = False
 
 
 def _allocate_strip_sources(
@@ -335,23 +332,16 @@ def _recovery_value_for_sheet(sheet: dict, trim_loss: float) -> tuple[float, flo
 
 
 def _score_direct_stretcher_sheet(sheet: dict, trim_loss: float) -> tuple[float, float, float] | None:
-    # Stretchers take priority over recovery: use raw remaining (not post-recovery)
-    # to decide if a stretcher fits. Recovery runs in _finalize_t0_sheets *after*
-    # all stretchers have been placed, so we must not pre-deduct recovery space here.
+    """Rank a feasible stretcher placement by residual scrap only.
+
+    The stack engine no longer creates recovery stock.  Once stack-compatible
+    sheets have been identified, filling the tightest available residual keeps
+    the current job's discard to a minimum.
+    """
     needed = STRETCHER_WIDTH + (SAW_KERF if sheet.get("strips") else 0)
     if sheet["remaining"] < needed - 1e-6:
         return None
-
-    # Compute how much recovery we lose by adding this stretcher (for ranking only).
-    recovered_width, _ = _recovery_value_for_sheet(sheet, trim_loss)
-    simulated = {
-        **sheet,
-        "remaining": sheet["remaining"] - needed,
-        "strips": [*sheet.get("strips", []), {"strip_width": STRETCHER_WIDTH}],
-    }
-    after_recovered, after_waste = _recovery_value_for_sheet(simulated, trim_loss)
-    recovery_loss = recovered_width - after_recovered
-    return (recovery_loss, -after_recovered, after_waste)
+    return (max(0.0, sheet["remaining"] - needed), 0.0, 0.0)
 
 
 def _best_direct_stretcher_sheet(sheets: list[dict], trim_loss: float) -> dict | None:
@@ -366,20 +356,11 @@ def _best_direct_stretcher_sheet(sheets: list[dict], trim_loss: float) -> dict |
 
 
 def _score_source_width_after_recovery(sheet: dict, source_width: float, trim_loss: float) -> tuple[float, float, float] | None:
-    # Stretchers take priority over recovery: feasibility uses raw remaining.
+    """Rank a source strip by the scrap left after it is ripped from T0."""
     needed = source_width + (SAW_KERF if sheet.get("strips") else 0)
     if sheet["remaining"] < needed - 1e-6:
         return None
-
-    recovered_width, _ = _recovery_value_for_sheet(sheet, trim_loss)
-    simulated = {
-        **sheet,
-        "remaining": sheet["remaining"] - needed,
-        "strips": [*sheet.get("strips", []), {"strip_width": source_width}],
-    }
-    after_recovered, after_waste = _recovery_value_for_sheet(simulated, trim_loss)
-    recovery_loss = recovered_width - after_recovered
-    return (recovery_loss, -after_recovered, after_waste)
+    return (max(0.0, sheet["remaining"] - needed), 0.0, 0.0)
 
 
 def _sheet_stack_signature(sheet: dict) -> tuple[tuple[float, str], ...]:
@@ -1200,7 +1181,32 @@ def _allocate_stretcher_sources(
         reverse=True,
     )
 
-    # New production rule: T1/T0 main-layout regions are cut first and their
-    # full-length leftovers become recovery candidates. Stretchers are never
-    # nested into main-strip length waste, including Back Panel leftovers.
+    # Stack matching remains the primary objective.  Within that constraint,
+    # consume existing T1 and the residual space on already-open T0 sheets so
+    # this job does not manufacture recovery stock.
+    source_counter = {"inventory": 0, "t0_direct": 0, "t0_standard": 0}
+    if not force_t0_start:
+        for width, board_type, _, yield_count in _available_stretcher_inventory_sources(
+            inventory, inventory_remaining
+        ):
+            inventory_allocated.extend(_allocate_stretcher_from_inventory_width(
+                queue, width, yield_count, color, inventory, trim_loss,
+                used_inventory, inventory_remaining, source_counter, board_type,
+            ))
+            if not queue:
+                break
+
+    if queue:
+        t0_allocated.extend(_allocate_stretcher_from_t0_residual(
+            queue, sheets, color, trim_loss, source_counter,
+        ))
+    if queue:
+        t0_allocated.extend(_allocate_stretcher_from_t0_width_residual(
+            queue, sheets, color, trim_loss, source_counter,
+        ))
+    if queue:
+        t0_allocated.extend(_allocate_stretcher_from_t0_standard(
+            queue, sheets, color, inventory, trim_loss, source_counter,
+        ))
+
     return inventory_allocated, t0_allocated, list(queue)

@@ -2,8 +2,8 @@
 T0 sheet packing for the stack-efficiency engine.
 
 Packs strips onto T0 sheets, merges identical-pattern sheets into stacked
-groups (叠切), finalizes the per-sheet plan with recovered strips, builds
-color-scoped inventory views, and bundles strips into stacks.
+groups (叠切), finalizes the per-sheet plan without creating recovery stock,
+builds color-scoped inventory views, and bundles strips into stacks.
 """
 
 from __future__ import annotations
@@ -19,16 +19,9 @@ from .constants import (
     T0_WIDTH,
 )
 from .primitives import _r1, _t0_board_type
-from .recovery import (
-    _choose_recovery_combo,
-    _recovery_cost,
-    _recovery_options_for_inventory,
-    _t0_strip_consumed_width,
-    _t0_strip_source_width,
-)
+from .recovery import _t0_strip_consumed_width, _t0_strip_source_width
 
 from cutting.efficient import DEFAULT_BOX_COLOR
-from cutting.efficient.primitives import common_recovery_board_type
 
 
 def _append_strip_to_t0_sheet(sheet: dict, strip: dict) -> bool:
@@ -175,9 +168,7 @@ def _place_stretcher_source_group_on_t0(
 def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_loss: float, t0_id_offset: int) -> dict:
     t0_board_type = _t0_board_type(inventory)
 
-    recovery_types = _recovery_options_for_inventory(inventory)
     t0_sheets = []
-    recovery_candidates = []
     # Track how many physical T0 sheets each entry consumes for correct
     # sheet_id assignment (stacked entries consume >1 raw sheet).
     physical_sheet_counter = 0
@@ -190,46 +181,6 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
         # -- primary layer strips (representative pattern) --
         order_strips = sheet["strips"]
         order_cut_items = sum(0 if strip.get("t0_source_strip_secondary") else 1 for strip in order_strips)
-        recovered_widths = _choose_recovery_combo(
-            sheet["remaining"],
-            order_cut_items,
-            disabled=False,
-        )
-        recovery_cost = _recovery_cost(recovered_widths, order_cut_items)
-        sheet["remaining"] -= recovery_cost
-
-        # Recovery rips run the full effective board height. If any main strip
-        # on this sheet needs no_trim (a part longer than usable), the saw is
-        # already set up that way and the rip uses BOARD_HEIGHT.
-        sheet_no_trim = any(strip.get("no_trim") for strip in order_strips)
-        recovered_length = round(BOARD_HEIGHT if sheet_no_trim else BOARD_HEIGHT - 2 * trim_loss, 1)
-
-        recovered_strips = []
-        for rec_idx, width in enumerate(recovered_widths, start=1):
-            board_type = recovery_types.get(width, common_recovery_board_type(width))
-            candidate_id = f"RC-T0-{sheet_id}-{rec_idx:02d}"
-            recovered = {
-                "id": candidate_id,
-                "width": width,
-                "length": recovered_length,
-                "board_type": board_type,
-                "type": board_type,
-                "label": f"Recovered {width}×{recovered_length}mm",
-                "color": color,
-                "source": "T0",
-                "origin": "t0_width_residual",
-                "source_board_id": sheet_id,
-            }
-            recovered_strips.append(recovered)
-            # Each stacked layer produces a physical recovery candidate for
-            # the downstream recovery-board stretcher pass.
-            for layer in range(stack_count):
-                recovery_candidates.append({
-                    **recovered,
-                    "id": f"{candidate_id}-L{layer + 1}",
-                    "source_stack_layer": layer,
-                })
-
         all_strips_info = [
             {"strip_width": strip["strip_width"], "strip_index": idx}
             for idx, strip in enumerate(order_strips)
@@ -255,11 +206,9 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
                 strip["t0_remaining_width"] = round(max(sheet["remaining"], 0), 1)
 
         order_width = sum(_t0_strip_consumed_width(strip) for strip in order_strips)
-        recovered_width = sum(recovered_widths)
-        total_cut_items = order_cut_items + len(recovered_widths)
+        total_cut_items = order_cut_items
         kerf_loss = max(0, total_cut_items - 1) * SAW_KERF
-        useful_width = order_width + recovered_width
-        utilization = useful_width * BOARD_HEIGHT / (T0_WIDTH * BOARD_HEIGHT)
+        utilization = order_width * BOARD_HEIGHT / (T0_WIDTH * BOARD_HEIGHT)
 
         sheet_entry: dict[str, Any] = {
             "sheet_id": sheet_id,
@@ -291,7 +240,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
             "waste_width": round(max(sheet["remaining"], 0), 1),
             "remaining_width": round(max(sheet["remaining"], 0), 1),
             "utilization": round(utilization, 4),
-            "recovered_strips": recovered_strips,
+            "recovered_strips": [],
         }
         if stack_count > 1:
             sheet_entry["t0_sheet_stack"] = stack_count
@@ -308,7 +257,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
         "t0_board_type": t0_board_type,
         "t0_sheets": t0_sheets,
         "t0_strips": all_t0_strips,
-        "recovery_candidates": recovery_candidates,
+        "recovery_candidates": [],
     }
 
 

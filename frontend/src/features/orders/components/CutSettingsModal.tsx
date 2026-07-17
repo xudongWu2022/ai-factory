@@ -152,19 +152,6 @@ export default function CutSettingsModal({
             <div className="grid grid-cols-2 gap-1 rounded-full bg-black/5 p-1">
               <button
                 type="button"
-                aria-pressed={settings.cutMode === "inventory_first"}
-                onClick={() => setCutMode("inventory_first")}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap ${
-                  settings.cutMode === "inventory_first"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-apple-gray hover:text-foreground"
-                }`}
-              >
-                <Package size={14} />
-                {t("orders.cutMode.inventory")}
-              </button>
-              <button
-                type="button"
                 aria-pressed={settings.cutMode === "t0_start"}
                 onClick={() => setCutMode("t0_start")}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap ${
@@ -175,6 +162,19 @@ export default function CutSettingsModal({
               >
                 <Scissors size={14} />
                 {t("orders.cutMode.t0")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={settings.cutMode === "inventory_first"}
+                onClick={() => setCutMode("inventory_first")}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap ${
+                  settings.cutMode === "inventory_first"
+                    ? "bg-white text-foreground shadow-sm"
+                    : "text-apple-gray hover:text-foreground"
+                }`}
+              >
+                <Package size={14} />
+                {t("orders.cutMode.inventory")}
               </button>
             </div>
           </div>
@@ -218,6 +218,15 @@ export default function CutSettingsModal({
               <span className="text-[14px] font-medium text-apple-gray">mm</span>
             </div>
             <p className="text-[12px] text-apple-gray mt-2">{t("orders.toeKickHeight.description")}</p>
+          </div>
+
+          <div className="rounded-2xl bg-amber-50 border border-amber-200/70 p-4">
+            <div className="text-[12px] font-semibold text-amber-900 mb-1">
+              {t("orders.cncParts")}
+            </div>
+            <p className="text-[12px] leading-5 text-amber-900/75">
+              {t("orders.cncParts.description")}
+            </p>
           </div>
 
           {error && (

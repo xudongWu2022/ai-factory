@@ -39,6 +39,7 @@ interface ResolvedOrderRow {
   fixedShelfQty: number;
   drawerQty: number;
   boxColor: string;
+  cncParts: string;
   type: string;
   source: string;
   catalogRecord?: CabinetCatalogRecord;
@@ -100,6 +101,7 @@ interface StandardCabinetOrderDraft {
   filename: string;
   createdAt: string;
   uploadRows: Record<string, unknown>[];
+  preCutRows: Record<string, unknown>[];
   resolvedRows: ResolvedOrderRow[];
   originalResolvedRows: ResolvedOrderRow[];
   standardResolvedRows: ResolvedOrderRow[];
@@ -241,6 +243,7 @@ function loadStoredOrderDrafts(): StandardCabinetOrderDraft[] {
           filename: typed.filename,
           createdAt: typed.createdAt || new Date().toISOString(),
           uploadRows: Array.isArray(typed.uploadRows) ? typed.uploadRows : [],
+          preCutRows: Array.isArray(typed.preCutRows) ? typed.preCutRows : [],
           resolvedRows: typed.resolvedRows,
           originalResolvedRows: Array.isArray(typed.originalResolvedRows) ? typed.originalResolvedRows : typed.resolvedRows,
           standardResolvedRows: Array.isArray(typed.standardResolvedRows) ? typed.standardResolvedRows : typed.resolvedRows,
@@ -326,6 +329,7 @@ function resolveOrderRows(
       const inputAdjustableShelfQty = asOptionalCount(readCell(row, ["Adjustable Shelf Qty", "AdjustableShelfQty", "Adj Shelf", "活动层板数量"]));
       const inputFixedShelfQty = asOptionalCount(readCell(row, ["Fixed Shelf Qty", "FixedShelfQty", "Fixed Shelf", "固定层板数量"]));
       const inputDrawerQty = asOptionalCount(readCell(row, ["Drawer Qty", "DrawerQty", "Drawer", "抽屉数量"]));
+      const cncParts = asText(readCell(row, ["CNC", "CNC Parts", "CNC Part", "CNC部件", "CNC板件"]));
 
       if (shouldSkipByCabinetName(cabinetName)) {
         return {
@@ -344,6 +348,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          cncParts,
           type: "skip",
           source: "input",
           needsDatabaseAdd: false,
@@ -369,6 +374,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          cncParts,
           type: "",
           source: "",
           needsDatabaseAdd: false,
@@ -394,6 +400,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          cncParts,
           type: "skip",
           source: "input",
           needsDatabaseAdd: false,
@@ -420,6 +427,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          cncParts,
           type: "",
           source: "",
           needsDatabaseAdd: false,
@@ -455,6 +463,7 @@ function resolveOrderRows(
         fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? standardFixedShelfQty : standardFixedShelfQty,
         drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? standardDrawerQty : standardDrawerQty,
         boxColor,
+        cncParts,
         type: resolution.type ?? "",
         source: resolution.source,
         catalogRecord: resolution.record,
@@ -484,6 +493,7 @@ function toExportRows(rows: ResolvedOrderRow[]) {
     "Fixed Shelf Qty": row.fixedShelfQty,
     "Drawer Qty": row.drawerQty,
     "Box Color": row.boxColor,
+    CNC: row.cncParts,
     Type: row.type,
   }));
 }
@@ -538,6 +548,7 @@ const RESOLVED_SHEET_HEADERS = [
   "Fixed Shelf Qty",
   "Drawer Qty",
   "Box Color",
+  "CNC",
   "Type",
 ];
 
@@ -553,7 +564,20 @@ const RESOLVED_SHEET_COLUMNS = [
   { width: 18 },
   { width: 11 },
   { width: 16 },
+  { width: 28 },
   { width: 10 },
+];
+
+const PRE_CUT_PARTS_HEADERS = [
+  "Cut Length (mm)",
+  "Cut Width (mm)",
+  "Qty",
+];
+
+const PRE_CUT_PARTS_COLUMNS = [
+  { width: 18 },
+  { width: 18 },
+  { width: 8 },
 ];
 
 const DETAILED_SHEET_HEADERS = [
@@ -615,8 +639,35 @@ function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
       row["Fixed Shelf Qty"],
       row["Drawer Qty"],
       row["Box Color"],
+      row.CNC,
       row.Type,
     ]),
+  ];
+}
+
+function buildPreCutPartsSheetData(rows: Record<string, unknown>[]): SheetData {
+  return [
+    PRE_CUT_PARTS_HEADERS,
+    ...rows.map((row) => [
+      asText(readCell(row, ["Cut Length (mm)", "Cut Length", "Cut_Length"])),
+      asText(readCell(row, ["Cut Width (mm)", "Cut Width", "Cut_Width"])),
+      asText(readCell(row, ["Qty", "Quantity"])),
+    ]),
+  ];
+}
+
+function buildPipelineSheets(rows: ResolvedOrderRow[], preCutRows: Record<string, unknown>[]) {
+  return [
+    {
+      sheet: "Resolved Order",
+      data: buildResolvedSheetData(rows),
+      columns: RESOLVED_SHEET_COLUMNS,
+    },
+    {
+      sheet: "Pre-Cut Parts",
+      data: buildPreCutPartsSheetData(preCutRows),
+      columns: PRE_CUT_PARTS_COLUMNS,
+    },
   ];
 }
 
@@ -722,6 +773,7 @@ export default function StandardCabinetsPage() {
   const [originalResolvedRows, setOriginalResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [standardResolvedRows, setStandardResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
+  const [preCutRows, setPreCutRows] = useState<Record<string, unknown>[]>([]);
   const [uploadName, setUploadName] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [orderDrafts, setOrderDrafts] = useState<StandardCabinetOrderDraft[]>([]);
@@ -747,6 +799,7 @@ export default function StandardCabinetsPage() {
     setActiveDraftId(draft.id);
     setUploadName(draft.filename);
     setUploadRows(draft.uploadRows);
+    setPreCutRows(draft.preCutRows);
     setResolvedRows(draft.resolvedRows);
     setOriginalResolvedRows(draft.originalResolvedRows);
     setStandardResolvedRows(draft.standardResolvedRows);
@@ -798,6 +851,7 @@ export default function StandardCabinetsPage() {
     setActiveDraftId(null);
     setUploadName("");
     setUploadRows([]);
+    setPreCutRows([]);
     setResolvedRows([]);
     setOriginalResolvedRows([]);
     setStandardResolvedRows([]);
@@ -879,6 +933,22 @@ export default function StandardCabinetsPage() {
         if (hasValue) acc.push(record);
         return acc;
       }, []);
+      const preCutSheet = sheets.find((sheet) => normalizeHeader(sheet.sheet) === "precutparts");
+      const preCutSheetRows = preCutSheet?.data ?? [];
+      const [preCutHeaders = [], ...preCutBodyRows] = preCutSheetRows;
+      const preCutRows = preCutBodyRows.reduce<Record<string, unknown>[]>((acc, row) => {
+        const record: Record<string, unknown> = {};
+        let hasValue = false;
+        preCutHeaders.forEach((header, index) => {
+          const key = asText(header);
+          if (!key) return;
+          const value = asText(row[index]);
+          record[key] = value;
+          if (value) hasValue = true;
+        });
+        if (hasValue) acc.push(record);
+        return acc;
+      }, []);
 
       const resolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: true });
       const standardResolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: false });
@@ -890,6 +960,7 @@ export default function StandardCabinetsPage() {
         filename: file.name,
         createdAt: new Date().toISOString(),
         uploadRows: rows,
+        preCutRows,
         resolvedRows: resolved,
         originalResolvedRows: resolved,
         standardResolvedRows: standardResolved,
@@ -899,6 +970,7 @@ export default function StandardCabinetsPage() {
       replaceOrderDrafts((drafts) => [draft, ...drafts]);
       setActiveDraftId(draft.id);
       setUploadRows(rows);
+      setPreCutRows(preCutRows);
       setResolvedRows(resolved);
       setOriginalResolvedRows(resolved);
       setStandardResolvedRows(standardResolved);
@@ -908,6 +980,7 @@ export default function StandardCabinetsPage() {
     } catch (error) {
       setActiveDraftId(null);
       setUploadRows([]);
+      setPreCutRows([]);
       setResolvedRows([]);
       setOriginalResolvedRows([]);
       setStandardResolvedRows([]);
@@ -995,10 +1068,7 @@ export default function StandardCabinetsPage() {
   const handleExportResolvedRows = async () => {
     if (resolvedRows.length === 0) return;
     const baseName = uploadName.replace(/\.(xlsx|xls|csv)$/i, "") || "resolved_order";
-    await writeXlsxFile(buildResolvedSheetData(resolvedRows), {
-      sheet: "Resolved Order",
-      columns: RESOLVED_SHEET_COLUMNS,
-    }).toFile(`${baseName}_standard_cabinets.xlsx`);
+    await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows)).toFile(`${baseName}_standard_cabinets.xlsx`);
     setExportMenuOpen(false);
   };
 
@@ -1112,10 +1182,7 @@ export default function StandardCabinetsPage() {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const blob = await writeXlsxFile(buildResolvedSheetData(resolvedRows), {
-        sheet: "Resolved Order",
-        columns: RESOLVED_SHEET_COLUMNS,
-      }).toBlob();
+      const blob = await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows)).toBlob();
 
       const baseName = uploadName.replace(/\.(xlsx|xls|csv)$/i, "") || "resolved_order";
       const filename = `${baseName}.xlsx`;
@@ -1137,21 +1204,32 @@ export default function StandardCabinetsPage() {
         "ABC Item",
         "Unstandard Cabinets Name",
         "Qty",
+        "W",
+        "H",
+        "D",
         "Box Color",
         "Door Qty",
         "Hinge Qty",
         "Adjustable Shelf Qty",
         "Fixed Shelf Qty",
         "Drawer Qty",
+        "CNC",
       ],
-      ["FDB24R", "FDB24R-MOD", 1, "WhiteBirch", "", "", "", "", ""],
-      ["W3030L", "", 2, "WhiteBirch", "", "", "", "", ""],
     ];
-    await writeXlsxFile(data, {
-      sheet: "Order Input",
-      columns: [
+    const preCutData: SheetData = [
+      PRE_CUT_PARTS_HEADERS,
+      ["", "", ""],
+    ];
+    await writeXlsxFile([
+      {
+        sheet: "Order Input",
+        data,
+        columns: [
         { width: 18 },
         { width: 28 },
+        { width: 8 },
+        { width: 8 },
+        { width: 8 },
         { width: 8 },
         { width: 16 },
         { width: 10 },
@@ -1159,8 +1237,15 @@ export default function StandardCabinetsPage() {
         { width: 20 },
         { width: 18 },
         { width: 12 },
-      ],
-    }).toFile("standard_cabinet_order_template.xlsx");
+        { width: 28 },
+        ],
+      },
+      {
+        sheet: "Pre-Cut Parts",
+        data: preCutData,
+        columns: PRE_CUT_PARTS_COLUMNS,
+      },
+    ]).toFile("standard_cabinet_order_template.xlsx");
   };
 
   return (

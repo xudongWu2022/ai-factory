@@ -328,6 +328,113 @@ def detect_cabinet_type(abc_item: str) -> str:
     return "wall"
 
 
+def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
+    """Load optional pre-cut boards from the ``Pre-Cut Parts`` worksheet.
+
+    Dimensions must be the final saw-cut dimensions in millimetres. Cabinet ID,
+    component, and colour are optional match refinements; cut length, cut width,
+    and quantity are required.
+    """
+    try:
+        workbook = pd.ExcelFile(order_path)
+    except Exception:
+        return [], []
+
+    sheet_name = next(
+        (name for name in workbook.sheet_names if re.sub(r"[\s_-]+", "", name).lower() == "precutparts"),
+        None,
+    )
+    if not sheet_name:
+        return [], []
+
+    df = pd.read_excel(workbook, sheet_name=sheet_name)
+    df.columns = [str(c).replace("\n", " ").strip() for c in df.columns]
+    column_map = {}
+    for column in df.columns:
+        normalized = column.lower().replace('"', "").replace("'", "").strip()
+        if normalized in ("part id", "part_id"):
+            column_map["part_id"] = column
+        elif normalized in ("cab id", "cabinet id", "cab_id", "cabinet"):
+            column_map["cab_id"] = column
+        elif normalized in ("component", "part", "part name"):
+            column_map["component"] = column
+        elif normalized in ("cut length (mm)", "cut length", "cut_length"):
+            column_map["cut_length"] = column
+        elif normalized in ("cut width (mm)", "cut width", "cut_width"):
+            column_map["cut_width"] = column
+        elif normalized in ("qty", "quantity"):
+            column_map["qty"] = column
+        elif normalized in ("box color", "boxcolor", "color"):
+            column_map["color"] = column
+
+    specs: list[dict] = []
+    rejected: list[dict] = []
+    for index, row in df.iterrows():
+        try:
+            cut_length = float(row[column_map["cut_length"]])
+            cut_width = float(row[column_map["cut_width"]])
+            qty = int(row.get(column_map.get("qty", ""), 1) or 1)
+            if cut_length <= 0 or cut_width <= 0 or qty <= 0:
+                raise ValueError("Cut Length, Cut Width, and Qty must be positive")
+        except (KeyError, TypeError, ValueError) as exc:
+            rejected.append({"row": int(index) + 2, "reason": str(exc)})
+            continue
+
+        specs.append({
+            "row": int(index) + 2,
+            "part_id": str(row.get(column_map.get("part_id", ""), "") or "").strip(),
+            "cab_id": str(row.get(column_map.get("cab_id", ""), "") or "").strip(),
+            "component": str(row.get(column_map.get("component", ""), "") or "").strip(),
+            "cut_length": round(cut_length, 1),
+            "cut_width": round(cut_width, 1),
+            "qty": qty,
+            "color": str(row.get(column_map.get("color", ""), "") or "").strip(),
+        })
+    return specs, rejected
+
+
+def apply_pre_cut_parts(records: list[dict], specs: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    """Remove pre-cut records using exact final-cut dimensions (±0.1mm)."""
+    removed_ids: set[str] = set()
+    matched: list[dict] = []
+    unmatched: list[dict] = []
+
+    def matches(spec: dict, record: dict) -> bool:
+        if spec["part_id"] and spec["part_id"].casefold() != str(record.get("part_id", "")).casefold():
+            return False
+        if spec["cab_id"] and spec["cab_id"].casefold() != str(record.get("cab_id", "")).casefold():
+            return False
+        if spec["component"] and spec["component"].casefold() != str(record.get("component", "")).casefold():
+            return False
+        if spec["color"] and spec["color"].casefold() != str(record.get("color", "")).casefold():
+            return False
+        length = float(record.get("cut_length", record["Height"]))
+        width = float(record.get("cut_width", record["Width"]))
+        direct = abs(length - spec["cut_length"]) <= 0.1 and abs(width - spec["cut_width"]) <= 0.1
+        rotated = abs(length - spec["cut_width"]) <= 0.1 and abs(width - spec["cut_length"]) <= 0.1
+        return direct or rotated
+
+    for spec in specs:
+        candidates = [record for record in records if record["part_id"] not in removed_ids and matches(spec, record)]
+        take = min(spec["qty"], len(candidates))
+        for record in candidates[:take]:
+            removed_ids.add(record["part_id"])
+            matched.append({
+                **record,
+                "source_row": spec["row"],
+                "reason": "Already cut; excluded from this cutting plan",
+            })
+        if take < spec["qty"]:
+            unmatched.append({
+                **spec,
+                "matched_qty": take,
+                "unmatched_qty": spec["qty"] - take,
+                "reason": "No matching decomposed part available to exclude",
+            })
+
+    return [record for record in records if record["part_id"] not in removed_ids], matched, unmatched
+
+
 def calculate_panels(
     width_mm: float,
     depth_mm: float,
@@ -454,7 +561,10 @@ def process_order(
 ):
     """
     Read an order Excel, calculate all panels for every cabinet,
-    and output a flat parts list.
+    and output a flat parts list. An optional order column named ``CNC``,
+    ``CNC Parts`` may contain semicolon-separated English component names
+    (for example ``Back Panel; Bottom Panel; Side Panel``). Those pieces
+    are removed from the saw-cut parts list and returned in ``cnc_parts``.
 
     Args:
         order_path: Path to the order .xlsx file.
@@ -470,6 +580,7 @@ def process_order(
     structure = normalize_cabinet_structure(structure)
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
     df = pd.read_excel(order_path)
+    pre_cut_specs, pre_cut_rejected = load_pre_cut_parts(order_path)
 
     # Normalize column names (strip whitespace and newlines)
     df.columns = [c.replace("\n", " ").strip() for c in df.columns]
@@ -498,12 +609,15 @@ def process_order(
             col_map["Item"] = c
         elif ("box" in cl and "color" in cl) or cl in ("color", "颜色", "颜 色"):
             col_map["BoxColor"] = c
+        elif cl in ("cnc", "cnc part", "cnc parts", "cnc component", "cnc components", "cnc部件", "cnc板件"):
+            col_map["CNC"] = c
 
     has_type_col = "Type" in col_map
     color_alias_map = load_box_colors()
     has_color_col = "BoxColor" in col_map
 
     all_parts = []
+    cnc_parts: list[dict] = []
     skipped_items: list[dict] = []
     cabinet_item_rules = load_cabinet_item_rules()
 
@@ -513,6 +627,41 @@ def process_order(
         except (ValueError, TypeError):
             q = 1
         return max(q, 1)
+
+    def _read_cnc_components(row) -> set[str]:
+        """Read optional per-order-line CNC component names."""
+        cnc_col = col_map.get("CNC")
+        if not cnc_col:
+            return set()
+        raw = row.get(cnc_col, "")
+        if pd.isna(raw):
+            return set()
+        aliases = {
+            "back panel": "Back Panel",
+            "backboard": "Back Panel",
+            "back board": "Back Panel",
+            "背板": "Back Panel",
+            "side panel": "Side Panel",
+            "侧板": "Side Panel",
+            "top panel": "Top Panel",
+            "顶板": "Top Panel",
+            "bottom panel": "Bottom Panel",
+            "底板": "Bottom Panel",
+            "stretcher": "Stretcher",
+            "拉条": "Stretcher",
+            "adjustable shelf": "Adjustable Shelf",
+            "活动层板": "Adjustable Shelf",
+            "fixed shelf": "Fixed Shelf",
+            "固定层板": "Fixed Shelf",
+        }
+        values = re.split(r"[,;，；|/\\]+", str(raw))
+        components = set()
+        for value in values:
+            key = value.strip().lower()
+            if not key or key in {"no", "none", "否", "无"}:
+                continue
+            components.add(aliases.get(key, value.strip()))
+        return components
 
     # Pre-scan: count total cabinet INSTANCES per ABC Item code (sum of Qty),
     # so we only add a disambiguating suffix when more than one instance exists.
@@ -614,6 +763,7 @@ def process_order(
         qty = _read_qty(row)
         adj_shelf = int(row.get(col_map.get("AdjShelf", ""), 0))
         fixed_shelf = int(row.get(col_map.get("FixedShelf", ""), 0))
+        cnc_components = _read_cnc_components(row)
 
         # ── Per-instance: distinct cab_id + its own panel set ──
         for q_idx in range(qty):
@@ -639,7 +789,23 @@ def process_order(
                 structure=structure,
                 toe_kick_height_mm=toe_kick_height_mm,
             )
-            all_parts.extend(panels)
+            for panel in panels:
+                if panel["component"] in cnc_components:
+                    for _ in range(panel["qty"]):
+                        cnc_parts.append({
+                            "part_id": f"CNC{len(cnc_parts) + 1:04d}",
+                            "cab_id": inst_cab_id,
+                            "cab_type": cab_type,
+                            "component": panel["component"],
+                            "Height": panel["length"],
+                            "Width": panel["width"],
+                            "cut_length": panel.get("cut_length", panel["length"]),
+                            "cut_width": panel.get("cut_width", panel["width"]),
+                            "color": panel.get("color", DEFAULT_BOX_COLOR),
+                            "reason": "CNC component excluded from saw-cut plan",
+                        })
+                else:
+                    all_parts.append(panel)
 
     # ── Build output DataFrame ──
     records = []
@@ -666,6 +832,7 @@ def process_order(
                 "color": p.get("color", DEFAULT_BOX_COLOR),
                 "count": 0,
                 "parts": [],
+                "cnc_parts": [],
             })
             cb["count"] += 1
             cb["parts"].append({
@@ -678,7 +845,38 @@ def process_order(
             })
             part_counter += 1
 
-    result_df = pd.DataFrame(records)
+    remaining_records, pre_cut_parts, pre_cut_unmatched = apply_pre_cut_parts(records, pre_cut_specs)
+    records = remaining_records
+
+    removed_by_cabinet: dict[str, set[str]] = {}
+    for pre_cut_part in pre_cut_parts:
+        removed_by_cabinet.setdefault(pre_cut_part["cab_id"], set()).add(pre_cut_part["part_id"])
+    for cab_id, removed_ids in removed_by_cabinet.items():
+        cabinet = cabinet_breakdown.get(cab_id)
+        if not cabinet:
+            continue
+        cabinet["parts"] = [part for part in cabinet["parts"] if part["part_id"] not in removed_ids]
+        cabinet["count"] = len(cabinet["parts"])
+        cabinet["pre_cut_parts"] = [
+            part for part in pre_cut_parts if part["cab_id"] == cab_id
+        ]
+
+    for cnc_part in cnc_parts:
+        cb = cabinet_breakdown.setdefault(cnc_part["cab_id"], {
+            "cab_type": cnc_part["cab_type"],
+            "color": cnc_part.get("color", DEFAULT_BOX_COLOR),
+            "count": 0,
+            "parts": [],
+            "cnc_parts": [],
+        })
+        cb["cnc_parts"].append({k: cnc_part[k] for k in (
+            "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color"
+        )})
+
+    result_df = pd.DataFrame(records, columns=[
+        "part_id", "cab_id", "cab_type", "component", "Height", "Width",
+        "cut_length", "cut_width", "qty", "color",
+    ])
 
     # ── Save output ──
     if output_path is None:
@@ -696,6 +894,10 @@ def process_order(
     print(f"{'─' * 60}")
     print(f"  Cabinets: {len(df)} types")
     print(f"  Total parts generated: {len(result_df)}")
+    if pre_cut_parts:
+        print(f"  Already cut / excluded: {len(pre_cut_parts)}")
+    if pre_cut_unmatched or pre_cut_rejected:
+        print(f"  ⚠️  Pre-cut rows not applied: {len(pre_cut_unmatched) + len(pre_cut_rejected)}")
     print(f"{'─' * 60}")
 
     # Skipped-type summary
@@ -722,7 +924,11 @@ def process_order(
     print(f"{'═' * 60}\n")
 
     if include_skipped_items:
-        return result_df, cabinet_breakdown, skipped_items
+        return result_df, cabinet_breakdown, skipped_items, cnc_parts, {
+            "matched": pre_cut_parts,
+            "unmatched": pre_cut_unmatched,
+            "rejected": pre_cut_rejected,
+        }
 
     return result_df, cabinet_breakdown
 

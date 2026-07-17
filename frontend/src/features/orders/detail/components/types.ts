@@ -35,6 +35,15 @@ export interface CabinetBreakdownEntry {
     cut_length?: number;
     cut_width?: number;
   }[];
+  cnc_parts?: {
+    part_id: string;
+    component: string;
+    Height: number;
+    Width: number;
+    cut_length?: number;
+    cut_width?: number;
+    color?: string;
+  }[];
 }
 
 export interface Board {
@@ -180,6 +189,18 @@ export interface CutResult {
     }>;
   };
   boards: Board[];
+  cnc_parts?: Array<{
+    part_id: string;
+    cab_id: string;
+    cab_type: string;
+    component: string;
+    Height: number;
+    Width: number;
+    cut_length?: number;
+    cut_width?: number;
+    color?: string;
+    reason?: string;
+  }>;
   cut_mode?: "inventory_first" | "t0_start";
   cut_algorithm?: "efficient" | "stack_efficiency";
   cabinet_structure?: "v1" | "v2";

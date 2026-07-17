@@ -269,7 +269,13 @@ def process_order(order: dict):
             calc_kwargs["toe_kick_height_mm"] = toe_kick_height_mm
 
         calc_result = calc_order(order_path, parts_path, **calc_kwargs)
-        if len(calc_result) == 3:
+        cnc_parts = []
+        pre_cut_result = {"matched": [], "unmatched": [], "rejected": []}
+        if len(calc_result) == 5:
+            parts_df, cabinet_breakdown, skipped_items, cnc_parts, pre_cut_result = calc_result
+        elif len(calc_result) == 4:
+            parts_df, cabinet_breakdown, skipped_items, cnc_parts = calc_result
+        elif len(calc_result) == 3:
             parts_df, cabinet_breakdown, skipped_items = calc_result
         elif len(calc_result) == 2:
             parts_df, cabinet_breakdown = calc_result
@@ -323,13 +329,27 @@ def process_order(order: dict):
         upload_settings = dict(_upload_settings(order))
         upload_settings["cabinet_structure"] = cabinet_structure
         upload_settings["toe_kick_height_mm"] = toe_kick_height_mm
-        cut_mode = order.get("cut_mode") or upload_settings.get("cut_mode") or "inventory_first"
+        cut_mode = order.get("cut_mode") or upload_settings.get("cut_mode") or "t0_start"
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = order.get("cut_algorithm") or upload_settings.get("cut_algorithm") or "efficient"
         trim_loss_mm = float(order.get("trim_loss_mm") or upload_settings.get("trim_loss_mm") or 2)
         if force_t0_start:
             print("  🟧 Production mode: T0 Start (ignore T1 inventory)")
-        if cut_algorithm == "stack_efficiency":
+        if parts_df.empty:
+            print("  ℹ️  All generated parts are already cut or assigned to CNC; no saw-cut plan required")
+            result = {
+                "boards": [],
+                "t0_plan": None,
+                "used_inventory": [],
+                "recovered_inventory": [],
+                "summary": {
+                    "boards_used": 0,
+                    "total_parts_placed": 0,
+                    "overall_utilization": 0,
+                    "total_waste": 0,
+                },
+            }
+        elif cut_algorithm == "stack_efficiency":
             print(f"  🟦 Algorithm: Stack Efficiency (trim={trim_loss_mm:g}mm)")
             from cutting.stack import run_engine as run_stack_engine
             result = run_stack_engine(
@@ -352,6 +372,17 @@ def process_order(order: dict):
         result["cabinet_structure"] = cabinet_structure
         result["toe_kick_height_mm"] = toe_kick_height_mm
         result["upload_settings"] = upload_settings
+        # CNC parts are intentionally excluded from parts.xlsx and the saw
+        # cutting engine. Keep them in the result so the CNC workstation has
+        # an explicit, auditable hand-off list.
+        result["cnc_parts"] = cnc_parts
+        result["pre_cut_parts"] = pre_cut_result.get("matched", [])
+        result["pre_cut_unmatched"] = [
+            *pre_cut_result.get("unmatched", []),
+            *pre_cut_result.get("rejected", []),
+        ]
+        result.setdefault("summary", {})["pre_cut_parts"] = len(result["pre_cut_parts"])
+        result.setdefault("summary", {})["cnc_parts"] = len(cnc_parts)
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
         result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm

@@ -9,8 +9,8 @@ This engine prioritizes repeatable stack cuts over raw material utilization:
    standard strips together with matching T1 inventory as one stack pool.
 3. T0 Sheet mode ignores existing T1; standard-width strips cut from T0 serve
    the current order first.
-4. Leftover stretchers are cut from full-length recovery candidates before
-   any unused candidates become final recovered inventory.
+4. Stretchers are completed from current T1/T0 stock and open T0 residual
+   space; residual material is treated as job waste, not recovery inventory.
 """
 
 from __future__ import annotations
@@ -28,11 +28,8 @@ from cutting.efficient import (
 )
 
 from .allocation import (
-    _allocate_stretcher_from_waste_candidates,
-    _allocate_stretcher_from_recovery_candidates,
     _allocate_strip_sources,
     _allocate_stretcher_sources,
-    _is_final_recovery_width,
 )
 from .constants import (
     BOARD_HEIGHT,
@@ -163,7 +160,6 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
         for bt, info in inventory.items()
         if not str(bt).upper().startswith("T0")
     }
-    recovery_candidates: list[dict] = []
 
     for width in sorted(parts_by_width.keys(), reverse=True):
         strips = _build_stack_first_strips(parts_by_width[width], width, color, trim_loss)
@@ -178,7 +174,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
             force_t0_start,
             used_inventory,
             inventory_remaining,
-            recovery_candidates,
+            [],
         )
         inventory_strips.extend(allocated)
         t0_candidate_strips.extend(t0_extra)
@@ -231,28 +227,12 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
                 else:
                     strip["stack_context_key"] = sheet_instance_context
     t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
-    recovery_candidates.extend(t0_pack.get("recovery_candidates", []))
-    standard_recovery_candidates = [
-        candidate for candidate in recovery_candidates
-        if _is_final_recovery_width(float(candidate.get("width", 0)))
-    ]
-    waste_candidates = [
-        {**candidate, "kind": candidate.get("kind", candidate.get("origin", "width_waste"))}
-        for candidate in recovery_candidates
-        if not _is_final_recovery_width(float(candidate.get("width", 0)))
-    ]
-    recovery_lane_strips, recovery_cutting_boards, recovered_inventory, unplaced_stretchers = (
-        _allocate_stretcher_from_recovery_candidates(
-            unplaced_stretchers,
-            standard_recovery_candidates,
-            color,
-            trim_loss,
-        )
-    )
+    recovery_cutting_boards: list[dict] = []
+    recovered_inventory: list[dict] = []
+    waste_blocks: list[dict] = []
     inventory_only_strips = [s for s, _ in inventory_strips]
     _bundle_into_stacks(inventory_only_strips, pattern_prefix=f"INV-{color}-")
     _bundle_into_stacks(t0_all_strips, pattern_prefix=f"T0-{color}-")
-    _bundle_into_stacks(recovery_lane_strips, pattern_prefix=f"REC-{color}-")
 
     t0_board_type = t0_pack["t0_board_type"]
     board_results = []
@@ -266,31 +246,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
         board_results.append(_board_from_strip(strip, t0_board_type, "T0", board_index, trim_loss))
         board_index += 1
 
-    waste_candidates.extend(_collect_board_waste_candidates(board_results, color))
-    waste_lane_strips, waste_cutting_boards, waste_blocks, unplaced_stretchers = (
-        _allocate_stretcher_from_waste_candidates(
-            unplaced_stretchers,
-            waste_candidates,
-            color,
-        )
-    )
-
-    for strip in recovery_lane_strips:
-        board_type = strip.get("source_stock_board_type") or f"REC-{strip.get('source_stock_width', strip.get('strip_width'))}x{BOARD_HEIGHT}"
-        board_results.append(_board_from_strip(strip, board_type, "recovery", board_index, trim_loss))
-        board_index += 1
-    for strip in waste_lane_strips:
-        board_type = strip.get("source_stock_board_type") or f"WASTE-{strip.get('source_stock_width', strip.get('strip_width'))}x{BOARD_HEIGHT}"
-        board_results.append(_board_from_strip(strip, board_type, "recovery", board_index, trim_loss))
-        board_index += 1
-    recovery_cutting_boards.extend(waste_cutting_boards)
-
     sheet_to_parts_area: dict[str, float] = defaultdict(float)
-    sheet_to_recovered_area: dict[str, float] = defaultdict(float)
-    for sheet in t0_pack["t0_sheets"]:
-        sheet_to_recovered_area[sheet["sheet_id"]] = sum(
-            recovered["width"] * BOARD_HEIGHT for recovered in sheet.get("recovered_strips", [])
-        )
     for board in board_results:
         sheet_id = board.get("t0_sheet_id")
         if sheet_id:
@@ -299,7 +255,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
         sheet_id = board.get("t0_sheet_id")
         if sheet_id:
             board["t0_sheet_utilization"] = round(
-                (sheet_to_parts_area[sheet_id] + sheet_to_recovered_area[sheet_id]) / (T0_WIDTH * BOARD_HEIGHT),
+                sheet_to_parts_area[sheet_id] / (T0_WIDTH * BOARD_HEIGHT),
                 4,
             )
 

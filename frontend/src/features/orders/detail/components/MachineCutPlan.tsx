@@ -60,6 +60,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
     }
     return map;
   }, [boards]);
+  const configuredTrim = cutResult?.summary?.config_trim_loss_mm ?? cutResult?.upload_settings?.trim_loss_mm ?? 5;
 
   const buildT0RipBatches = (sheets: MachineT0Sheet[]): MachineT0RipBatch[] => {
     const ripMap = new Map<string, MachineT0RipBatch & { order: number }>();
@@ -104,7 +105,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
             sheetIds: seedIds,
             totalLength: dims.length,
             width: dims.width,
-            trim: 5,
+            trim: sheet.trim_loss ?? configuredTrim,
             ripWidth: row.width,
             pieces: row.pieces,
           });
@@ -385,7 +386,10 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
   }, [boards, buildMachinePatterns, productionLengthBoardType]);
 
   const displayGroups = useMemo(() => {
-    const useCrossSheetT0Stack = useStandardLengthPool;
+    // Keep the physical stack count on each T0 sheet, but display each raw
+    // sheet as its own engineering group so its T0→T1 and T1→T2 steps stay
+    // together in the operator's sequence.
+    const useCrossSheetT0Stack = false;
     const usedT0Sheets = new Set<string>();
     const groups: Array<EngineeringGroup & { displayBoards: Board[]; displayT0Sheets: MachineT0Sheet[] }> = [];
     const t0SheetOrder = new Map(t0Sheets.map((sheet, idx) => [sheet.sheet_id, idx]));
@@ -662,6 +666,7 @@ export function MachineCutPlan({ boards, orderLabel, machineLang, setMachineLang
                             />
                           </div>
                         )}
+
                       </div>
                     );
                   })}

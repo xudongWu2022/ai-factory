@@ -2521,11 +2521,22 @@ export function CutPlanTable({
         print-color-adjust: exact !important;
       }
       @media print {
-        @page { size: A4 portrait; margin: 10mm 12mm; }
+        @page { size: A4 portrait; margin: 10mm 12mm 16mm; }
         html, body {
           overflow: visible !important;
         }
         .print-container { padding: 0; }
+        .cut-plan-page-number {
+          display: block !important;
+          position: fixed;
+          right: 0;
+          bottom: -10mm;
+          color: #6b7280;
+          font: 10px ${PRINT_FONT_STACK};
+        }
+        .cut-plan-page-number::after {
+          content: attr(data-label) counter(page);
+        }
       }
     `;
     pw.document.head.appendChild(printStyle);
@@ -2534,6 +2545,12 @@ export function CutPlanTable({
     pageContainer.className = "print-container";
     pageContainer.appendChild(clone);
     pw.document.body.appendChild(pageContainer);
+
+    const pageNumber = pw.document.createElement("div");
+    pageNumber.className = "cut-plan-page-number";
+    pageNumber.dataset.label = locale === "zh" ? "第 " : locale === "es" ? "Página " : "Page ";
+    pageNumber.setAttribute("aria-hidden", "true");
+    pw.document.body.appendChild(pageNumber);
 
     setTimeout(() => {
       try { pw.print(); } catch {}
