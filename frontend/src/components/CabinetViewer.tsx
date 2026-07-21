@@ -20,10 +20,12 @@ interface Part {
   Height: number;
   Width: number;
   cut_length: number;
+  cut_width?: number;
   component: string;
   cab_id: string;
   cab_type: string;
   rotated?: boolean;
+  is_pre_cut?: boolean;
 }
 
 interface Cabinet {
@@ -41,6 +43,7 @@ interface Board3DData {
 }
 
 const THICKNESS = 18; // 18mm standard board thickness
+const MIN_TOE_KICK_HEIGHT = 20; // Ignore tiny measurement noise when inferring base cabinet toe-kick
 
 const highlightedMaterial = new THREE.MeshStandardMaterial({
   color: "#3b82f6", // Apple blue
@@ -52,16 +55,28 @@ const highlightedMaterial = new THREE.MeshStandardMaterial({
   emissiveIntensity: 0.4,
 });
 
+const preCutHighlightedMaterial = new THREE.MeshStandardMaterial({
+  color: "#ef4444",
+  roughness: 0.24,
+  metalness: 0.08,
+  transparent: true,
+  opacity: 0.95,
+  emissive: "#7f1d1d",
+  emissiveIntensity: 0.35,
+});
+
 function Board3D({ 
   position, 
   args, 
   material,
+  isPreCut,
   isHovered, 
   onHover 
 }: { 
   position: [number, number, number]; 
   args: [number, number, number];
   material: THREE.MeshStandardMaterial;
+  isPreCut: boolean;
   isHovered: boolean;
   onHover: (hovered: boolean) => void;
 }) {
@@ -72,10 +87,10 @@ function Board3D({
       receiveShadow
       onPointerOver={(e) => { e.stopPropagation(); onHover(true); }}
       onPointerOut={(e) => { e.stopPropagation(); onHover(false); }}
-      material={isHovered ? highlightedMaterial : material}
+      material={isHovered ? (isPreCut ? preCutHighlightedMaterial : highlightedMaterial) : material}
     >
       <boxGeometry args={args} />
-      <Edges scale={1.001} threshold={15} color={isHovered ? "#60a5fa" : "#a87747"} />
+      <Edges scale={1.001} threshold={15} color={isHovered ? (isPreCut ? "#fecaca" : "#60a5fa") : (isPreCut ? "#991b1b" : "#a87747")} />
     </mesh>
   );
 }
@@ -94,6 +109,13 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
     transparent: true,
     opacity: 0.85,
   }), [boxColorHex]);
+  const preCutMaterial = useMemo(() => new THREE.MeshStandardMaterial({
+    color: "#dc2626",
+    roughness: 0.28,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.9,
+  }), []);
 
   // We map the parts to 3D positions based on heuristics
   const boards3D = useMemo(() => {
@@ -132,12 +154,21 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
       });
     };
 
-    // Get true dimensions, un-swapping if the part was rotated for cutting
+    // Get cabinet-assembly dimensions. Cutting rotation should not change the
+    // physical panel orientation in the cabinet model.
     const getDims = (p: Part) => {
-      const h = p.rotated ? p.Width : p.Height;
-      const w = p.rotated ? p.Height : p.Width;
+      const h = Number(p.Height ?? p.cut_length ?? 0);
+      const w = Number(p.Width ?? p.cut_width ?? 0);
       return { h, w };
     };
+
+    const isBaseCabinet = (cabinet.cab_type || "").toLowerCase().includes("base");
+    const tallestSide = Math.max(0, ...grouped.side.map((p) => getDims(p).h));
+    const tallestBack = Math.max(0, ...grouped.back.map((p) => getDims(p).h));
+    const toeKickHeight = isBaseCabinet && tallestSide > 0 && tallestBack > 0
+      ? Math.max(0, tallestSide - tallestBack)
+      : 0;
+    const sToe = toeKickHeight > MIN_TOE_KICK_HEIGHT ? toeKickHeight * SCALE : 0;
 
     // Z offset: panels (top/bottom/shelf) sit in front of the back panel
     // Back panel occupies the rear sT of depth, so inner panels shift forward by sT/2
@@ -152,7 +183,8 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
     // Bottom
     grouped.bottom.forEach((p) => {
       const { h, w } = getDims(p);
-      addBoard(p, 0, sT/2, zShift, h * SCALE, sT, w * SCALE);
+      const y = isBaseCabinet ? sToe + sT / 2 : sT / 2;
+      addBoard(p, 0, y, zShift, h * SCALE, sT, w * SCALE);
     });
 
     // Sides (Left and Right): Height=柜高(Y), Width=柜深(Z)
@@ -160,29 +192,31 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
       const { h, w } = getDims(p);
       const isLeft = i % 2 === 0;
       const xPos = isLeft ? -sW/2 + sT/2 : sW/2 - sT/2;
-      addBoard(p, xPos, sH/2, 0, sT, h * SCALE, w * SCALE);
+      const sideHeight = h * SCALE;
+      if (isBaseCabinet && sToe > 0 && sideHeight > sToe + sT) {
+        const upperHeight = sideHeight - sToe;
+        addBoard(p, xPos, sToe + upperHeight / 2, 0, sT, upperHeight, w * SCALE);
+        addBoard(p, xPos, sToe / 2, 0, sT, sToe, w * SCALE);
+      } else {
+        addBoard(p, xPos, sH/2, 0, sT, sideHeight, w * SCALE);
+      }
     });
 
-    // Back: Height/Width 智能匹配 (哪个更接近柜高，哪个就是柜高Y)
+    // Back: Height=柜高方向(Y), Width=柜宽方向(X)
     grouped.back.forEach((p) => {
       const { h, w } = getDims(p);
-      let pX, pY;
-      if (Math.abs(h - cabH) < Math.abs(w - cabH)) {
-        pY = h;
-        pX = w;
-      } else {
-        pY = w;
-        pX = h;
-      }
-      addBoard(p, 0, sH/2, -sD/2 + sT/2, pX * SCALE, pY * SCALE, sT);
+      const backHeight = h * SCALE;
+      const y = isBaseCabinet && sToe > 0 ? sH - backHeight / 2 : sH / 2;
+      addBoard(p, 0, y, -sD/2 + sT/2, w * SCALE, backHeight, sT);
     });
 
     // Shelves
     const numShelves = grouped.shelf.length;
     grouped.shelf.forEach((p, i) => {
       const { h, w } = getDims(p);
-      const spacing = sH / (numShelves + 1);
-      addBoard(p, 0, spacing * (i + 1), zShift, h * SCALE, sT, w * SCALE);
+      const shelfBottom = isBaseCabinet ? sToe : 0;
+      const spacing = (sH - shelfBottom) / (numShelves + 1);
+      addBoard(p, 0, shelfBottom + spacing * (i + 1), zShift, h * SCALE, sT, w * SCALE);
     });
 
     // Stretchers (拉条): Height=柜宽-36(X), Width=101.6mm拉条深度(Z)
@@ -217,7 +251,8 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
             key={`${b.part.part_id}-${idx}`} 
             position={b.position}
             args={b.args}
-            material={material}
+            material={b.part.is_pre_cut ? preCutMaterial : material}
+            isPreCut={Boolean(b.part.is_pre_cut)}
             isHovered={hoveredPartId === b.part.part_id}
             onHover={(h) => setHoveredPartId(h ? b.part.part_id : null)}
           />

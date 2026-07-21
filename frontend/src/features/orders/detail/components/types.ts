@@ -14,6 +14,9 @@ export interface Part {
   color?: string;
   rotated?: boolean;
   auto_swapped?: boolean;
+  is_pre_cut?: boolean;
+  source_row?: number;
+  reason?: string;
 }
 
 export interface IntegrityIssue {
@@ -43,6 +46,17 @@ export interface CabinetBreakdownEntry {
     cut_length?: number;
     cut_width?: number;
     color?: string;
+  }[];
+  pre_cut_parts?: {
+    part_id: string;
+    component: string;
+    Height: number;
+    Width: number;
+    cut_length?: number;
+    cut_width?: number;
+    color?: string;
+    source_row?: number;
+    reason?: string;
   }[];
 }
 

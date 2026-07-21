@@ -34,6 +34,7 @@ from typing import Literal
 BOARD_THICKNESS = 18.0       # 板材厚度
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
+ADJUSTABLE_SHELF_SIDE_CLEARANCE = 2.0  # 活动层板左右合计安装余量
 STRETCHER_DEPTH = 101.6      # 拉条深度 (4")
 DEFAULT_TOE_KICK_HEIGHT = STRETCHER_DEPTH
 INCHES_TO_MM = 25.4
@@ -44,6 +45,8 @@ EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
 
 # ─── Box Color (driven by Supabase box_colors table) ────
 DEFAULT_BOX_COLOR = "WhiteBirch"
+STANDALONE_BOARD_CAB_ID = "单独板子裁切"
+STANDALONE_BOARD_COMPONENT = "Standalone Board"
 
 
 def load_box_colors() -> dict:
@@ -328,22 +331,30 @@ def detect_cabinet_type(abc_item: str) -> str:
     return "wall"
 
 
-def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
-    """Load optional pre-cut boards from the ``Pre-Cut Parts`` worksheet.
+def _normalized_sheet_name(name: str) -> str:
+    return re.sub(r"[\s_-]+", "", str(name)).lower()
 
-    Dimensions must be the final saw-cut dimensions in millimetres. Cabinet ID,
-    component, and colour are optional match refinements; cut length, cut width,
-    and quantity are required.
-    """
+
+def _find_optional_sheet(workbook: pd.ExcelFile, aliases: set[str]) -> str | None:
+    normalized_aliases = {_normalized_sheet_name(alias) for alias in aliases}
+    return next(
+        (name for name in workbook.sheet_names if _normalized_sheet_name(name) in normalized_aliases),
+        None,
+    )
+
+
+def _load_cut_dimension_rows(
+    order_path: str,
+    sheet_aliases: set[str],
+    *,
+    include_match_columns: bool = False,
+) -> tuple[list[dict], list[dict]]:
     try:
         workbook = pd.ExcelFile(order_path)
     except Exception:
         return [], []
 
-    sheet_name = next(
-        (name for name in workbook.sheet_names if re.sub(r"[\s_-]+", "", name).lower() == "precutparts"),
-        None,
-    )
+    sheet_name = _find_optional_sheet(workbook, sheet_aliases)
     if not sheet_name:
         return [], []
 
@@ -352,11 +363,11 @@ def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
     column_map = {}
     for column in df.columns:
         normalized = column.lower().replace('"', "").replace("'", "").strip()
-        if normalized in ("part id", "part_id"):
+        if include_match_columns and normalized in ("part id", "part_id"):
             column_map["part_id"] = column
-        elif normalized in ("cab id", "cabinet id", "cab_id", "cabinet"):
+        elif include_match_columns and normalized in ("cab id", "cabinet id", "cab_id", "cabinet"):
             column_map["cab_id"] = column
-        elif normalized in ("component", "part", "part name"):
+        elif include_match_columns and normalized in ("component", "part", "part name"):
             column_map["component"] = column
         elif normalized in ("cut length (mm)", "cut length", "cut_length"):
             column_map["cut_length"] = column
@@ -364,12 +375,17 @@ def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
             column_map["cut_width"] = column
         elif normalized in ("qty", "quantity"):
             column_map["qty"] = column
-        elif normalized in ("box color", "boxcolor", "color"):
+        elif include_match_columns and normalized in ("box color", "boxcolor", "color"):
             column_map["color"] = column
 
     specs: list[dict] = []
     rejected: list[dict] = []
     for index, row in df.iterrows():
+        raw_length = row.get(column_map.get("cut_length", ""), "")
+        raw_width = row.get(column_map.get("cut_width", ""), "")
+        raw_qty = row.get(column_map.get("qty", ""), "")
+        if all(pd.isna(value) or str(value).strip() == "" for value in (raw_length, raw_width, raw_qty)):
+            continue
         try:
             cut_length = float(row[column_map["cut_length"]])
             cut_width = float(row[column_map["cut_width"]])
@@ -391,6 +407,36 @@ def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
             "color": str(row.get(column_map.get("color", ""), "") or "").strip(),
         })
     return specs, rejected
+
+
+def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
+    """Load optional pre-cut boards from the ``Pre-Cut Parts`` worksheet.
+
+    Dimensions must be the final saw-cut dimensions in millimetres. Cabinet ID,
+    component, and colour are optional match refinements; cut length, cut width,
+    and quantity are required.
+    """
+    return _load_cut_dimension_rows(
+        order_path,
+        {"Pre-Cut Parts", "precutparts"},
+        include_match_columns=True,
+    )
+
+
+def load_standalone_board_parts(order_path: str) -> tuple[list[dict], list[dict]]:
+    """Load extra boards that should be added directly to the saw-cut plan."""
+    return _load_cut_dimension_rows(
+        order_path,
+        {
+            "单独板子裁切",
+            "单独板材裁切",
+            "Standalone Board Cutting",
+            "Standalone Boards",
+            "Single Board Cutting",
+            "Single Boards",
+            "Individual Board Cutting",
+        },
+    )
 
 
 def apply_pre_cut_parts(records: list[dict], specs: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
@@ -521,13 +567,13 @@ def calculate_panels(
             "qty": 2,
         })
 
-    # ── Adjustable Shelves (活动层板) ── 20mm inset; all 4 edges banded
+    # ── Adjustable Shelves (活动层板) ── 20mm inset; all 4 edges banded; 2mm total side clearance
     if adj_shelf > 0:
         parts.append({
             "component": "Adjustable Shelf",
             "length": r1(W - t * 2),           # W - 36
             "width": r1(D - t - SHELF_INSET),   # D - 38
-            "cut_length": r1(W - t * 2 - 2 * eb),
+            "cut_length": r1(W - t * 2 - 2 * eb - ADJUSTABLE_SHELF_SIDE_CLEARANCE),
             "cut_width": r1(D - t - SHELF_INSET - 2 * eb),
             "qty": adj_shelf,
         })
@@ -581,6 +627,7 @@ def process_order(
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
     df = pd.read_excel(order_path)
     pre_cut_specs, pre_cut_rejected = load_pre_cut_parts(order_path)
+    standalone_specs, standalone_rejected = load_standalone_board_parts(order_path)
 
     # Normalize column names (strip whitespace and newlines)
     df.columns = [c.replace("\n", " ").strip() for c in df.columns]
@@ -861,6 +908,47 @@ def process_order(
             part for part in pre_cut_parts if part["cab_id"] == cab_id
         ]
 
+    standalone_parts: list[dict] = []
+    standalone_counter = 1
+    standalone_cabinet = None
+    for spec in standalone_specs:
+        if standalone_cabinet is None:
+            standalone_cabinet = cabinet_breakdown.setdefault(STANDALONE_BOARD_CAB_ID, {
+                "cab_type": "standalone",
+                "color": DEFAULT_BOX_COLOR,
+                "count": 0,
+                "parts": [],
+                "cnc_parts": [],
+            })
+        for _ in range(spec["qty"]):
+            pid = f"SB{standalone_counter:04d}"
+            record = {
+                "part_id": pid,
+                "cab_id": STANDALONE_BOARD_CAB_ID,
+                "cab_type": "standalone",
+                "component": STANDALONE_BOARD_COMPONENT,
+                "Height": spec["cut_length"],
+                "Width": spec["cut_width"],
+                "cut_length": spec["cut_length"],
+                "cut_width": spec["cut_width"],
+                "qty": 1,
+                "color": DEFAULT_BOX_COLOR,
+                "source_row": spec["row"],
+            }
+            records.append(record)
+            standalone_parts.append(record)
+            standalone_cabinet["parts"].append({
+                "part_id": pid,
+                "component": STANDALONE_BOARD_COMPONENT,
+                "Height": spec["cut_length"],
+                "Width": spec["cut_width"],
+                "cut_length": spec["cut_length"],
+                "cut_width": spec["cut_width"],
+            })
+            standalone_counter += 1
+    if standalone_cabinet is not None:
+        standalone_cabinet["count"] = len(standalone_cabinet["parts"])
+
     for cnc_part in cnc_parts:
         cb = cabinet_breakdown.setdefault(cnc_part["cab_id"], {
             "cab_type": cnc_part["cab_type"],
@@ -898,6 +986,10 @@ def process_order(
         print(f"  Already cut / excluded: {len(pre_cut_parts)}")
     if pre_cut_unmatched or pre_cut_rejected:
         print(f"  ⚠️  Pre-cut rows not applied: {len(pre_cut_unmatched) + len(pre_cut_rejected)}")
+    if standalone_parts:
+        print(f"  Standalone boards added: {len(standalone_parts)}")
+    if standalone_rejected:
+        print(f"  ⚠️  Standalone board rows rejected: {len(standalone_rejected)}")
     print(f"{'─' * 60}")
 
     # Skipped-type summary
@@ -928,6 +1020,8 @@ def process_order(
             "matched": pre_cut_parts,
             "unmatched": pre_cut_unmatched,
             "rejected": pre_cut_rejected,
+            "standalone_boards": standalone_parts,
+            "standalone_rejected": standalone_rejected,
         }
 
     return result_df, cabinet_breakdown

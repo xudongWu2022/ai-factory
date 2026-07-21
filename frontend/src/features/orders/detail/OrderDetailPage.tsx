@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, Scissors, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList, Database } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList, Database } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut } from "@/lib/order_actions";
@@ -19,7 +19,6 @@ import { BoardTile } from "./components/BoardTile";
 import { T0SheetCard } from "./components/T0SheetCard";
 import { BoardDetailModal } from "./components/BoardDetailModal";
 import { ConfirmCutModal } from "./components/ConfirmCutModal";
-import { MachineCutPlan } from "./components/MachineCutPlan";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
 import { CutPlanTable, WorkerManual } from "./components/CutPlanTable";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
@@ -31,10 +30,10 @@ const EMPTY_INVENTORY_SHORTAGES: NonNullable<CutResult["summary"]["inventory_sho
 type CutAlgorithm = "efficient" | "stack_efficiency";
 
 function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | undefined): CutAlgorithm {
-  const raw = order?.cut_algorithm
-    || cutResult?.cut_algorithm
+  const raw = cutResult?.cut_algorithm
     || cutResult?.summary?.cut_algorithm
-    || cutResult?.upload_settings?.cut_algorithm;
+    || cutResult?.upload_settings?.cut_algorithm
+    || order?.cut_algorithm;
   return raw === "stack_efficiency" ? "stack_efficiency" : "efficient";
 }
 
@@ -53,8 +52,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "machine" | "worker" | "data">("layout");
-  const [machineLang, setMachineLang] = useState<"zh" | "en" | "es">("zh");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "worker" | "data">("layout");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
   const [selectedCabinetId, setSelectedCabinetId] = useState<string | null>(null);
@@ -108,7 +106,7 @@ export default function OrderDetail() {
       const color = entry.color || DEFAULT_BOX_COLOR;
       const stat = ensure(color);
       stat.cabinets += 1;
-      if (stat.parts === 0) stat.parts += entry.parts?.length || 0;
+      if (stat.parts === 0) stat.parts += (entry.parts?.length || 0) + (entry.pre_cut_parts?.length || 0);
     }
     for (const shortage of shortages) {
       const color = shortage.color || DEFAULT_BOX_COLOR;
@@ -239,10 +237,9 @@ export default function OrderDetail() {
     return { lookup };
   }, [boards]);
 
-  /* ── Shared pattern numbering for consistent labels across Layout & Machine Cut Plan ── */
-  /* Computed once from boards using the same grouping logic as MachineCutPlan */
+  /* ── Shared pattern numbering for consistent labels across visual layouts ── */
   const patternNumbering = useMemo(() => {
-    // Group boards by strip_width + board_type (same as Machine Cut Plan engineering groups)
+    // Group boards by strip_width + board_type so repeated cuts share one pattern label.
     const groupMap: Record<string, Board[]> = {};
     for (const b of boards) {
       const w = b.strip_width || 0;
@@ -251,7 +248,7 @@ export default function OrderDetail() {
       groupMap[key].push(b);
     }
 
-    // Sort: T1 first, then non-rip, then rip boards last (MUST match MachineCutPlan sort)
+    // Sort: T1 first, then non-rip, then rip boards last.
     const sortedEntries = Object.entries(groupMap).sort(([keyA, boardsA], [keyB, boardsB]) => {
       const typeA = boardsA[0]?.board || "";
       const typeB = boardsB[0]?.board || "";
@@ -277,7 +274,7 @@ export default function OrderDetail() {
     let nextNo = 1;
 
     for (const [, grpBoards] of sortedEntries) {
-      // Sub-group by fingerprint (same logic as MachineCutPlan patterns)
+      // Sub-group by fingerprint so identical boards share one pattern number.
       const fpMap: Record<string, Board[]> = {};
       for (const b of grpBoards) {
         const fp = boardFingerprint(b);
@@ -312,14 +309,25 @@ export default function OrderDetail() {
           cab_id: cabId,
           cab_type: cabData.cab_type || "Unknown",
           color: cabColor,
-          parts: cabData.parts.map((p): Part => ({
-            ...p,
-            cut_length: p.cut_length ?? p.Height,
-            cut_width: p.cut_width ?? p.Width,
-            cab_id: cabId,
-            cab_type: cabData.cab_type || "Unknown",
-            color: cabColor,
-          })),
+          parts: [
+            ...cabData.parts.map((p): Part => ({
+              ...p,
+              cut_length: p.cut_length ?? p.Height,
+              cut_width: p.cut_width ?? p.Width,
+              cab_id: cabId,
+              cab_type: cabData.cab_type || "Unknown",
+              color: cabColor,
+            })),
+            ...(cabData.pre_cut_parts || []).map((p): Part => ({
+              ...p,
+              cut_length: p.cut_length ?? p.Height,
+              cut_width: p.cut_width ?? p.Width,
+              cab_id: cabId,
+              cab_type: cabData.cab_type || "Unknown",
+              color: p.color || cabColor,
+              is_pre_cut: true,
+            })),
+          ],
           dimensions: { width: 0, height: 0, depth: 0 }
         };
       }
@@ -341,12 +349,12 @@ export default function OrderDetail() {
       }
     }
 
-    // Heuristically calculate dimensions
+    // Heuristically calculate dimensions from each component's production axes.
     return Object.values(cabMap).map(cab => {
       let maxH = 0, maxW = 0, maxD = 0;
       cab.parts.forEach(p => {
-        const h = p.rotated ? p.Width : p.Height;
-        const w = p.rotated ? p.Height : p.Width;
+        const h = Number(p.Height ?? p.cut_length ?? 0);
+        const w = Number(p.Width ?? p.cut_width ?? 0);
         const c = (p.component || "").toLowerCase();
         if (c.includes("side") || c.includes("侧板")) {
           // 侧板: Height=柜高, Width=柜深
@@ -357,25 +365,9 @@ export default function OrderDetail() {
           maxW = Math.max(maxW, h + 36);
           maxD = Math.max(maxD, w + 18);
         } else if (c.includes("back") || c.includes("背板")) {
-          // 背板: 智能对应. 判断 h 和 w 哪个更接近已知的柜高 (maxH)
-          if (maxH > 0) {
-            if (Math.abs(h - maxH) < Math.abs(w - maxH)) {
-              maxH = Math.max(maxH, h);
-              maxW = Math.max(maxW, w + 30);
-            } else {
-              maxH = Math.max(maxH, w);
-              maxW = Math.max(maxW, h + 30);
-            }
-          } else {
-            // 如果还不知道柜高，默认长边为高
-            if (h > w) {
-              maxH = Math.max(maxH, h);
-              maxW = Math.max(maxW, w + 30);
-            } else {
-              maxH = Math.max(maxH, w);
-              maxW = Math.max(maxW, h + 30);
-            }
-          }
+          // 背板: Height=柜高方向, Width=柜宽方向.
+          maxH = Math.max(maxH, h);
+          maxW = Math.max(maxW, w + (cabinetStructure === "v2" ? 30 : 0));
         }
       });
       // Fallbacks if heuristics fail
@@ -386,7 +378,7 @@ export default function OrderDetail() {
       cab.dimensions = { width: maxW, height: maxH, depth: maxD };
       return cab;
     }).sort((a, b) => a.cab_id.localeCompare(b.cab_id));
-  }, [boards, cutResult?.cabinet_breakdown, selectedColor]);
+  }, [boards, cabinetStructure, cutResult?.cabinet_breakdown, selectedColor]);
 
   // Set default selected cabinet when switching to cabinets view
   useEffect(() => {
@@ -573,9 +565,6 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("table")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "table" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Table2 size={14} /> {t("orderDetail.dataTable")}
               </button>
-              <button onClick={() => setViewMode("machine")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "machine" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
-                <Scissors size={14} /> {t("machine.tabLabel")}
-              </button>
               <button onClick={() => setViewMode("worker")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "worker" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <ClipboardList size={14} /> {t("orderDetail.workerManual")}
               </button>
@@ -592,7 +581,7 @@ export default function OrderDetail() {
               {colorLabel(getColor(selectedColor), locale)} cut layout was not generated for this saved result.
             </p>
             <p className="text-[13px] text-amber-700 mt-1">
-              This order was processed before the no-inventory color fix, so it has cabinet data for this color but no board layout. Reprocess the order to generate this color&apos;s Cutting Layout, Data Table, and Machine Cut Plan.
+              This order was processed before the no-inventory color fix, so it has cabinet data for this color but no board layout. Reprocess the order to generate this color&apos;s Cutting Layout and Data Table.
             </p>
           </div>
         </div>
@@ -1074,8 +1063,13 @@ export default function OrderDetail() {
                   onMouseLeave={() => setHoveredPartId(null)}
                 >
                   <div>
-                    <div className={`font-medium text-[14px] leading-tight ${hoveredPartId === p.part_id ? "text-apple-blue" : "text-foreground"}`}>
+                    <div className={`font-medium text-[14px] leading-tight flex items-center gap-2 ${hoveredPartId === p.part_id ? "text-apple-blue" : "text-foreground"}`}>
                       {p.component || t("orderDetail.unnamedPart")}
+                      {p.is_pre_cut && (
+                        <span className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-normal text-red-700">
+                          {t("orderDetail.preCutPart")}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[12px] mt-1 text-apple-gray flex items-center gap-2 font-mono">
                       <span className="inline-flex items-center gap-1"><span className="text-black/40 font-sans">H</span>{p.rotated ? (p.cut_width ?? p.Width) : (p.cut_length ?? p.Height)}</span>
@@ -1090,21 +1084,6 @@ export default function OrderDetail() {
           </div>
 
         </div>
-      )}
-
-      {/* ── Machine Cut Plan View ── */}
-      {viewMode === "machine" && selectedHasLegacyMissingCutData && (
-        <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
-          Reprocess this order to generate {colorLabel(getColor(selectedColor), locale)} machine cut plan data.
-        </div>
-      )}
-      {viewMode === "machine" && !selectedHasLegacyMissingCutData && (
-        <>
-          <div className="mb-3">
-            <CabinetReconciliation cutResult={selectedCutResult} />
-          </div>
-          <MachineCutPlan boards={boards} orderLabel={orderDisplayName} machineLang={machineLang} setMachineLang={setMachineLang} patternNumbering={patternNumbering} cutResult={selectedCutResult} />
-        </>
       )}
 
       {/* ── Board Detail Modal ── */}

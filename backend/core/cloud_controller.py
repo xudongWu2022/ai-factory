@@ -115,6 +115,14 @@ def _upload_settings(order: dict) -> dict:
     return {}
 
 
+def _order_setting(order: dict, upload_settings: dict, key: str, default=None):
+    """Resolve an order setting, preferring explicit upload JSON over DB defaults."""
+    if key in upload_settings and upload_settings.get(key) is not None:
+        return upload_settings[key]
+    value = order.get(key)
+    return default if value is None else value
+
+
 def _is_missing_order_settings_column(exc: Exception) -> bool:
     """Return True only for an error indicating an absent REST column.
 
@@ -250,13 +258,11 @@ def process_order(order: dict):
         # Keep normalization in the calculator module so all callers share the
         # same accepted values and fallback behavior.
         upload_settings = _upload_settings(order)
-        raw_structure = order.get("cabinet_structure") or upload_settings.get("cabinet_structure")
+        raw_structure = _order_setting(order, upload_settings, "cabinet_structure")
         normalize_structure = getattr(cab_mod, "normalize_cabinet_structure", lambda value: "v1" if str(value or "").strip() == "v1" else "v2")
         cabinet_structure = normalize_structure(raw_structure)
         normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 101.6)
-        raw_toe_kick = order.get("toe_kick_height_mm")
-        if raw_toe_kick is None:
-            raw_toe_kick = upload_settings.get("toe_kick_height_mm")
+        raw_toe_kick = _order_setting(order, upload_settings, "toe_kick_height_mm")
         toe_kick_height_mm = normalize_toe_kick(raw_toe_kick)
 
         parts_path = os.path.join(tempfile.gettempdir(), f"{job_id}_parts.xlsx")
@@ -329,10 +335,11 @@ def process_order(order: dict):
         upload_settings = dict(_upload_settings(order))
         upload_settings["cabinet_structure"] = cabinet_structure
         upload_settings["toe_kick_height_mm"] = toe_kick_height_mm
-        cut_mode = order.get("cut_mode") or upload_settings.get("cut_mode") or "t0_start"
+        cut_mode = _order_setting(order, upload_settings, "cut_mode", "t0_start")
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
-        cut_algorithm = order.get("cut_algorithm") or upload_settings.get("cut_algorithm") or "efficient"
-        trim_loss_mm = float(order.get("trim_loss_mm") or upload_settings.get("trim_loss_mm") or 2)
+        cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
+        raw_trim_loss = _order_setting(order, upload_settings, "trim_loss_mm")
+        trim_loss_mm = float(5 if raw_trim_loss is None else raw_trim_loss)
         if force_t0_start:
             print("  🟧 Production mode: T0 Start (ignore T1 inventory)")
         if parts_df.empty:
@@ -381,8 +388,11 @@ def process_order(order: dict):
             *pre_cut_result.get("unmatched", []),
             *pre_cut_result.get("rejected", []),
         ]
+        result["standalone_boards"] = pre_cut_result.get("standalone_boards", [])
+        result["standalone_board_rejected"] = pre_cut_result.get("standalone_rejected", [])
         result.setdefault("summary", {})["pre_cut_parts"] = len(result["pre_cut_parts"])
         result.setdefault("summary", {})["cnc_parts"] = len(cnc_parts)
+        result.setdefault("summary", {})["standalone_boards"] = len(result["standalone_boards"])
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
         result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm

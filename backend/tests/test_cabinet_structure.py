@@ -1,10 +1,12 @@
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import cabinet_calculator as calculator
 from cabinet_calculator import calculate_panels, EDGE_BAND_THICKNESS
 
 
@@ -99,3 +101,35 @@ def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
         )
         back = next(p for p in parts if p["component"] == "Back Panel")
         assert back["length"] == expected_height
+
+
+def test_standalone_board_cutting_sheet_adds_parts(tmp_path, monkeypatch):
+    order_path = tmp_path / "standalone_order.xlsx"
+    output_path = tmp_path / "parts.xlsx"
+    with pd.ExcelWriter(order_path) as writer:
+        pd.DataFrame(columns=["ABC Item", "W", "H", "D", "Qty", "Type"]).to_excel(
+            writer, sheet_name="Order Input", index=False
+        )
+        pd.DataFrame([
+            {"Cut Length (mm)": 500, "Cut Width (mm)": 300, "Qty": 2},
+            {"Cut Length (mm)": "", "Cut Width (mm)": "", "Qty": ""},
+        ]).to_excel(writer, sheet_name="单独板子裁切", index=False)
+
+    monkeypatch.setattr(calculator, "load_box_colors", lambda: {"whitebirch": "WhiteBirch"})
+
+    parts, breakdown, skipped, cnc_parts, extra = calculator.process_order(
+        str(order_path),
+        str(output_path),
+        include_skipped_items=True,
+    )
+
+    assert skipped == []
+    assert cnc_parts == []
+    assert extra["standalone_rejected"] == []
+    assert len(extra["standalone_boards"]) == 2
+    assert list(parts["part_id"]) == ["SB0001", "SB0002"]
+    assert set(parts["cab_id"]) == {"单独板子裁切"}
+    assert set(parts["component"]) == {"Standalone Board"}
+    assert set(parts["Height"]) == {500}
+    assert set(parts["Width"]) == {300}
+    assert breakdown["单独板子裁切"]["count"] == 2

@@ -41,14 +41,14 @@ export default function CutSettingsModal({
     setSettings(prev => ({
       ...prev,
       cutAlgorithm,
-      trimLossMm: cutAlgorithm === "stack_efficiency" ? prev.trimLossMm || 2 : prev.trimLossMm,
+      trimLossMm: cutAlgorithm === "stack_efficiency" ? prev.trimLossMm ?? DEFAULT_UPLOAD_SETTINGS.trimLossMm : prev.trimLossMm,
     }));
   };
   const setCutMode = (cutMode: CutMode) => setSettings(prev => ({ ...prev, cutMode }));
   const setCabinetStructure = (cabinetStructure: CabinetStructure) => setSettings(prev => ({ ...prev, cabinetStructure }));
   const setTrim = (value: number) => setSettings(prev => ({
     ...prev,
-    trimLossMm: Number.isFinite(value) ? Math.max(0, Math.min(10, value)) : 2,
+    trimLossMm: Number.isFinite(value) ? Math.max(0, Math.min(10, value)) : DEFAULT_UPLOAD_SETTINGS.trimLossMm,
   }));
   const setToeKickHeight = (value: number) => setSettings(prev => ({
     ...prev,

@@ -28,10 +28,10 @@ function orderCutAlgorithm(order: Order): CutAlgorithm {
   const result = order.cut_result_json || {};
   const summary = (result.summary || {}) as Record<string, unknown>;
   const uploadSettings = (result.upload_settings || {}) as Record<string, unknown>;
-  const raw = order.cut_algorithm
-    || (result.cut_algorithm as CutAlgorithm | undefined)
+  const raw = (result.cut_algorithm as CutAlgorithm | undefined)
     || (summary.cut_algorithm as CutAlgorithm | undefined)
-    || (uploadSettings.cut_algorithm as CutAlgorithm | undefined);
+    || (uploadSettings.cut_algorithm as CutAlgorithm | undefined)
+    || order.cut_algorithm;
   return raw === "stack_efficiency" ? "stack_efficiency" : "efficient";
 }
 

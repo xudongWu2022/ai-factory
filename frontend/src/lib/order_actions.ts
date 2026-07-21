@@ -28,7 +28,7 @@ export interface UploadSettings {
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
   cutAlgorithm: "stack_efficiency",
   cutMode: "t0_start",
-  trimLossMm: 2,
+  trimLossMm: 5,
   cabinetStructure: "v2",
   toeKickHeightMm: 101.6,
 };

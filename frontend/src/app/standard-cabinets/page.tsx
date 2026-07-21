@@ -102,6 +102,7 @@ interface StandardCabinetOrderDraft {
   createdAt: string;
   uploadRows: Record<string, unknown>[];
   preCutRows: Record<string, unknown>[];
+  standaloneRows: Record<string, unknown>[];
   resolvedRows: ResolvedOrderRow[];
   originalResolvedRows: ResolvedOrderRow[];
   standardResolvedRows: ResolvedOrderRow[];
@@ -244,6 +245,7 @@ function loadStoredOrderDrafts(): StandardCabinetOrderDraft[] {
           createdAt: typed.createdAt || new Date().toISOString(),
           uploadRows: Array.isArray(typed.uploadRows) ? typed.uploadRows : [],
           preCutRows: Array.isArray(typed.preCutRows) ? typed.preCutRows : [],
+          standaloneRows: Array.isArray(typed.standaloneRows) ? typed.standaloneRows : [],
           resolvedRows: typed.resolvedRows,
           originalResolvedRows: Array.isArray(typed.originalResolvedRows) ? typed.originalResolvedRows : typed.resolvedRows,
           standardResolvedRows: Array.isArray(typed.standardResolvedRows) ? typed.standardResolvedRows : typed.resolvedRows,
@@ -580,6 +582,17 @@ const PRE_CUT_PARTS_COLUMNS = [
   { width: 8 },
 ];
 
+const STANDALONE_BOARD_SHEET_NAME = "单独板子裁切";
+const STANDALONE_BOARD_SHEET_ALIASES = new Set([
+  normalizeHeader(STANDALONE_BOARD_SHEET_NAME),
+  normalizeHeader("单独板材裁切"),
+  normalizeHeader("Standalone Board Cutting"),
+  normalizeHeader("Standalone Boards"),
+  normalizeHeader("Single Board Cutting"),
+  normalizeHeader("Single Boards"),
+  normalizeHeader("Individual Board Cutting"),
+]);
+
 const DETAILED_SHEET_HEADERS = [
   "Cabinet No.",
   "ABC Item",
@@ -645,7 +658,7 @@ function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
   ];
 }
 
-function buildPreCutPartsSheetData(rows: Record<string, unknown>[]): SheetData {
+function buildCutDimensionSheetData(rows: Record<string, unknown>[]): SheetData {
   return [
     PRE_CUT_PARTS_HEADERS,
     ...rows.map((row) => [
@@ -656,7 +669,11 @@ function buildPreCutPartsSheetData(rows: Record<string, unknown>[]): SheetData {
   ];
 }
 
-function buildPipelineSheets(rows: ResolvedOrderRow[], preCutRows: Record<string, unknown>[]) {
+function buildPipelineSheets(
+  rows: ResolvedOrderRow[],
+  preCutRows: Record<string, unknown>[],
+  standaloneRows: Record<string, unknown>[]
+) {
   return [
     {
       sheet: "Resolved Order",
@@ -665,10 +682,32 @@ function buildPipelineSheets(rows: ResolvedOrderRow[], preCutRows: Record<string
     },
     {
       sheet: "Pre-Cut Parts",
-      data: buildPreCutPartsSheetData(preCutRows),
+      data: buildCutDimensionSheetData(preCutRows),
+      columns: PRE_CUT_PARTS_COLUMNS,
+    },
+    {
+      sheet: STANDALONE_BOARD_SHEET_NAME,
+      data: buildCutDimensionSheetData(standaloneRows),
       columns: PRE_CUT_PARTS_COLUMNS,
     },
   ];
+}
+
+function recordsFromSheetRows(sheetRows: unknown[][]): Record<string, unknown>[] {
+  const [headersRow = [], ...bodyRows] = sheetRows;
+  const headers = headersRow.map((header) => asText(header));
+  return bodyRows.reduce<Record<string, unknown>[]>((acc, row) => {
+    const record: Record<string, unknown> = {};
+    let hasValue = false;
+    headers.forEach((header, index) => {
+      if (!header) return;
+      const value = asText(row[index]);
+      record[header] = value;
+      if (value) hasValue = true;
+    });
+    if (hasValue) acc.push(record);
+    return acc;
+  }, []);
 }
 
 function buildDetailedSheetData(rows: ResolvedOrderRow[]): SheetData {
@@ -774,6 +813,7 @@ export default function StandardCabinetsPage() {
   const [standardResolvedRows, setStandardResolvedRows] = useState<ResolvedOrderRow[]>([]);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
   const [preCutRows, setPreCutRows] = useState<Record<string, unknown>[]>([]);
+  const [standaloneRows, setStandaloneRows] = useState<Record<string, unknown>[]>([]);
   const [uploadName, setUploadName] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [orderDrafts, setOrderDrafts] = useState<StandardCabinetOrderDraft[]>([]);
@@ -800,6 +840,7 @@ export default function StandardCabinetsPage() {
     setUploadName(draft.filename);
     setUploadRows(draft.uploadRows);
     setPreCutRows(draft.preCutRows);
+    setStandaloneRows(draft.standaloneRows);
     setResolvedRows(draft.resolvedRows);
     setOriginalResolvedRows(draft.originalResolvedRows);
     setStandardResolvedRows(draft.standardResolvedRows);
@@ -852,6 +893,7 @@ export default function StandardCabinetsPage() {
     setUploadName("");
     setUploadRows([]);
     setPreCutRows([]);
+    setStandaloneRows([]);
     setResolvedRows([]);
     setOriginalResolvedRows([]);
     setStandardResolvedRows([]);
@@ -877,6 +919,7 @@ export default function StandardCabinetsPage() {
       { total: 0, ready: 0, skip: 0, error: 0, missingDatabase: 0 }
     );
   }, [resolvedRows]);
+  const hasPipelineData = resolvedRows.length > 0 || standaloneRows.length > 0;
   const databaseSourceRows = standardResolvedRows.length > 0 ? standardResolvedRows : resolvedRows;
   const missingRows = useMemo(() => uniqueMissingRows(databaseSourceRows), [databaseSourceRows]);
   const originalRowByNumber = useMemo(() => {
@@ -916,7 +959,21 @@ export default function StandardCabinetsPage() {
 
     try {
       const sheets = await readXlsxFile(file);
-      const sheetRows = sheets[0]?.data ?? [];
+      const preCutSheet = sheets.find((sheet) => normalizeHeader(sheet.sheet) === "precutparts");
+      const standaloneSheet = sheets.find((sheet) => STANDALONE_BOARD_SHEET_ALIASES.has(normalizeHeader(sheet.sheet)));
+      // read-excel-file does not preserve the workbook's sheet order, so the order
+      // sheet is NOT reliably sheets[0] — it can hand back "Pre-Cut Parts" first,
+      // which has no "ABC Item" column and makes every row fail to resolve (0 cabinets).
+      // Select the order sheet by name: fresh templates use "Order Input", pipeline
+      // re-exports use "Resolved Order"; otherwise fall back to the first non-helper sheet.
+      const orderSheet =
+        sheets.find((sheet) => {
+          const name = normalizeHeader(sheet.sheet);
+          return name === "orderinput" || name === "resolvedorder";
+        }) ??
+        sheets.find((sheet) => sheet !== preCutSheet && sheet !== standaloneSheet) ??
+        sheets[0];
+      const sheetRows = orderSheet?.data ?? [];
       const [headerRow, ...bodyRows] = sheetRows;
       if (!headerRow) throw new Error("No worksheet found");
 
@@ -933,26 +990,12 @@ export default function StandardCabinetsPage() {
         if (hasValue) acc.push(record);
         return acc;
       }, []);
-      const preCutSheet = sheets.find((sheet) => normalizeHeader(sheet.sheet) === "precutparts");
-      const preCutSheetRows = preCutSheet?.data ?? [];
-      const [preCutHeaders = [], ...preCutBodyRows] = preCutSheetRows;
-      const preCutRows = preCutBodyRows.reduce<Record<string, unknown>[]>((acc, row) => {
-        const record: Record<string, unknown> = {};
-        let hasValue = false;
-        preCutHeaders.forEach((header, index) => {
-          const key = asText(header);
-          if (!key) return;
-          const value = asText(row[index]);
-          record[key] = value;
-          if (value) hasValue = true;
-        });
-        if (hasValue) acc.push(record);
-        return acc;
-      }, []);
+      const preCutRows = recordsFromSheetRows(preCutSheet?.data ?? []);
+      const standaloneRows = recordsFromSheetRows(standaloneSheet?.data ?? []);
 
       const resolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: true });
       const standardResolved = resolveOrderRows(rows, catalogResolver, { applyQuantityOverrides: false });
-      if (resolved.length === 0) throw new Error("No rows found");
+      if (resolved.length === 0 && standaloneRows.length === 0) throw new Error("No rows found");
       const missing = uniqueMissingRows(standardResolved);
       const nextMissingDrafts = missing.map(buildMissingDraft);
       const draft: StandardCabinetOrderDraft = {
@@ -961,6 +1004,7 @@ export default function StandardCabinetsPage() {
         createdAt: new Date().toISOString(),
         uploadRows: rows,
         preCutRows,
+        standaloneRows,
         resolvedRows: resolved,
         originalResolvedRows: resolved,
         standardResolvedRows: standardResolved,
@@ -971,6 +1015,7 @@ export default function StandardCabinetsPage() {
       setActiveDraftId(draft.id);
       setUploadRows(rows);
       setPreCutRows(preCutRows);
+      setStandaloneRows(standaloneRows);
       setResolvedRows(resolved);
       setOriginalResolvedRows(resolved);
       setStandardResolvedRows(standardResolved);
@@ -981,6 +1026,7 @@ export default function StandardCabinetsPage() {
       setActiveDraftId(null);
       setUploadRows([]);
       setPreCutRows([]);
+      setStandaloneRows([]);
       setResolvedRows([]);
       setOriginalResolvedRows([]);
       setStandardResolvedRows([]);
@@ -1066,9 +1112,9 @@ export default function StandardCabinetsPage() {
   };
 
   const handleExportResolvedRows = async () => {
-    if (resolvedRows.length === 0) return;
+    if (resolvedRows.length === 0 && standaloneRows.length === 0) return;
     const baseName = uploadName.replace(/\.(xlsx|xls|csv)$/i, "") || "resolved_order";
-    await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows)).toFile(`${baseName}_standard_cabinets.xlsx`);
+    await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows, standaloneRows)).toFile(`${baseName}_standard_cabinets.xlsx`);
     setExportMenuOpen(false);
   };
 
@@ -1173,7 +1219,7 @@ export default function StandardCabinetsPage() {
   };
 
   const openSubmitModal = () => {
-    if (resolvedRows.length === 0) return;
+    if (!hasPipelineData) return;
     setSubmitError(null);
     setSubmitOpen(true);
   };
@@ -1182,7 +1228,17 @@ export default function StandardCabinetsPage() {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const blob = await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows)).toBlob();
+      // Guard against submitting an empty order. Only "ready" cabinet rows are
+      // written to the "Resolved Order" sheet; standalone board rows are also
+      // valid cutting demand.
+      const readyCount = resolvedRows.filter((row) => row.status === "ready").length;
+      if (readyCount === 0 && standaloneRows.length === 0) {
+        throw new Error(
+          "没有可裁切的柜体或单独板件。请重新上传订单文件后再提交——如果这是旧的解析记录，请先删除该记录并重新上传。"
+        );
+      }
+
+      const blob = await writeXlsxFile(buildPipelineSheets(resolvedRows, preCutRows, standaloneRows)).toBlob();
 
       const baseName = uploadName.replace(/\.(xlsx|xls|csv)$/i, "") || "resolved_order";
       const filename = `${baseName}.xlsx`;
@@ -1220,6 +1276,10 @@ export default function StandardCabinetsPage() {
       PRE_CUT_PARTS_HEADERS,
       ["", "", ""],
     ];
+    const standaloneData: SheetData = [
+      PRE_CUT_PARTS_HEADERS,
+      ["", "", ""],
+    ];
     await writeXlsxFile([
       {
         sheet: "Order Input",
@@ -1243,6 +1303,11 @@ export default function StandardCabinetsPage() {
       {
         sheet: "Pre-Cut Parts",
         data: preCutData,
+        columns: PRE_CUT_PARTS_COLUMNS,
+      },
+      {
+        sheet: STANDALONE_BOARD_SHEET_NAME,
+        data: standaloneData,
         columns: PRE_CUT_PARTS_COLUMNS,
       },
     ]).toFile("standard_cabinet_order_template.xlsx");
@@ -1297,13 +1362,13 @@ export default function StandardCabinetsPage() {
               <button
                 type="button"
                 onClick={() => setExportMenuOpen((open) => !open)}
-                disabled={resolvedRows.length === 0}
+                disabled={!hasPipelineData}
                 className="h-10 px-4 rounded-lg bg-apple-green text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <Download size={16} />
                 Export Result
               </button>
-              {exportMenuOpen && resolvedRows.length > 0 && (
+              {exportMenuOpen && hasPipelineData && (
                 <div className="absolute right-0 top-11 z-20 w-56 rounded-lg border border-border bg-white shadow-apple overflow-hidden">
                   <button
                     type="button"
@@ -1325,7 +1390,7 @@ export default function StandardCabinetsPage() {
             <button
               type="button"
               onClick={openSubmitModal}
-              disabled={resolvedRows.length === 0}
+              disabled={!hasPipelineData}
               className="h-10 px-4 rounded-lg bg-apple-blue text-white text-[13px] font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Send size={16} />
@@ -1386,6 +1451,9 @@ export default function StandardCabinetsPage() {
                     <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
                       <span className="rounded-md bg-black/[0.04] px-2 py-1 text-apple-gray">Rows {stats.total}</span>
                       <span className="rounded-md bg-apple-green/10 px-2 py-1 text-apple-green">Ready {stats.ready}</span>
+                      {draft.standaloneRows.length > 0 && (
+                        <span className="rounded-md bg-apple-green/10 px-2 py-1 text-apple-green">Standalone {draft.standaloneRows.length}</span>
+                      )}
                       {stats.missingDatabase > 0 && (
                         <span className="rounded-md bg-apple-orange/10 px-2 py-1 text-apple-orange">Missing {stats.missingDatabase}</span>
                       )}
@@ -1412,7 +1480,7 @@ export default function StandardCabinetsPage() {
           </div>
         )}
 
-        {(resolvedRows.length > 0 || uploadError) && (
+        {(hasPipelineData || uploadError) && (
           <div className="p-5 space-y-4">
             {uploadError && (
               <div className="rounded-lg border border-apple-red/20 bg-apple-red/5 p-3 text-[13px] text-apple-red flex items-start gap-2">
@@ -1448,7 +1516,7 @@ export default function StandardCabinetsPage() {
               </div>
             )}
 
-            {resolvedRows.length > 0 && (
+            {hasPipelineData && (
               <>
                 <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                   <div className="text-[13px] text-apple-gray">
@@ -1460,6 +1528,7 @@ export default function StandardCabinetsPage() {
                     <StatPill label="Skip" value={uploadStats.skip} tone="gray" />
                     <StatPill label="Missing DB" value={uploadStats.missingDatabase} tone="orange" />
                     <StatPill label="Error" value={uploadStats.error} tone="red" />
+                    <StatPill label="Standalone" value={standaloneRows.length} tone={standaloneRows.length > 0 ? "green" : "gray"} />
                     <StatPill label="Edited" value={editedRowCount} tone={editedRowCount > 0 ? "orange" : "gray"} />
                   </div>
                 </div>

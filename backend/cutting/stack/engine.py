@@ -277,7 +277,7 @@ def run_engine(
     output_path: str = "output/cut_result.json",
     cabinet_breakdown: dict | None = None,
     force_t0_start: bool = False,
-    trim_loss_mm: float = 2,
+    trim_loss_mm: float = 5,
 ):
     print("=" * 60)
     print("  Stack Efficiency Cutting Engine")
