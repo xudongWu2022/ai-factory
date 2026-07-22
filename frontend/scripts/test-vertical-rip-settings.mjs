@@ -12,10 +12,10 @@ const i18n = read("lib/i18n.tsx");
 const structureSettingsDeclaration = read("lib/cabinet_structure_settings.d.mts");
 
 assert.ok(actions.includes("\"vertical_rip_stack\""));
-assert.ok(modal.includes("setAlgorithm(\"vertical_rip_stack\")"));
+assert.ok(modal.includes('value: "vertical_rip_stack"'));
 assert.ok(modal.includes("orders.algorithm.verticalRipStack"));
-assert.ok(orders.includes("raw === \"vertical_rip_stack\""));
-assert.ok(detail.includes("raw === \"vertical_rip_stack\""));
+assert.ok(orders.includes('algorithm === "vertical_rip_stack"'));
+assert.ok(detail.includes('algorithm === "vertical_rip_stack"'));
 assert.ok(types.includes("\"vertical_rip_stack\""));
 assert.equal(
   (structureSettingsDeclaration.match(/"vertical_rip_stack"/g) ?? []).length,

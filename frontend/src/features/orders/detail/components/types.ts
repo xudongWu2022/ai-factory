@@ -232,6 +232,7 @@ export interface CutResult {
   t0_plan?: {
     t0_sheets?: Array<{
       sheet_id: string;
+      layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
       recovered_strips?: RecoveredStrip[];
       [key: string]: unknown;
     }>;
