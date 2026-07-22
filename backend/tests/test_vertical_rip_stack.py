@@ -56,3 +56,47 @@ def test_identical_landscape_sheets_stack_in_passes_of_four():
 
     assert [sheet["t0_sheet_stack"] for sheet in stacked] == [4, 1]
     assert all(sheet["layout_orientation"] == "landscape_long_axis" for sheet in stacked)
+
+
+def test_vertical_lane_respects_long_axis_trim():
+    lanes, oversized = build_vertical_lanes(
+        [part("EDGE", 2435.0, 100.0)],
+        "WhiteBirch",
+        trim_loss=5,
+    )
+
+    assert lanes == []
+    assert [item["part_id"] for item in oversized] == ["EDGE"]
+
+
+def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, monkeypatch):
+    import cutting.stack.vertical_rip as vertical_rip
+
+    monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: ([part("A", 722.0, 569.6)], []))
+    monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
+        "WhiteBirch": {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
+    })
+
+    result = vertical_rip.run_engine(
+        str(tmp_path / "parts.xlsx"),
+        output_path=str(tmp_path / "result.json"),
+        force_t0_start=True,
+    )
+
+    assert result["cut_algorithm"] == "vertical_rip_stack"
+    assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
+    assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
+    assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
+    assert result["t0_plan"]["t0_sheets"][0]["strips"][0]["board_type"] == "T0-1219.2x2438.4"
+    assert result["t0_plan"]["t0_sheets"][0]["strips"][0]["strip_label"] == "T0-1219.2x2438.4"
+    assert {
+        "board_id", "board", "board_type", "board_size", "strip_width", "parts",
+        "trim_loss", "saw_kerf", "usable_length", "waste", "parts_total_area",
+        "board_area", "source", "t0_sheet_id", "t0_strip_position", "stack_group_id",
+        "stack_size", "stack_layer", "layout_orientation",
+    } <= result["boards"][0].keys()
+    assert {
+        "sheet_id", "color", "t0_size", "layout_orientation", "x_axis_mm", "y_axis_mm",
+        "t0_sheet_stack", "trim_loss", "lanes", "strips", "remaining_width",
+        "waste_width", "recovered_strips",
+    } <= result["t0_plan"]["t0_sheets"][0].keys()

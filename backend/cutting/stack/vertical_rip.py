@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import os
 from collections import defaultdict
 
+from cutting.efficient import (
+    DEFAULT_BOX_COLOR,
+    _validate_cut_result,
+    load_inventory,
+    load_parts,
+)
+
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
-from .primitives import _r1
+from .primitives import _normalize_part, _r1, _t0_board_type
+from .t0_packer import _build_color_inventory
 
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
@@ -36,12 +46,13 @@ def _vertical_lane(
 def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tuple[list[dict], list[dict]]:
     """Pack cross-cuts into lanes ripped along the landscape X axis."""
     usable_cross_length = T0_WIDTH - 2 * trim_loss
+    usable_lane_width = BOARD_HEIGHT - 2 * trim_loss
     by_lane_width: dict[float, list[dict]] = defaultdict(list)
     oversized: list[dict] = []
     for part in parts:
         lane_width = _r1(part["cut_length"])
         cross_length = _r1(part["cut_width"])
-        if lane_width > BOARD_HEIGHT or cross_length > usable_cross_length:
+        if lane_width > usable_lane_width or cross_length > usable_cross_length:
             oversized.append(part)
         else:
             by_lane_width[lane_width].append(part)
@@ -162,3 +173,355 @@ def stack_identical_vertical_sheets(sheets: list[dict], max_stack: int = MAX_STA
                 representative["t0_stacked_layers"] = [sheet["lanes"] for sheet in group[1:]]
             stacked.append(representative)
     return stacked
+
+
+def _stack_inventory_lanes(lanes: list[dict], color: str) -> None:
+    """Stamp compatible inventory lanes with normal stack metadata."""
+    by_pattern: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for lane in lanes:
+        by_pattern[(str(lane.get("source_board_type", "")), str(lane["pattern_key"]))].append(lane)
+
+    group_index = 1
+    for matching_lanes in by_pattern.values():
+        for start in range(0, len(matching_lanes), MAX_STACK):
+            group = matching_lanes[start:start + MAX_STACK]
+            stack_group_id = f"VRS-INV-{color}-{group_index:03d}"
+            for layer, lane in enumerate(group):
+                lane["stack_group_id"] = stack_group_id
+                lane["stack_size"] = len(group)
+                lane["stack_layer"] = layer
+            group_index += 1
+
+
+def _board_from_vertical_lane(lane: dict, board_type: str, index: int, trim_loss: float) -> dict:
+    lane_width = _r1(lane["lane_width"])
+    parts = lane["parts"]
+    parts_total_length = sum(float(part.get("cut_width") or part.get("Width") or 0) for part in parts)
+    parts_total_area = sum(
+        float(part.get("cut_length") or part.get("Height") or 0)
+        * float(part.get("cut_width") or part.get("Width") or 0)
+        for part in parts
+    )
+    kerf_total = max(0, len(parts) - 1) * SAW_KERF
+    usable_length = T0_WIDTH - 2 * trim_loss
+    board_area = lane_width * T0_WIDTH
+    waste = usable_length * lane_width - parts_total_area - kerf_total * lane_width
+    color = lane.get("color", DEFAULT_BOX_COLOR)
+
+    board = {
+        "board_id": f"{board_type}-{color}-V{index:03d}",
+        "board": board_type,
+        "board_type": board_type,
+        "board_size": f"{lane_width} × {T0_WIDTH}",
+        "strip_width": lane_width,
+        "rip_width": lane_width,
+        "color": color,
+        "parts": [_normalize_part(part, color) for part in parts],
+        "trim_loss": trim_loss,
+        "saw_kerf": SAW_KERF,
+        "cuts": len(parts),
+        "parts_total_length": round(parts_total_length, 1),
+        "parts_total_area": round(parts_total_area, 1),
+        "board_area": round(board_area, 1),
+        "kerf_total": round(kerf_total, 1),
+        "usable_length": round(usable_length, 1),
+        "waste": round(max(0.0, waste), 1),
+        "utilization": round(parts_total_area / board_area if board_area > 0 else 0, 4),
+        "source": lane["source"],
+        "t0_sheet_id": lane.get("t0_sheet_id"),
+        "t0_strip_position": lane.get("t0_strip_position"),
+        "stack_group_id": lane["stack_group_id"],
+        "stack_size": lane["stack_size"],
+        "stack_layer": lane["stack_layer"],
+        "layout_orientation": LANDSCAPE_ORIENTATION,
+    }
+    for key in ("rip_from", "rip_leftover"):
+        if key in lane:
+            board[key] = lane[key]
+    return board
+
+
+def _oversized_issue(part: dict) -> dict:
+    return {
+        "part_id": part.get("part_id", "?"),
+        "cab_id": part.get("cab_id", "?"),
+        "component": part.get("component", "?"),
+        "Height": part.get("Height"),
+        "Width": part.get("Width"),
+        "color": part.get("color", DEFAULT_BOX_COLOR),
+        "reason": (
+            f"尺寸 {part.get('Height')}×{part.get('Width')}mm 超过纵向开料范围 "
+            f"{BOARD_HEIGHT}×{T0_WIDTH}mm"
+        ),
+    }
+
+
+def _validate_landscape_result(
+    output: dict,
+    cabinet_breakdown: dict | None,
+    total_parts_required: int,
+    oversized_parts: list[dict],
+) -> None:
+    """Project landscape axes onto the portrait validator, then restore output."""
+    part_dimensions: list[tuple[dict, float, float]] = []
+    board_geometry: list[tuple[dict, float, float]] = []
+    scale = T0_WIDTH / BOARD_HEIGHT
+    for board in output["boards"]:
+        position = board.get("t0_strip_position")
+        if position is not None:
+            board_geometry.append((board, position, board["strip_width"]))
+            board["t0_strip_position"] = position * scale
+            board["strip_width"] = board["strip_width"] * scale
+        for part in board["parts"]:
+            cut_length = part["cut_length"]
+            cut_width = part["cut_width"]
+            part_dimensions.append((part, cut_length, cut_width))
+            part["cut_length"] = cut_width
+            part["cut_width"] = cut_length
+
+    try:
+        _validate_cut_result(output, cabinet_breakdown, total_parts_required, oversized_parts)
+    finally:
+        for part, cut_length, cut_width in part_dimensions:
+            part["cut_length"] = cut_length
+            part["cut_width"] = cut_width
+        for board, position, strip_width in board_geometry:
+            board["t0_strip_position"] = position
+            board["strip_width"] = strip_width
+
+
+def run_engine(
+    parts_path: str,
+    inventory_path: str | None = None,
+    output_path: str = "output/cut_result.json",
+    cabinet_breakdown: dict | None = None,
+    force_t0_start: bool = False,
+    trim_loss_mm: float = 5,
+):
+    """Run the landscape long-axis vertical-rip strategy."""
+    trim_loss = max(0.0, float(trim_loss_mm))
+    parts, skipped_rows = load_parts(parts_path)
+    inventory_per_color = load_inventory(inventory_path)
+    if not inventory_per_color:
+        raise RuntimeError("Inventory is empty")
+
+    parts_by_color: dict[str, list[dict]] = defaultdict(list)
+    for part in parts:
+        parts_by_color[part.get("color", DEFAULT_BOX_COLOR)].append(part)
+
+    boards: list[dict] = []
+    t0_plan_sheets: list[dict] = []
+    oversized_parts: list[dict] = []
+    inventory_used: dict[str, int] = {}
+    inventory_shortage: list[dict] = []
+    board_type_counts: dict[str, int] = defaultdict(int)
+    by_color: dict[str, dict] = {}
+    sheet_index = 1
+    board_index = 1
+
+    for color, color_parts in parts_by_color.items():
+        color_inventory = _build_color_inventory(color, inventory_per_color)
+        lanes, color_oversized = build_vertical_lanes(color_parts, color, trim_loss)
+        oversized_parts.extend(color_oversized)
+        inventory_lanes, t0_lanes, color_inventory_used = allocate_vertical_lanes(
+            lanes,
+            color_inventory,
+            force_t0_start=force_t0_start,
+        )
+        _stack_inventory_lanes(inventory_lanes, color)
+
+        color_boards: list[dict] = []
+        for lane in inventory_lanes:
+            board_type = lane["source_board_type"]
+            board = _board_from_vertical_lane(lane, board_type, board_index, trim_loss)
+            boards.append(board)
+            color_boards.append(board)
+            board_type_counts[board_type] += 1
+            board_index += 1
+
+        for board_type, count in color_inventory_used.items():
+            key = f"{board_type}|{color}"
+            inventory_used[key] = inventory_used.get(key, 0) + count
+
+        t0_board_type = _t0_board_type(color_inventory)
+        stacked_sheets = stack_identical_vertical_sheets(
+            pack_vertical_t0_lanes(t0_lanes, trim_loss),
+            max_stack=MAX_STACK,
+        )
+        color_physical_t0 = 0
+        for sheet in stacked_sheets:
+            stack_count = int(sheet.get("t0_sheet_stack", 1))
+            color_physical_t0 += stack_count
+            sheet_id = f"{t0_board_type}-{color}-{sheet_index:03d}"
+            sheet_index += 1
+            layer_lanes = [sheet["lanes"], *sheet.get("t0_stacked_layers", [])]
+            for layer_index, physical_lanes in enumerate(layer_lanes):
+                for lane_index, lane in enumerate(physical_lanes):
+                    lane["t0_sheet_id"] = sheet_id
+                    lane["source_board_type"] = t0_board_type
+                    lane["board_type"] = t0_board_type
+                    lane["strip_label"] = t0_board_type
+                    lane["stack_group_id"] = f"VRS-{sheet_id}-L{lane_index + 1:02d}"
+                    lane["stack_size"] = stack_count
+                    lane["stack_layer"] = layer_index
+                    board = _board_from_vertical_lane(lane, t0_board_type, board_index, trim_loss)
+                    boards.append(board)
+                    color_boards.append(board)
+                    board_type_counts[t0_board_type] += 1
+                    board_index += 1
+
+            lane_width_total = sum(float(lane["lane_width"]) for lane in sheet["lanes"])
+            sheet_entry = {
+                "sheet_id": sheet_id,
+                "color": color,
+                "t0_size": f"{BOARD_HEIGHT} × {T0_WIDTH}",
+                "layout_orientation": LANDSCAPE_ORIENTATION,
+                "x_axis_mm": BOARD_HEIGHT,
+                "y_axis_mm": T0_WIDTH,
+                "t0_sheet_stack": stack_count,
+                "trim_loss": trim_loss,
+                "lanes": sheet["lanes"],
+                "strips": sheet["lanes"],
+                "strip_widths": [lane["lane_width"] for lane in sheet["lanes"]],
+                "strip_count": len(sheet["lanes"]),
+                "strips_total_width": round(lane_width_total, 1),
+                "kerf_loss": round(max(0, len(sheet["lanes"]) - 1) * SAW_KERF, 1),
+                "remaining_width": sheet["remaining_x"],
+                "waste_width": sheet["remaining_x"],
+                "utilization": round(lane_width_total / BOARD_HEIGHT, 4),
+                "recovered_strips": [],
+            }
+            t0_plan_sheets.append(sheet_entry)
+
+        t0_stock = int(color_inventory.get(t0_board_type, {}).get("qty", 0))
+        if color_physical_t0 > t0_stock:
+            inventory_shortage.append({
+                "board_type": t0_board_type,
+                "color": color,
+                "needed": color_physical_t0,
+                "stock": t0_stock,
+                "shortage": color_physical_t0 - t0_stock,
+            })
+
+        color_parts_placed = sum(len(board["parts"]) for board in color_boards)
+        color_parts_area = sum(board["parts_total_area"] for board in color_boards)
+        color_t1_area = sum(
+            board["board_area"] for board in color_boards if board["source"] == "inventory"
+        )
+        color_total_area = color_physical_t0 * BOARD_HEIGHT * T0_WIDTH + color_t1_area
+        by_color[color] = {
+            "parts_total": len(color_parts),
+            "parts_placed": color_parts_placed,
+            "total_parts_placed": color_parts_placed,
+            "boards_used": len(color_boards),
+            "t0_sheets_used": color_physical_t0,
+            "t0_recovered_strips": 0,
+            "overall_utilization": round(
+                color_parts_area / color_total_area if color_total_area > 0 else 0,
+                4,
+            ),
+        }
+
+    total_parts_placed = sum(len(board["parts"]) for board in boards)
+    total_parts_required = len(parts)
+    total_parts_unmatched = len(oversized_parts)
+    total_physical_t0 = sum(int(sheet["t0_sheet_stack"]) for sheet in t0_plan_sheets)
+    total_board_area = (
+        total_physical_t0 * BOARD_HEIGHT * T0_WIDTH
+        + sum(board["board_area"] for board in boards if board["source"] == "inventory")
+    )
+    total_parts_area = sum(board["parts_total_area"] for board in boards)
+    cross_kerf_area = sum(board["kerf_total"] * board["strip_width"] for board in boards)
+    rip_kerf_area = sum(
+        sheet["kerf_loss"] * T0_WIDTH * int(sheet["t0_sheet_stack"])
+        for sheet in t0_plan_sheets
+    )
+    total_waste = max(0.0, total_board_area - total_parts_area - cross_kerf_area - rip_kerf_area)
+    stack_groups: dict[str, int] = {}
+    for board in boards:
+        stack_groups.setdefault(board["stack_group_id"], int(board["stack_size"]))
+    stack_size_breakdown: dict[str, int] = defaultdict(int)
+    for stack_size in stack_groups.values():
+        stack_size_breakdown[str(stack_size)] += 1
+
+    summary = {
+        "total_parts_required": total_parts_required,
+        "total_parts_placed": total_parts_placed,
+        "total_parts_unmatched": total_parts_unmatched,
+        "all_parts_cut": total_parts_placed == total_parts_required and total_parts_unmatched == 0,
+        "strips_used": len(boards),
+        "boards_used": len(boards),
+        "t0_sheets_used": total_physical_t0,
+        "t0_recovered_strips": 0,
+        "inventory_used": inventory_used,
+        "inventory_shortage": inventory_shortage,
+        "board_type_breakdown": dict(board_type_counts),
+        "by_color": by_color,
+        "total_parts_length": round(sum(board["parts_total_length"] for board in boards), 1),
+        "total_trim_loss": round(sum(board["trim_loss"] for board in boards), 1),
+        "total_kerf_loss": round(sum(board["kerf_total"] for board in boards), 1),
+        "total_waste": round(total_waste, 1),
+        "overall_utilization": round(total_parts_area / total_board_area if total_board_area > 0 else 0, 4),
+        "config_trim_loss_mm": trim_loss,
+        "config_saw_kerf_mm": SAW_KERF,
+        "cut_mode": "t0_start" if force_t0_start else "inventory_first",
+        "cut_algorithm": "vertical_rip_stack",
+        "max_stack": MAX_STACK,
+        "stack_groups": len(stack_groups),
+        "stack_passes": len(stack_groups),
+        "stack_size_breakdown": dict(
+            sorted(stack_size_breakdown.items(), key=lambda item: int(item[0]), reverse=True)
+        ),
+        "width_rip_count": sum(1 for board in boards if board.get("rip_from") is not None),
+        "width_rip_recovered_count": 0,
+        "production_flow": ["rip_vertical_lanes", "stack_cross_cut_lanes"],
+    }
+    if oversized_parts:
+        summary["oversized_count"] = len(oversized_parts)
+        summary["warning"] = f"{len(oversized_parts)} parts could not be placed"
+
+    issues = {
+        "skipped_rows": [
+            {"file": "parts.xlsx", "source": f"Row {row['row']}: {row['reason']}"}
+            for row in skipped_rows
+        ],
+        "unmatched_parts": [],
+        "oversized_parts": [_oversized_issue(part) for part in oversized_parts],
+    }
+    t0_plan = {
+        "t0_sheets_needed": total_physical_t0,
+        "t0_sheets": t0_plan_sheets,
+        "total_utilization": round(
+            sum(sheet["utilization"] * int(sheet["t0_sheet_stack"]) for sheet in t0_plan_sheets)
+            / total_physical_t0
+            if total_physical_t0 > 0 else 0,
+            4,
+        ),
+        "by_color": {
+            color: {
+                "t0_sheets_needed": data["t0_sheets_used"],
+                "t0_recovered_strips": 0,
+            }
+            for color, data in by_color.items()
+            if data["t0_sheets_used"] > 0
+        },
+    }
+    output = {
+        "summary": summary,
+        "issues": issues,
+        "boards": boards,
+        "t0_plan": t0_plan,
+        "used_inventory": inventory_used,
+        "recovered_inventory": [],
+        "cabinet_breakdown": cabinet_breakdown or {},
+        "cut_mode": "t0_start" if force_t0_start else "inventory_first",
+        "cut_algorithm": "vertical_rip_stack",
+    }
+
+    valid_parts_required = total_parts_required - len(oversized_parts)
+    _validate_landscape_result(output, cabinet_breakdown, valid_parts_required, oversized_parts)
+
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as handle:
+        json.dump(output, handle, indent=2, ensure_ascii=False)
+    return output

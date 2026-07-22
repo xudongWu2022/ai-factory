@@ -339,7 +339,8 @@ def process_order(order: dict):
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
         # stack_stretcher = stack_efficiency + 拉条专用大板，共用同一个引擎和设置项。
-        is_stack = cut_algorithm in ("stack_efficiency", "stack_stretcher")
+        # vertical_rip_stack 也是带修边配置的叠切策略，但使用独立的纵切引擎。
+        is_stack = cut_algorithm in ("stack_efficiency", "stack_stretcher", "vertical_rip_stack")
         raw_trim_loss = _order_setting(order, upload_settings, "trim_loss_mm")
         trim_loss_mm = float(5 if raw_trim_loss is None else raw_trim_loss)
         if force_t0_start:
@@ -358,6 +359,16 @@ def process_order(order: dict):
                     "total_waste": 0,
                 },
             }
+        elif cut_algorithm == "vertical_rip_stack":
+            print(f"  🟪 Algorithm: Vertical Rip Stack (trim={trim_loss_mm:g}mm)")
+            from cutting.stack.vertical_rip import run_engine as run_vertical_rip_engine
+            result = run_vertical_rip_engine(
+                parts_path=parts_path,
+                output_path=cut_result_path,
+                cabinet_breakdown=cabinet_breakdown,
+                force_t0_start=force_t0_start,
+                trim_loss_mm=trim_loss_mm,
+            )
         elif is_stack:
             # 同一个引擎，差别只有拉条走不走专用大板。分成两个可选算法是为了
             # 同一单能跑两遍对比，不是两套代码。
