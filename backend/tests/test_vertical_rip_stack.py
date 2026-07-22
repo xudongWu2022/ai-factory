@@ -1,0 +1,58 @@
+from cutting.stack.vertical_rip import (
+    allocate_vertical_lanes,
+    build_vertical_lanes,
+    pack_vertical_t0_lanes,
+    stack_identical_vertical_sheets,
+)
+
+
+def part(part_id: str, length: float, width: float) -> dict:
+    return {
+        "part_id": part_id,
+        "component": "Adjustable Shelf",
+        "cut_length": length,
+        "cut_width": width,
+        "Height": length,
+        "Width": width,
+        "color": "WhiteBirch",
+    }
+
+
+def test_vertical_lanes_use_length_on_the_landscape_x_axis():
+    lanes, oversized = build_vertical_lanes([
+        part("A", 722.0, 569.6),
+        part("B", 722.0, 569.6),
+        part("C", 573.6, 285.8),
+    ], "WhiteBirch", trim_loss=0)
+
+    assert oversized == []
+    assert [(lane["lane_width"], [p["part_id"] for p in lane["parts"]]) for lane in lanes] == [
+        (722.0, ["A", "B"]),
+        (573.6, ["C"]),
+    ]
+    assert lanes[0]["used_cross_length"] == 1139.2
+    assert lanes[0]["usable_cross_length"] == 1219.2
+
+
+def test_inventory_first_uses_exact_t1_and_t0_start_skips_it():
+    lanes, _ = build_vertical_lanes([part("A", 722.0, 569.6)], "WhiteBirch", trim_loss=0)
+    inventory = {"T1-722x1219.2": {"Width": 722.0, "Height": 1219.2, "qty": 1}}
+
+    inventory_lanes, t0_lanes, used = allocate_vertical_lanes(lanes, inventory, force_t0_start=False)
+    assert [lane["source"] for lane in inventory_lanes] == ["inventory"]
+    assert t0_lanes == []
+    assert used == {"T1-722x1219.2": 1}
+
+    inventory_lanes, t0_lanes, used = allocate_vertical_lanes(lanes, inventory, force_t0_start=True)
+    assert inventory_lanes == []
+    assert [lane["source"] for lane in t0_lanes] == ["T0"]
+    assert used == {}
+
+
+def test_identical_landscape_sheets_stack_in_passes_of_four():
+    one_lane, _ = build_vertical_lanes([part("A", 1300.0, 569.6)], "WhiteBirch", trim_loss=0)
+    sheets = pack_vertical_t0_lanes(one_lane * 5, trim_loss=0)
+    stacked = stack_identical_vertical_sheets(sheets, max_stack=4)
+
+    assert [sheet["t0_sheet_stack"] for sheet in stacked] == [4, 1]
+    assert all(sheet["layout_orientation"] == "landscape_long_axis" for sheet in stacked)
