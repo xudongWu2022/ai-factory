@@ -90,7 +90,20 @@ export function useBoxColors(includeInactive = false) {
     return map;
   }, [colors]);
 
-  const getColor = (key?: string | null) => colorMap[key || DEFAULT_BOX_COLOR] || colorMap[DEFAULT_BOX_COLOR] || FALLBACK_COLORS[0];
+  const getColor = (key?: string | null): BoxColor => {
+    const colorKey = key || DEFAULT_BOX_COLOR;
+    const knownColor = colorMap[colorKey];
+    if (knownColor) return knownColor;
+    return {
+      key: colorKey,
+      name_en: colorKey,
+      name_zh: colorKey,
+      name_es: colorKey,
+      hex_color: "#E5E7EB",
+      sort_order: 9999,
+      is_active: true,
+    };
+  };
 
   return { colors, colorMap, getColor, loading, refresh };
 }

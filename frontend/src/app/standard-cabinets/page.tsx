@@ -17,7 +17,7 @@ import readXlsxFile from "read-excel-file/browser";
 import writeXlsxFile from "write-excel-file/browser";
 import type { SheetData } from "write-excel-file/browser";
 import { normalizeCabinetItem, resolveCabinetDimensions } from "@/lib/cabinet_catalog";
-import type { CabinetCatalogRecord, CabinetDimensionResolution } from "@/lib/cabinet_catalog";
+import type { CabinetCatalogRecord, CabinetDimensionResolution, CabinetExplicitDimensions } from "@/lib/cabinet_catalog";
 import { submitOrder, UploadSettings } from "@/lib/order_actions";
 import CutSettingsModal from "@/features/orders/components/CutSettingsModal";
 
@@ -39,6 +39,7 @@ interface ResolvedOrderRow {
   fixedShelfQty: number;
   drawerQty: number;
   boxColor: string;
+  doorMaterial: string;
   cncParts: string;
   type: string;
   source: string;
@@ -186,7 +187,7 @@ function findCatalogRecord(records: CabinetCatalogRecord[], item: string) {
 }
 
 function createCatalogResolver(extraRecords: CabinetCatalogRecord[] = []) {
-  return (item: string): CabinetDimensionResolution => {
+  return (item: string, explicitDimensions: CabinetExplicitDimensions = {}): CabinetDimensionResolution => {
     const record = findCatalogRecord(extraRecords, item);
     if (record) {
       return {
@@ -201,7 +202,7 @@ function createCatalogResolver(extraRecords: CabinetCatalogRecord[] = []) {
         record,
       };
     }
-    return resolveCabinetDimensions(item);
+    return resolveCabinetDimensions(item, explicitDimensions);
   };
 }
 
@@ -301,7 +302,7 @@ function countPreviewRowEdits(rows: ResolvedOrderRow[], originalRows: ResolvedOr
 
 function resolveOrderRows(
   rows: Record<string, unknown>[],
-  resolver: (item: string) => CabinetDimensionResolution = resolveCabinetDimensions,
+  resolver: (item: string, explicitDimensions?: CabinetExplicitDimensions) => CabinetDimensionResolution = resolveCabinetDimensions,
   options: { applyQuantityOverrides?: boolean } = {}
 ) {
   const applyQuantityOverrides = options.applyQuantityOverrides ?? true;
@@ -322,7 +323,8 @@ function resolveOrderRows(
       const cabinetName = unstandardCabinetName || abcItem;
       const cabinetNo = asText(readCell(row, ["Cabinet No.", "Cabinet No", "No.", "No", "柜号"])) || String(index + 1);
       const qty = asQty(readCell(row, ["Qty", "Quantity", "Count", "数量"]));
-      const boxColor = asText(readCell(row, ["Box Color", "BoxColor", "Color", "颜色", "箱体颜色"]));
+      const boxColor = asText(readCell(row, ["Box Color", "BoxColor", "Material", "Material Color", "Box Material", "Color", "颜色", "箱体颜色", "箱体材料", "柜体材料"]));
+      const doorMaterial = asText(readCell(row, ["Door Material", "DoorMaterial", "Door Material Color", "Door Panel Material", "Door Panel Color", "门板材料", "门板颜色"]));
       const inputWidth = asOptionalNumber(readCell(row, ["W", "W\"", "Width", "宽", "宽度"]));
       const inputHeight = asOptionalNumber(readCell(row, ["H", "H\"", "Height", "高", "高度"]));
       const inputDepth = asOptionalNumber(readCell(row, ["D", "D\"", "Depth", "深", "深度"]));
@@ -350,6 +352,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          doorMaterial,
           cncParts,
           type: "skip",
           source: "input",
@@ -376,6 +379,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          doorMaterial,
           cncParts,
           type: "",
           source: "",
@@ -385,33 +389,12 @@ function resolveOrderRows(
         };
       }
 
-      if (inputDepth.hasValue && inputDepth.value === 0) {
-        return {
-          rowNumber: index + 2,
-          cabinetNo,
-          abcItem,
-          unstandardCabinetName,
-          cabinetName,
-          width: inputWidth.value ?? "",
-          height: inputHeight.value ?? "",
-          depth: 0,
-          qty,
-          doorQty: applyQuantityOverrides ? inputDoorQty.value ?? 0 : 0,
-          hingeQty: applyQuantityOverrides ? inputHingeQty.value ?? 0 : 0,
-          adjustableShelfQty: applyQuantityOverrides ? inputAdjustableShelfQty.value ?? 0 : 0,
-          fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
-          drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
-          boxColor,
-          cncParts,
-          type: "skip",
-          source: "input",
-          needsDatabaseAdd: false,
-          status: "skip",
-          message: "D=0",
-        };
-      }
-
-      const resolution = resolver(cabinetName);
+      const explicitDimensions = {
+        width: inputWidth.hasValue ? inputWidth.value : null,
+        height: inputHeight.hasValue ? inputHeight.value : null,
+        depth: inputDepth.hasValue ? inputDepth.value : null,
+      };
+      const resolution = resolver(cabinetName, explicitDimensions);
       if (!resolution.resolved) {
         return {
           rowNumber: index + 2,
@@ -429,6 +412,7 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          doorMaterial,
           cncParts,
           type: "",
           source: "",
@@ -465,6 +449,7 @@ function resolveOrderRows(
         fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? standardFixedShelfQty : standardFixedShelfQty,
         drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? standardDrawerQty : standardDrawerQty,
         boxColor,
+        doorMaterial,
         cncParts,
         type: resolution.type ?? "",
         source: resolution.source,
@@ -495,6 +480,7 @@ function toExportRows(rows: ResolvedOrderRow[]) {
     "Fixed Shelf Qty": row.fixedShelfQty,
     "Drawer Qty": row.drawerQty,
     "Box Color": row.boxColor,
+    "Door Material": row.doorMaterial,
     CNC: row.cncParts,
     Type: row.type,
   }));
@@ -533,6 +519,7 @@ function toDetailedExportRows(rows: ResolvedOrderRow[]) {
       "Edge finished": "",
       "Door Panel Color": "",
       "Box Color": row.boxColor,
+      "Door Material": row.doorMaterial,
       "Special Hardware": "",
     };
   });
@@ -550,6 +537,7 @@ const RESOLVED_SHEET_HEADERS = [
   "Fixed Shelf Qty",
   "Drawer Qty",
   "Box Color",
+  "Door Material",
   "CNC",
   "Type",
 ];
@@ -566,6 +554,7 @@ const RESOLVED_SHEET_COLUMNS = [
   { width: 18 },
   { width: 11 },
   { width: 16 },
+  { width: 18 },
   { width: 28 },
   { width: 10 },
 ];
@@ -612,6 +601,7 @@ const DETAILED_SHEET_HEADERS = [
   "Edge finished",
   "Door Panel Color",
   "Box Color",
+  "Door Material",
   "Special Hardware",
 ];
 
@@ -633,6 +623,7 @@ const DETAILED_SHEET_COLUMNS = [
   { width: 20 },
   { width: 14 },
   { width: 18 },
+  { width: 18 },
   { width: 16 },
   { width: 18 },
 ];
@@ -652,6 +643,7 @@ function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
       row["Fixed Shelf Qty"],
       row["Drawer Qty"],
       row["Box Color"],
+      row["Door Material"],
       row.CNC,
       row.Type,
     ]),
@@ -1264,6 +1256,7 @@ export default function StandardCabinetsPage() {
         "H",
         "D",
         "Box Color",
+        "Door Material",
         "Door Qty",
         "Hinge Qty",
         "Adjustable Shelf Qty",
@@ -1613,6 +1606,7 @@ export default function StandardCabinetsPage() {
                         <TableHeader sticky align="right">Fixed Shelf</TableHeader>
                         <TableHeader sticky align="right">Drawer</TableHeader>
                         <TableHeader sticky>Box Color</TableHeader>
+                        <TableHeader sticky>Door Material</TableHeader>
                         <TableHeader sticky>Type</TableHeader>
                         <TableHeader sticky>Status</TableHeader>
                         <TableHeader sticky align="right">Edit</TableHeader>
@@ -1700,6 +1694,7 @@ export default function StandardCabinetsPage() {
                               />
                             </td>
                             <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.boxColor}</td>
+                            <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.doorMaterial}</td>
                             <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.type || "N/A"}</td>
                             <td className="py-3 px-4 text-[13px]">
                               <StatusBadge status={row.status} source={row.source} message={row.message} />

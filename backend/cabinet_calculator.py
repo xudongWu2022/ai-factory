@@ -39,6 +39,9 @@ STRETCHER_DEPTH = 101.6      # 拉条深度 (4")
 DEFAULT_TOE_KICK_HEIGHT = STRETCHER_DEPTH
 INCHES_TO_MM = 25.4
 WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
+DOOR_SIDE_REVEAL_MM = INCHES_TO_MM / 16.0
+WALL_TOP_FILLER_DOOR_HEIGHT_REDUCTION = 3.0
+DOOR_PANEL_COMPONENT = "Door Panel"
 # Edge-banding allowance: loaded from config/board_config.json
 from config.board_config_loader import BOARD_CFG
 EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
@@ -126,6 +129,7 @@ def normalize_box_color(value, alias_map: dict) -> tuple[str, bool]:
 
     return s, False  # caller validates against alias_map for unknowns
 
+
 # ─── Default dimensions (mm) ────────────────────────────
 WALL_DEFAULT_DEPTH = 304.8      # 12"
 BASE_DEFAULT_DEPTH = 609.6      # 24"
@@ -195,25 +199,25 @@ def normalize_toe_kick_height(value) -> float:
     return round(height, 1) if 0 <= height <= 300 else DEFAULT_TOE_KICK_HEIGHT
 
 DEFAULT_CABINET_ITEM_RULES = [
-    # Special wall cabinets: identify them, but do not generate production parts yet.
-    {"prefix": "WAC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Corner wall cabinet requires custom BOM", "sort_order": 10},
-    {"prefix": "WBC", "cab_type": "wall", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner wall cabinet requires custom BOM", "sort_order": 20},
-    {"prefix": "WDC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Diagonal corner wall cabinet requires custom BOM", "sort_order": 30},
-    {"prefix": "WES", "cab_type": "wall", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Wall end shelf requires custom BOM", "sort_order": 40},
-    {"prefix": "WOS", "cab_type": "wall", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Wall open shelf requires custom BOM", "sort_order": 50},
-    {"prefix": "WM", "cab_type": "wall", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Wall microwave cabinet requires custom BOM", "sort_order": 60},
+    # Special wall cabinets.
+    {"prefix": "WAC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Wall diagonal/corner cabinet has irregular top, bottom, and adjustable shelf panels", "sort_order": 10},
+    {"prefix": "WBC", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 20},
+    {"prefix": "WDC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Wall diagonal/corner cabinet has irregular top, bottom, and adjustable shelf panels", "sort_order": 30},
+    {"prefix": "WES", "cab_type": "wall", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Wall end shelf requires case-by-case BOM", "sort_order": 40},
+    {"prefix": "WOS", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 50},
+    {"prefix": "WM", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 60},
     {"prefix": "RFW", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 100},
     {"prefix": "WSL", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 110},
     {"prefix": "WBF", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 120},
     {"prefix": "W", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 1000},
 
-    # Special base cabinets: identify them, but do not generate production parts yet.
-    {"prefix": "CSB", "cab_type": "base", "cab_shape": "special_corner_sink", "cut_policy": "skip", "skip_reason": "Corner sink base requires custom BOM", "sort_order": 200},
-    {"prefix": "BCB", "cab_type": "base", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner base requires custom BOM", "sort_order": 210},
-    {"prefix": "LSCB", "cab_type": "base", "cab_shape": "special_lazy_susan", "cut_policy": "skip", "skip_reason": "Lazy Susan corner base requires custom BOM", "sort_order": 220},
-    {"prefix": "ESB", "cab_type": "base", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Base end shelf requires custom BOM", "sort_order": 230},
-    {"prefix": "OSB", "cab_type": "base", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Base open shelf requires custom BOM", "sort_order": 240},
-    {"prefix": "MB", "cab_type": "base", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Base microwave cabinet requires custom BOM", "sort_order": 250},
+    # Special base cabinets.
+    {"prefix": "CSB", "cab_type": "base", "cab_shape": "special_corner_sink", "cut_policy": "skip", "skip_reason": "Corner sink base is not supported yet", "sort_order": 200},
+    {"prefix": "BCB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 210},
+    {"prefix": "LSCB", "cab_type": "base", "cab_shape": "special_lazy_susan", "cut_policy": "skip", "skip_reason": "Lazy Susan corner base needs custom top, bottom, and shelf panels", "sort_order": 220},
+    {"prefix": "ESB", "cab_type": "base", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Base end shelf requires case-by-case BOM", "sort_order": 230},
+    {"prefix": "OSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 240},
+    {"prefix": "MB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 250},
     {"prefix": "TCDRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 300},
     {"prefix": "TCFDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 310},
     {"prefix": "FDRSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 320},
@@ -241,31 +245,31 @@ DEFAULT_CABINET_ITEM_RULES = [
     {"prefix": "SO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 600},
     {"prefix": "DO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 610},
     {"prefix": "TP", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 620},
-    # Tall panel items (not cabinet boxes — no depth, no L/R/T suffix).
+    # Tall panel/filler items are temporarily cut as regular tall boxes unless
+    # explicitly listed in the six unsupported special-corner prefixes.
     # These longer prefixes take priority over the generic "TP" rule above.
-    {"prefix": "TP1275", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 621},
-    {"prefix": "TP1296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 622},
-    {"prefix": "TP2572", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 623},
-    {"prefix": "TP2584", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 624},
-    {"prefix": "TP2590", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 625},
-    {"prefix": "TP2594", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 626},
-    {"prefix": "TP2596", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 627},
-    {"prefix": "TP25108", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 628},
-    {"prefix": "TP3296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 629},
+    {"prefix": "TP1275", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 621},
+    {"prefix": "TP1296", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 622},
+    {"prefix": "TP2572", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 623},
+    {"prefix": "TP2584", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 624},
+    {"prefix": "TP2590", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 625},
+    {"prefix": "TP2594", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 626},
+    {"prefix": "TP2596", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 627},
+    {"prefix": "TP25108", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 628},
+    {"prefix": "TP3296", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 629},
 
-    # Accessories, fillers, and panels are not cabinet boxes.
-    {"prefix": "FLOATING-SHELF", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Floating shelf is not a cabinet box", "sort_order": 700},
-    {"prefix": "DWP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Decorative panel is not a cabinet box", "sort_order": 710},
-    {"prefix": "RFP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Refrigerator panel is not a cabinet box", "sort_order": 720},
-    {"prefix": "BF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base filler is not a cabinet box", "sort_order": 730},
-    {"prefix": "BP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base panel is not a cabinet box", "sort_order": 740},
-    {"prefix": "TF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall filler is not a cabinet box", "sort_order": 750},
-    {"prefix": "WF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall filler is not a cabinet box", "sort_order": 760},
-    {"prefix": "WP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall panel is not a cabinet box", "sort_order": 770},
-    {"prefix": "VP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Vanity panel/filler is not a cabinet box", "sort_order": 780},
-    {"prefix": "IP", "cab_type": "skip", "cab_shape": "panel", "cut_policy": "skip", "skip_reason": "Panel item is not a cabinet box", "sort_order": 790},
-    {"prefix": "RT", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Roll out tray is not a cabinet box", "sort_order": 800},
-    {"prefix": "TK", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Toe kick is not a cabinet box", "sort_order": 810},
+    {"prefix": "FLOATING-SHELF", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 700},
+    {"prefix": "DWP", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 710},
+    {"prefix": "RFP", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 720},
+    {"prefix": "BF", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 730},
+    {"prefix": "BP", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 740},
+    {"prefix": "TF", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 750},
+    {"prefix": "WF", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 760},
+    {"prefix": "WP", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 770},
+    {"prefix": "VP", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 780},
+    {"prefix": "IP", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 790},
+    {"prefix": "RT", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 800},
+    {"prefix": "TK", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 810},
 ]
 
 
@@ -598,6 +602,182 @@ def calculate_panels(
     return parts
 
 
+def _is_blank(value) -> bool:
+    return value is None or pd.isna(value) or str(value).strip() == ""
+
+
+def _normalized_column_key(column_name: str) -> str:
+    return re.sub(r"[\s_\-./\\()]+", "", str(column_name).lower().replace('"', '').replace("'", ""))
+
+
+def _is_door_qty_column(label: str, key: str) -> bool:
+    if "drawer" in label or "抽屉" in label:
+        return False
+    aliases = {"doorqty", "doorquantity", "doorpanelqty", "doorpanelquantity", "doors", "doornumber", "doorcount", "门数", "门板数", "门板数量"}
+    return key in aliases or ("door" in label and any(word in label for word in ("qty", "quantity", "count", "number")))
+
+
+def _is_door_height_column(label: str, key: str) -> bool:
+    if "area" in label or "color" in label or "edge" in label or "qty" in label:
+        return False
+    aliases = {
+        "doorheight", "doorheightmm", "doorpanelheight", "doorpanelheightmm", "doorplankheight", "doorh", "doorhmm",
+        "doorlength", "doorlengthmm", "doorpanellength", "doorpanellengthmm", "doorplanklength", "doorl", "doorlmm",
+        "doorcutlength", "doorcutlengthmm", "门板高", "门板高度", "门板长", "门板长度",
+    }
+    return key in aliases or ("门板高" in label or "门板长" in label) or ("door" in label and ("height" in label or "length" in label))
+
+
+def _is_door_width_column(label: str, key: str) -> bool:
+    if "area" in label or "color" in label or "edge" in label or "qty" in label:
+        return False
+    aliases = {
+        "doorwidth", "doorwidthmm", "doorpanelwidth", "doorpanelwidthmm", "doorplankwidth", "doorw", "doorwmm",
+        "doorcutwidth", "doorcutwidthmm", "门板宽", "门板宽度",
+    }
+    return key in aliases or "门板宽" in label or ("door" in label and "width" in label)
+
+
+def _is_top_filler_column(label: str, key: str) -> bool:
+    aliases = {"topfiller", "walltopfiller", "topseal", "topsealpanel", "顶封板", "顶封", "上封板"}
+    return key in aliases or (("top" in label and ("filler" in label or "seal" in label)) or "顶封" in label)
+
+
+def _is_door_material_column(label: str, key: str) -> bool:
+    if "door" in label and ("material" in label or "color" in label):
+        return True
+    aliases = {
+        "doorcolor", "doorpanelcolor", "doorplankcolor",
+        "doormaterial", "doormaterialcolor", "doorpanelmaterial", "doorpanelmaterialcolor",
+        "doorplankmaterial", "doorplankmaterialcolor", "门板材料", "门板材质", "门板颜色",
+    }
+    return key in aliases or ("door" in label and "material" in label) or "门板材料" in label or "门板材质" in label
+
+
+def _is_box_material_column(label: str, key: str) -> bool:
+    if _is_door_material_column(label, key):
+        return False
+    aliases = {
+        "material", "materialcolor", "boxmaterial", "boxmaterialcolor",
+        "cabinetmaterial", "cabinetmaterialcolor", "carcasematerial", "carcasematerialcolor",
+        "箱体材料", "箱体材质", "箱体颜色", "柜体材料", "柜体材质", "柜体颜色", "材质",
+    }
+    return (
+        key in aliases
+        or ("material" in label and "color" in label)
+        or ("box" in label and "material" in label)
+        or ("cabinet" in label and "material" in label)
+    )
+
+
+def _read_positive_int(value, default: int = 0) -> int:
+    if _is_blank(value):
+        return default
+    try:
+        if isinstance(value, str):
+            parsed = parse_imperial(value)
+        else:
+            parsed = float(value)
+        return max(int(parsed), 0)
+    except (ValueError, TypeError):
+        return default
+
+
+def _read_boolish(value) -> bool:
+    if _is_blank(value):
+        return False
+    if isinstance(value, (int, float)):
+        return float(value) > 0
+    s = str(value).strip().lower()
+    if s in {"0", "n", "no", "false", "none", "null", "否", "无", "没有"}:
+        return False
+    return bool(s)
+
+
+def _parse_dimension_mm(value, column_name: str = "") -> float:
+    if _is_blank(value):
+        return 0.0
+
+    column_key = _normalized_column_key(column_name)
+    force_mm = "mm" in column_key or "毫米" in column_key
+    force_inches = "inch" in column_key or "in" in column_key
+
+    if isinstance(value, str):
+        s = value.strip()
+        if re.search(r"\bmm\b|毫米", s, re.IGNORECASE):
+            match = re.search(r"-?\d+(?:\.\d+)?", s)
+            return r1(float(match.group(0))) if match else 0.0
+        if re.search(r"\bin(?:ch(?:es)?)?\b|\"", s, re.IGNORECASE):
+            return r1(parse_imperial(s.replace('"', '').replace("inches", "").replace("inch", "").replace("in", "")) * INCHES_TO_MM)
+
+    try:
+        numeric = float(value) if not isinstance(value, str) else parse_imperial(value)
+    except (ValueError, TypeError):
+        return 0.0
+
+    if force_mm or (not force_inches and numeric > 120):
+        return r1(numeric)
+    return r1(numeric * INCHES_TO_MM)
+
+
+def _item_prefix(item: str) -> str:
+    return _normalize_rule_prefix(item)
+
+
+def _open_cabinet_has_no_doors(item: str) -> bool:
+    return _item_prefix(item).startswith(("WOS", "OSB"))
+
+
+def _microwave_cabinet_auto_door_skipped(item: str) -> bool:
+    return _item_prefix(item).startswith(("WM", "MB"))
+
+
+def calculate_door_panels(
+    *,
+    cabinet_width_mm: float,
+    cabinet_height_mm: float,
+    cab_type: str,
+    cab_id: str,
+    color: str,
+    item: str,
+    door_qty: int,
+    has_top_filler: bool,
+    explicit_height_mm: float = 0.0,
+    explicit_width_mm: float = 0.0,
+) -> list[dict]:
+    if _open_cabinet_has_no_doors(item):
+        return []
+
+    has_explicit_size = explicit_height_mm > 0 and explicit_width_mm > 0
+    if not has_explicit_size and (_microwave_cabinet_auto_door_skipped(item) or door_qty <= 0):
+        return []
+
+    qty = door_qty if door_qty > 0 else 1
+    if has_explicit_size:
+        door_height = explicit_height_mm
+        door_width = explicit_width_mm
+    else:
+        door_height = cabinet_height_mm
+        if cab_type == "wall" and has_top_filler:
+            door_height -= WALL_TOP_FILLER_DOOR_HEIGHT_REDUCTION
+        door_width = cabinet_width_mm / qty - 2 * DOOR_SIDE_REVEAL_MM
+
+    if door_height <= 0 or door_width <= 0:
+        return []
+
+    return [{
+        "component": DOOR_PANEL_COMPONENT,
+        "length": r1(door_height),
+        "width": r1(door_width),
+        "cut_length": r1(door_height),
+        "cut_width": r1(door_width),
+        "qty": qty,
+        "cab_type": cab_type,
+        "cab_id": cab_id,
+        "color": color,
+    }]
+
+
 def process_order(
     order_path: str,
     output_path: str = None,
@@ -634,8 +814,11 @@ def process_order(
 
     # Detect column names (flexible matching)
     col_map = {}
+    box_color_cols: list[str] = []
+    door_color_cols: list[str] = []
     for c in df.columns:
         cl = c.lower().replace('"', '').replace("'", "").strip()
+        ck = _normalized_column_key(c)
         if cl in ("w", "w\""):
             col_map["W"] = c
         elif cl in ("h", "h\""):
@@ -656,12 +839,30 @@ def process_order(
             col_map["Item"] = c
         elif ("box" in cl and "color" in cl) or cl in ("color", "颜色", "颜 色"):
             col_map["BoxColor"] = c
+            box_color_cols.append(c)
         elif cl in ("cnc", "cnc part", "cnc parts", "cnc component", "cnc components", "cnc部件", "cnc板件"):
             col_map["CNC"] = c
+        elif _is_door_qty_column(cl, ck):
+            col_map["DoorQty"] = c
+        elif _is_door_height_column(cl, ck):
+            col_map["DoorHeight"] = c
+        elif _is_door_width_column(cl, ck):
+            col_map["DoorWidth"] = c
+        elif (("door" in cl and "color" in cl) or ck in {"门板颜色", "门板色号"}):
+            col_map["DoorColor"] = c
+            door_color_cols.append(c)
+        elif _is_door_material_column(cl, ck):
+            col_map["DoorColor"] = c
+            door_color_cols.append(c)
+        elif _is_box_material_column(cl, ck):
+            col_map["BoxColor"] = c
+            box_color_cols.append(c)
+        elif _is_top_filler_column(cl, ck):
+            col_map["TopFiller"] = c
 
     has_type_col = "Type" in col_map
     color_alias_map = load_box_colors()
-    has_color_col = "BoxColor" in col_map
+    has_color_col = bool(box_color_cols)
 
     all_parts = []
     cnc_parts: list[dict] = []
@@ -674,6 +875,13 @@ def process_order(
         except (ValueError, TypeError):
             q = 1
         return max(q, 1)
+
+    def _first_nonblank_cell(row, columns: list[str]):
+        for column in columns:
+            value = row.get(column, "")
+            if not _is_blank(value):
+                return value
+        return ""
 
     def _read_cnc_components(row) -> set[str]:
         """Read optional per-order-line CNC component names."""
@@ -700,6 +908,9 @@ def process_order(
             "活动层板": "Adjustable Shelf",
             "fixed shelf": "Fixed Shelf",
             "固定层板": "Fixed Shelf",
+            "door panel": DOOR_PANEL_COMPONENT,
+            "door": DOOR_PANEL_COMPONENT,
+            "门板": DOOR_PANEL_COMPONENT,
         }
         values = re.split(r"[,;，；|/\\]+", str(raw))
         components = set()
@@ -765,7 +976,7 @@ def process_order(
             continue
 
         # ── Box Color ──
-        raw_color = row.get(col_map.get("BoxColor", ""), "") if has_color_col else ""
+        raw_color = _first_nonblank_cell(row, box_color_cols) if has_color_col else ""
         color_key, is_default = normalize_box_color(raw_color, color_alias_map)
         if color_key not in set(color_alias_map.values()):
             skipped_items.append({
@@ -810,6 +1021,33 @@ def process_order(
         qty = _read_qty(row)
         adj_shelf = int(row.get(col_map.get("AdjShelf", ""), 0))
         fixed_shelf = int(row.get(col_map.get("FixedShelf", ""), 0))
+        door_qty = _read_positive_int(row.get(col_map.get("DoorQty", ""), 0))
+        explicit_door_height = _parse_dimension_mm(
+            row.get(col_map.get("DoorHeight", ""), 0),
+            col_map.get("DoorHeight", ""),
+        )
+        explicit_door_width = _parse_dimension_mm(
+            row.get(col_map.get("DoorWidth", ""), 0),
+            col_map.get("DoorWidth", ""),
+        )
+        has_top_filler = _read_boolish(row.get(col_map.get("TopFiller", ""), ""))
+        door_color_key = ""
+        if door_color_cols:
+            raw_door_color = _first_nonblank_cell(row, door_color_cols)
+            if not _is_blank(raw_door_color):
+                normalized_door_color, _ = normalize_box_color(raw_door_color, color_alias_map)
+                door_color_key = (
+                    normalized_door_color
+                    if normalized_door_color in set(color_alias_map.values())
+                    else str(raw_door_color).strip()
+                )
+        door_panels_requested = (
+            not _open_cabinet_has_no_doors(item)
+            and (
+                (explicit_door_height > 0 and explicit_door_width > 0)
+                or (not _microwave_cabinet_auto_door_skipped(item) and door_qty > 0)
+            )
+        )
         cnc_components = _read_cnc_components(row)
 
         # ── Per-instance: distinct cab_id + its own panel set ──
@@ -836,6 +1074,27 @@ def process_order(
                 structure=structure,
                 toe_kick_height_mm=toe_kick_height_mm,
             )
+            if door_panels_requested and door_color_key:
+                panels.extend(calculate_door_panels(
+                    cabinet_width_mm=W_mm,
+                    cabinet_height_mm=H_mm,
+                    cab_type=cab_type,
+                    cab_id=inst_cab_id,
+                    color=door_color_key,
+                    item=item,
+                    door_qty=door_qty,
+                    has_top_filler=has_top_filler,
+                    explicit_height_mm=explicit_door_height,
+                    explicit_width_mm=explicit_door_width,
+                ))
+            elif door_panels_requested:
+                skipped_items.append({
+                    "cab_id": inst_cab_id,
+                    "item": item,
+                    "type": cab_type,
+                    "row": int(idx) + 2,
+                    "reason": "Door panel skipped: missing Door Material / Door Color",
+                })
             for panel in panels:
                 if panel["component"] in cnc_components:
                     for _ in range(panel["qty"]):
