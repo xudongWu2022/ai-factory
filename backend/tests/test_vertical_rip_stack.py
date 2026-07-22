@@ -4,6 +4,7 @@ from cutting.stack.vertical_rip import (
     pack_vertical_t0_lanes,
     stack_identical_vertical_sheets,
 )
+from cutting.stack.stretcher_board import plan_full_stretcher_boards
 
 
 def part(part_id: str, length: float, width: float) -> dict:
@@ -67,6 +68,50 @@ def test_vertical_lane_respects_long_axis_trim():
 
     assert lanes == []
     assert [item["part_id"] for item in oversized] == ["EDGE"]
+
+
+def test_dedicated_stretcher_phase_never_creates_a_partial_sheet():
+    stretchers = [part(f"S{i}", 600.0, 101.6) for i in range(1, 60)]
+    sheets, remaining = plan_full_stretcher_boards(stretchers, "WhiteBirch", trim_loss=5)
+
+    assert len(sheets) == 1
+    assert len(sheets[0]["strips"]) == 11
+    assert sheets[0]["stretcher_board"] is True
+    assert len(remaining) == 15
+
+
+def test_vertical_result_only_reports_the_partial_stretcher_remainder(tmp_path, monkeypatch):
+    import cutting.stack.vertical_rip as vertical_rip
+
+    stretchers = [
+        {**part(f"S{i}", 600.0, 101.6), "component": "Stretcher"}
+        for i in range(1, 60)
+    ]
+    # This regular lane creates one normal T0 sheet.  It has room for only
+    # one residual stretcher lane, so the rest must be reported rather than
+    # opening a partial dedicated stretcher sheet.
+    order_parts = [part("NORMAL", 1800.0, 569.6), *stretchers]
+    monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: (order_parts, []))
+    monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
+        "WhiteBirch": {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
+    })
+
+    result = vertical_rip.run_engine(
+        str(tmp_path / "parts.xlsx"),
+        output_path=str(tmp_path / "result.json"),
+        force_t0_start=True,
+    )
+
+    stretcher_sheets = [
+        sheet for sheet in result["t0_plan"]["t0_sheets"] if sheet.get("stretcher_board")
+    ]
+    unmatched = result["issues"]["unmatched_parts"]
+    assert len(stretcher_sheets) == 1
+    assert len(stretcher_sheets[0]["strips"]) == 11
+    assert unmatched
+    assert all(item["component"] == "Stretcher" for item in unmatched)
+    assert result["summary"]["unplaced_stretcher_count"] == len(unmatched)
+    assert result["issues"].get("integrity", []) == []
 
 
 def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, monkeypatch):

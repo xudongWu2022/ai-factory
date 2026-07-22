@@ -227,6 +227,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    t1SectionTitle: "1. T1 Cutting Area",
 	    recoverySectionTitle: "3. Waste Reuse Zone",
 	    wasteSectionTitle: "4. Waste Area",
+	    unplacedStretchers: "Uncut Stretchers",
 	    recoveredSectionTitle: "5. Recovered Board Area",
 	    noteWaste: "Waste",
 	    notePutToArea: "{area}",
@@ -281,6 +282,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    t1SectionTitle: "1. T1 裁切区域",
 	    recoverySectionTitle: "3. 废料再利用区",
 	    wasteSectionTitle: "4. 废料区域",
+	    unplacedStretchers: "未裁切拉条",
 	    recoveredSectionTitle: "5. 回收板材区域",
 	    noteWaste: "废料",
 	    notePutToArea: "{area}",
@@ -335,6 +337,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    t1SectionTitle: "1. Area de Corte T1",
 	    recoverySectionTitle: "3. Zona de Reutilización de Desperdicio",
 	    wasteSectionTitle: "4. Area de Desperdicio",
+	    unplacedStretchers: "Tirantes sin cortar",
 	    recoveredSectionTitle: "5. Area de Tableros Recuperados",
 	    noteWaste: "Desperdicio",
 	    notePutToArea: "{area}",
@@ -1568,6 +1571,9 @@ function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | und
     t0Sheets.forEach((sheet, sheetIdx) => {
       const widthGroups = t0WidthGroupsForSheet(sheet, boards);
       if (widthGroups.length === 0) return;
+      // Vertical-rip orders may also contain the full stretcher sheets. Those
+      // sheets intentionally retain the original horizontal-rip process.
+      const sheetIsVerticalRip = isVerticalRip && sheet.layout_orientation === "landscape_long_axis";
       const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
       const sheetWidthWaste = t0SheetWidthWaste(sheet, widthGroups, sheetTrim);
 
@@ -1577,8 +1583,8 @@ function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | und
         take: lc.rawSheets,
         stackQty: capStackQty(sheet.t0_sheet_stack || 1),
         stackUnit: lc.sheets,
-        cutLabel: isVerticalRip ? lc.lengthCut : lc.widthCut,
-        inputLabel: isVerticalRip ? lc.cutLength : lc.cutWidth,
+        cutLabel: sheetIsVerticalRip ? lc.lengthCut : lc.widthCut,
+        inputLabel: sheetIsVerticalRip ? lc.cutLength : lc.cutWidth,
         rows: [
           ...widthGroups.map((group) => ({
             key: `raw-${sheetIdx}-width-${group.rowNo}`,
@@ -1651,9 +1657,9 @@ function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | und
                 take: `W-${fmt(targetGroup.width)}`,
                 stackQty: capStackQty(pattern.boardCount),
                 stackUnit: lc.strips,
-                cutLabel: isVerticalRip ? lc.widthCut : lc.lengthCut,
-                inputLabel: isVerticalRip ? lc.cutWidth : lc.cutLength,
-                rows: isVerticalRip
+                cutLabel: sheetIsVerticalRip ? lc.widthCut : lc.lengthCut,
+                inputLabel: sheetIsVerticalRip ? lc.cutWidth : lc.cutLength,
+                rows: sheetIsVerticalRip
                   ? rowsForCutWidths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey)
                   : rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
               });
@@ -2278,6 +2284,9 @@ export function CutPlanTable({
     t0Sheets.forEach((sheet, sheetIdx) => {
       const widthGroups = t0WidthGroupsForSheet(sheet, boards);
       if (widthGroups.length === 0) return;
+      // A vertical-rip result can include full dedicated stretcher sheets.
+      // They use the legacy horizontal-rip sequence and portrait layout.
+      const sheetIsVerticalRip = isVerticalRip && sheet.layout_orientation === "landscape_long_axis";
       const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
       const sheetWidthWaste = t0SheetWidthWaste(sheet, widthGroups, sheetTrim);
 
@@ -2287,8 +2296,8 @@ export function CutPlanTable({
         take: lc.rawSheets,
         stackQty: capStackQty(sheet.t0_sheet_stack || 1),
         stackUnit: lc.sheets,
-        cutLabel: isVerticalRip ? lc.lengthCut : lc.widthCut,
-        inputLabel: isVerticalRip ? lc.cutLength : lc.cutWidth,
+        cutLabel: sheetIsVerticalRip ? lc.lengthCut : lc.widthCut,
+        inputLabel: sheetIsVerticalRip ? lc.cutLength : lc.cutWidth,
         rows: [
           ...widthGroups.map((group) => ({
             key: `raw-${sheetIdx}-width-${group.rowNo}`,
@@ -2361,9 +2370,9 @@ export function CutPlanTable({
                 take: `W-${fmt(targetGroup.width)}`,
                 stackQty: capStackQty(pattern.boardCount),
                 stackUnit: lc.strips,
-                cutLabel: isVerticalRip ? lc.widthCut : lc.lengthCut,
-                inputLabel: isVerticalRip ? lc.cutWidth : lc.cutLength,
-                rows: isVerticalRip
+                cutLabel: sheetIsVerticalRip ? lc.widthCut : lc.lengthCut,
+                inputLabel: sheetIsVerticalRip ? lc.cutWidth : lc.cutLength,
+                rows: sheetIsVerticalRip
                   ? rowsForCutWidths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey)
                   : rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
               });
@@ -2502,11 +2511,16 @@ export function CutPlanTable({
     [cutResult]
   );
 
-  const t0Batches = useMemo(() => planBlocks.rawBlocks.map((block) => ({
-    block,
-    widthStep: block.steps.find((step) => isPrimaryRipStep(step, lc, isVerticalRip)),
-    cutGroups: buildT1CutPlanGroups([block], lc, isVerticalRip),
-  })).filter((batch): batch is { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] } => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks]);
+  const t0Batches = useMemo(() => planBlocks.rawBlocks.map((block) => {
+    const sheet = t0Sheets.find((entry) => entry.sheet_id === block.sheetId);
+    const blockIsVerticalRip = isVerticalRip
+      && (sheet?.layout_orientation ?? "landscape_long_axis") === "landscape_long_axis";
+    return {
+      block,
+      widthStep: block.steps.find((step) => isPrimaryRipStep(step, lc, blockIsVerticalRip)),
+      cutGroups: buildT1CutPlanGroups([block], lc, blockIsVerticalRip),
+    };
+  }).filter((batch): batch is { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] } => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
 
   const stockT1CutGroups = useMemo(
     () => buildT1CutPlanGroups(planBlocks.stockBlocks, lc, isVerticalRip),
@@ -2822,9 +2836,13 @@ export function CutPlanTable({
     </div>
   );
 
-  const layoutClass = isVerticalRip ? "" : "-rotate-90 origin-center";
-
-  const renderT0Batch = ({ block, widthStep, cutGroups }: { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] }, batchIndex: number) => (
+  const renderT0Batch = ({ block, widthStep, cutGroups }: { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] }, batchIndex: number) => {
+    const layoutOrientation = block.sheetId
+      ? t0SheetLayoutById.get(block.sheetId)?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
+      : "portrait_width_axis";
+    const isLandscapeLayout = layoutOrientation === "landscape_long_axis";
+    const layoutClass = isLandscapeLayout ? "" : "-rotate-90 origin-center";
+    return (
     <section
       key={block.key}
       className={`cut-plan-batch cut-plan-section cut-plan-section-t0 ${batchIndex > 0 ? "mt-8 border-t-2 border-border/60" : ""}`}
@@ -2853,11 +2871,11 @@ export function CutPlanTable({
                   hideLegend={true}
                   hideDirectionArrow={true}
                   hidePatternLabels={true}
-                  rotatePartLabels={!isVerticalRip}
+                  rotatePartLabels={!isLandscapeLayout}
                   textCutPlan={true}
                   prioritizeStacked={true}
                   bare={true}
-                  layoutOrientation={isVerticalRip ? "landscape_long_axis" : "portrait_width_axis"}
+                  layoutOrientation={layoutOrientation}
                   t0SheetStack={t0SheetLayoutById.get(block.sheetId)?.t0_sheet_stack || block.stackQty || 1}
                 />
               </div>
@@ -2895,7 +2913,8 @@ export function CutPlanTable({
       </div>
       {cutGroups.length > 0 && renderT1ToT2(cutGroups)}
     </section>
-  );
+    );
+  };
 
   const renderT1ToT2 = (groups: T1CutPlanGroup[]) => (
     <div className="border-t border-border/40">
@@ -2941,6 +2960,10 @@ export function CutPlanTable({
       </div>
     </div>
   );
+
+  const unplacedStretchers = (cutResult?.issues?.unmatched_parts || [])
+    .map((part) => part as Record<string, unknown>)
+    .filter((part) => String(part.component || "").toLowerCase().includes("stretcher"));
 
   return (
     <div ref={printRef} className="cut-plan-print-root bg-card rounded-xl shadow-apple border border-border/30 overflow-hidden">
@@ -2988,6 +3011,20 @@ export function CutPlanTable({
           </div>
           {renderSummaryRows(wasteSummaryRows, "waste")}
         </section>
+
+        {unplacedStretchers.length > 0 && (
+          <section className="cut-plan-section">
+            <div className="px-4 py-3 bg-amber-50 border-b border-amber-100">
+              <h3 className="text-[16px] font-bold text-amber-900">{lc.unplacedStretchers}</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full table-auto text-[12px]">
+                <thead><tr className="bg-black/[0.03] border-b border-border/40"><th className="text-left py-2 px-3">ID</th><th className="text-left py-2 px-3">{lc.size}</th><th className="text-left py-2 px-3">{lc.noteHeader}</th></tr></thead>
+                <tbody>{unplacedStretchers.map((part, index) => <tr key={`${String(part.part_id || "stretcher")}-${index}`} className="border-b border-border/20 last:border-0"><td className="py-2 px-3 font-mono">{String(part.part_id || "-")}</td><td className="py-2 px-3 font-mono">{fmt(Number(part.Height || 0))} × {fmt(Number(part.Width || 0))}</td><td className="py-2 px-3 text-amber-800">{String(part.reason || "-")}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </section>
+        )}
 
         {recoveredSummaryRows.length > 0 && (
           <section className="cut-plan-section">

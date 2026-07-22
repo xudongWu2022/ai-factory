@@ -11,7 +11,7 @@ assert.ok(card.includes("isLandscape ? partWidth : partLen"));
 assert.ok(card.includes('isLandscape ? "max-w-[560px]" : "max-w-[340px]"'));
 assert.ok(table.includes("function isVerticalRipResult"));
 assert.ok(table.includes('isVerticalRip ? "landscape_long_axis"'));
-assert.ok(table.includes('isVerticalRip ? "" : "-rotate-90 origin-center"'));
+assert.ok(table.includes('isLandscapeLayout ? "" : "-rotate-90 origin-center"'));
 assert.ok(detail.includes("layout_orientation"));
 
 console.log("Vertical rip landscape layout: enabled");

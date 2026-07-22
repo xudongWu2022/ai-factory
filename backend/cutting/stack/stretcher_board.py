@@ -159,6 +159,44 @@ def plan_stretcher_boards(parts: list[dict], color: str, trim_loss: float) -> li
     return sheets
 
 
+def plan_full_stretcher_boards(
+    parts: list[dict], color: str, trim_loss: float
+) -> tuple[list[dict], list[dict]]:
+    """Plan only full dedicated stretcher sheets and return their remainder.
+
+    The vertical-rip workflow finishes the regular cabinet layout first.  It
+    may open dedicated stretcher sheets only when all 101.6mm lanes on a sheet
+    are occupied; every lane left after the last full sheet is returned for a
+    later attempt in regular-sheet residual space.
+    """
+    lanes = _build_lockstep_lanes(parts, color, trim_loss)
+    per_sheet = _lanes_per_sheet(trim_loss)
+    full_lane_count = (len(lanes) // per_sheet) * per_sheet
+    full_lanes = lanes[:full_lane_count]
+    remaining_parts = [part for lane in lanes[full_lane_count:] for part in lane["parts"]]
+    if not full_lanes:
+        return [], remaining_parts
+
+    usable_width = T0_WIDTH - 2 * trim_loss
+    sheets: list[dict] = []
+    for start in range(0, len(full_lanes), per_sheet):
+        chunk = full_lanes[start:start + per_sheet]
+        strips = []
+        next_x = 0.0
+        for lane in chunk:
+            strips.append({**lane, "x_position": round(next_x, 1)})
+            next_x += STRETCHER_WIDTH + SAW_KERF
+        consumed = len(chunk) * STRETCHER_WIDTH + max(0, len(chunk) - 1) * SAW_KERF
+        sheets.append({
+            "remaining": _r1(usable_width - consumed),
+            "next_x": next_x,
+            "strips": strips,
+            "stretcher_board": True,
+            "uniform_rip": STRETCHER_WIDTH,
+        })
+    return sheets, remaining_parts
+
+
 # ── self-check ────────────────────────────────────────────────────────────
 def _demo() -> None:
     """真实 216 件订单里的 80 根拉条。"""

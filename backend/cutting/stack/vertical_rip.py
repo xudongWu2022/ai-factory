@@ -14,11 +14,65 @@ from cutting.efficient import (
 )
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
-from .primitives import _normalize_part, _r1, _t0_board_type
-from .t0_packer import _build_color_inventory
+from .primitives import _is_stretcher_width, _normalize_part, _r1, _t0_board_type
+from .stretcher_board import plan_full_stretcher_boards
+from .strips import _board_from_strip
+from .t0_packer import (
+    _build_color_inventory,
+    _bundle_into_stacks,
+    _finalize_t0_sheets,
+    _merge_stackable_t0_sheets,
+)
 
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
+PORTRAIT_ORIENTATION = "portrait_width_axis"
+
+
+def _is_stretcher(part: dict) -> bool:
+    return _is_stretcher_width(_r1(part.get("cut_width") or part.get("Width") or 0))
+
+
+def _place_lanes_in_normal_sheet_residuals(sheets: list[dict], lanes: list[dict]) -> list[dict]:
+    """Add residual stretcher lanes only to already-created normal T0 sheets."""
+    unplaced: list[dict] = []
+    for lane in lanes:
+        placed = False
+        lane_width = _r1(lane["lane_width"])
+        for sheet in sheets:
+            needed = lane_width + (SAW_KERF if sheet["lanes"] else 0.0)
+            if needed > sheet["remaining_x"] + 1e-6:
+                continue
+            position = 0.0 if not sheet["lanes"] else (
+                sheet["lanes"][-1]["t0_strip_position"]
+                + sheet["lanes"][-1]["lane_width"]
+                + SAW_KERF
+            )
+            sheet["lanes"].append({
+                **lane,
+                "source": "T0",
+                "source_board_type": "T0",
+                "t0_strip_position": _r1(position),
+                "stretcher_residual": True,
+            })
+            sheet["remaining_x"] = _r1(sheet["remaining_x"] - needed)
+            placed = True
+            break
+        if not placed:
+            unplaced.extend(lane["parts"])
+    return unplaced
+
+
+def _unplaced_stretcher_issue(part: dict) -> dict:
+    return {
+        "part_id": part.get("part_id", "?"),
+        "cab_id": part.get("cab_id", "?"),
+        "component": part.get("component", "Stretcher"),
+        "Height": part.get("Height"),
+        "Width": part.get("Width"),
+        "color": part.get("color", DEFAULT_BOX_COLOR),
+        "reason": "普通板余量不足；规则不允许开启未满拉条专用板",
+    }
 
 
 def _vertical_lane(
@@ -267,6 +321,8 @@ def _validate_landscape_result(
     board_geometry: list[tuple[dict, float, float]] = []
     scale = T0_WIDTH / BOARD_HEIGHT
     for board in output["boards"]:
+        if board.get("layout_orientation") != LANDSCAPE_ORIENTATION:
+            continue
         position = board.get("t0_strip_position")
         if position is not None:
             board_geometry.append((board, position, board["strip_width"]))
@@ -312,6 +368,7 @@ def run_engine(
     boards: list[dict] = []
     t0_plan_sheets: list[dict] = []
     oversized_parts: list[dict] = []
+    unplaced_stretchers: list[dict] = []
     inventory_used: dict[str, int] = {}
     inventory_shortage: list[dict] = []
     board_type_counts: dict[str, int] = defaultdict(int)
@@ -321,7 +378,9 @@ def run_engine(
 
     for color, color_parts in parts_by_color.items():
         color_inventory = _build_color_inventory(color, inventory_per_color)
-        lanes, color_oversized = build_vertical_lanes(color_parts, color, trim_loss)
+        stretcher_parts = [part for part in color_parts if _is_stretcher(part)]
+        normal_parts = [part for part in color_parts if not _is_stretcher(part)]
+        lanes, color_oversized = build_vertical_lanes(normal_parts, color, trim_loss)
         oversized_parts.extend(color_oversized)
         inventory_lanes, t0_lanes, color_inventory_used = allocate_vertical_lanes(
             lanes,
@@ -344,10 +403,18 @@ def run_engine(
             inventory_used[key] = inventory_used.get(key, 0) + count
 
         t0_board_type = _t0_board_type(color_inventory)
-        stacked_sheets = stack_identical_vertical_sheets(
-            pack_vertical_t0_lanes(t0_lanes, trim_loss),
-            max_stack=MAX_STACK,
+        normal_t0_sheets = pack_vertical_t0_lanes(t0_lanes, trim_loss)
+        full_stretcher_sheets, residual_stretchers = plan_full_stretcher_boards(
+            stretcher_parts, color, trim_loss
         )
+        residual_lanes, residual_oversized = build_vertical_lanes(
+            residual_stretchers, color, trim_loss
+        )
+        oversized_parts.extend(residual_oversized)
+        unplaced_stretchers.extend(
+            _place_lanes_in_normal_sheet_residuals(normal_t0_sheets, residual_lanes)
+        )
+        stacked_sheets = stack_identical_vertical_sheets(normal_t0_sheets, max_stack=MAX_STACK)
         color_physical_t0 = 0
         for sheet in stacked_sheets:
             stack_count = int(sheet.get("t0_sheet_stack", 1))
@@ -393,6 +460,41 @@ def run_engine(
             }
             t0_plan_sheets.append(sheet_entry)
 
+        # Dedicated stretcher sheets are generated only when all eleven
+        # 101.6mm lanes are occupied.  They keep the old portrait layout;
+        # any final partial lane batch was already tried in normal-sheet space.
+        if full_stretcher_sheets:
+            dedicated_sheets = _merge_stackable_t0_sheets(
+                full_stretcher_sheets, max_stack=MAX_STACK
+            )
+            dedicated_pack = _finalize_t0_sheets(
+                dedicated_sheets,
+                color,
+                color_inventory,
+                trim_loss,
+                sheet_index - 1,
+            )
+            _bundle_into_stacks(
+                dedicated_pack["t0_strips"], pattern_prefix=f"VRS-STRETCHER-{color}-"
+            )
+            for sheet_entry in dedicated_pack["t0_sheets"]:
+                sheet_entry["layout_orientation"] = PORTRAIT_ORIENTATION
+                t0_plan_sheets.append(sheet_entry)
+                sheet_index += 1
+            for strip in dedicated_pack["t0_strips"]:
+                board = _board_from_strip(
+                    strip, dedicated_pack["t0_board_type"], "T0", board_index, trim_loss
+                )
+                board["layout_orientation"] = PORTRAIT_ORIENTATION
+                boards.append(board)
+                color_boards.append(board)
+                board_type_counts[dedicated_pack["t0_board_type"]] += 1
+                board_index += 1
+            color_physical_t0 += sum(
+                int(sheet.get("t0_sheet_stack", 1))
+                for sheet in dedicated_pack["t0_sheets"]
+            )
+
         t0_stock = int(color_inventory.get(t0_board_type, {}).get("qty", 0))
         if color_physical_t0 > t0_stock:
             inventory_shortage.append({
@@ -424,8 +526,8 @@ def run_engine(
 
     total_parts_placed = sum(len(board["parts"]) for board in boards)
     total_parts_required = len(parts)
-    total_parts_unmatched = len(oversized_parts)
-    total_physical_t0 = sum(int(sheet["t0_sheet_stack"]) for sheet in t0_plan_sheets)
+    total_parts_unmatched = len(oversized_parts) + len(unplaced_stretchers)
+    total_physical_t0 = sum(int(sheet.get("t0_sheet_stack", 1)) for sheet in t0_plan_sheets)
     total_board_area = (
         total_physical_t0 * BOARD_HEIGHT * T0_WIDTH
         + sum(board["board_area"] for board in boards if board["source"] == "inventory")
@@ -433,7 +535,7 @@ def run_engine(
     total_parts_area = sum(board["parts_total_area"] for board in boards)
     cross_kerf_area = sum(board["kerf_total"] * board["strip_width"] for board in boards)
     rip_kerf_area = sum(
-        sheet["kerf_loss"] * T0_WIDTH * int(sheet["t0_sheet_stack"])
+        sheet["kerf_loss"] * T0_WIDTH * int(sheet.get("t0_sheet_stack", 1))
         for sheet in t0_plan_sheets
     )
     total_waste = max(0.0, total_board_area - total_parts_area - cross_kerf_area - rip_kerf_area)
@@ -474,25 +576,30 @@ def run_engine(
         ),
         "width_rip_count": sum(1 for board in boards if board.get("rip_from") is not None),
         "width_rip_recovered_count": 0,
-        "production_flow": ["rip_vertical_lanes", "stack_cross_cut_lanes"],
+        "production_flow": [
+            "pack_regular_vertical_lanes",
+            "cut_full_dedicated_stretcher_sheets",
+            "place_stretcher_remainder_in_regular_sheet_space",
+        ],
     }
-    if oversized_parts:
+    if oversized_parts or unplaced_stretchers:
         summary["oversized_count"] = len(oversized_parts)
-        summary["warning"] = f"{len(oversized_parts)} parts could not be placed"
+        summary["unplaced_stretcher_count"] = len(unplaced_stretchers)
+        summary["warning"] = f"{total_parts_unmatched} parts could not be placed"
 
     issues = {
         "skipped_rows": [
             {"file": "parts.xlsx", "source": f"Row {row['row']}: {row['reason']}"}
             for row in skipped_rows
         ],
-        "unmatched_parts": [],
+        "unmatched_parts": [_unplaced_stretcher_issue(part) for part in unplaced_stretchers],
         "oversized_parts": [_oversized_issue(part) for part in oversized_parts],
     }
     t0_plan = {
         "t0_sheets_needed": total_physical_t0,
         "t0_sheets": t0_plan_sheets,
         "total_utilization": round(
-            sum(sheet["utilization"] * int(sheet["t0_sheet_stack"]) for sheet in t0_plan_sheets)
+            sum(sheet["utilization"] * int(sheet.get("t0_sheet_stack", 1)) for sheet in t0_plan_sheets)
             / total_physical_t0
             if total_physical_t0 > 0 else 0,
             4,

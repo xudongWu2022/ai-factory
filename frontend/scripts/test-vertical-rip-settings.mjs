@@ -13,6 +13,7 @@ const structureSettingsDeclaration = read("lib/cabinet_structure_settings.d.mts"
 
 assert.ok(actions.includes("\"vertical_rip_stack\""));
 assert.ok(modal.includes('value: "vertical_rip_stack"'));
+assert.ok(!modal.includes('value: "stack_stretcher"'));
 assert.ok(modal.includes("orders.algorithm.verticalRipStack"));
 assert.ok(orders.includes('algorithm === "vertical_rip_stack"'));
 assert.ok(detail.includes('algorithm === "vertical_rip_stack"'));
