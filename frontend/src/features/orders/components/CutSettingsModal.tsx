@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Layers, Package, Ruler, Scissors, Zap } from "lucide-react";
+import { AlertTriangle, Columns3, Layers, Package, Ruler, Scissors, Zap } from "lucide-react";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import {
   CutAlgorithm,
@@ -22,6 +22,7 @@ type AlgorithmOption = {
 const ALGORITHMS: AlgorithmOption[] = [
   { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
   { value: "stack_stretcher", Icon: Ruler, labelKey: "orders.algorithm.stackStretcher" },
+  { value: "vertical_rip_stack", Icon: Columns3, labelKey: "orders.algorithm.verticalRipStack" },
   { value: "efficient", Icon: Zap, labelKey: "orders.algorithm.efficient" },
 ];
 
@@ -127,7 +128,7 @@ export default function CutSettingsModal({
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.algorithm")}
             </div>
-            <div className="grid grid-cols-3 gap-1 rounded-full bg-black/5 p-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-full bg-black/5 p-1">
               {ALGORITHMS.map(({ value, Icon, labelKey }) => (
                 <button
                   key={value}

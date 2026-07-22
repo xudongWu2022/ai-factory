@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, ClipboardList, Database } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, ClipboardList, Database, Columns3 } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, isStackAlgorithm, normalizeCutAlgorithm } from "@/lib/order_actions";
@@ -27,7 +27,7 @@ import { BoardDataView } from "./components/BoardDataView";
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
 const EMPTY_INVENTORY_SHORTAGES: NonNullable<CutResult["summary"]["inventory_shortage"]> = [];
-type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher";
+type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 
 function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | undefined): CutAlgorithm {
   const raw = cutResult?.cut_algorithm
@@ -42,7 +42,9 @@ function cutAlgorithmLabelKey(algorithm: CutAlgorithm) {
     ? "orders.algorithm.stackEfficiency" as const
     : algorithm === "stack_stretcher"
       ? "orders.algorithm.stackStretcher" as const
-      : "orders.algorithm.efficient" as const;
+      : algorithm === "vertical_rip_stack"
+        ? "orders.algorithm.verticalRipStack" as const
+        : "orders.algorithm.efficient" as const;
 }
 
 export default function OrderDetail() {
@@ -84,7 +86,7 @@ export default function OrderDetail() {
   const summary = cutResult?.summary;
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
   const cabinetStructure = resolveCabinetStructure(order, cutResult);
-  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "stack_efficiency" ? Layers : Zap;
+  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "vertical_rip_stack" ? Columns3 : cutAlgorithm === "stack_efficiency" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
   const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
 

@@ -15,12 +15,12 @@ export type CutMode = "inventory_first" | "t0_start";
 // stack_stretcher = stack_efficiency + 拉条专用大板（后端同一个引擎，一个开关）。
 // 判叠切专属 UI 一律用 isStackAlgorithm，别写 === "stack_efficiency" —— 漏一处
 // 就会把新算法的订单当成 efficient，叠切分组显示直接消失。
-export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher";
-export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher"] as const;
+export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
 export const isStackAlgorithm = (algorithm?: string | null): boolean =>
-  algorithm === "stack_efficiency" || algorithm === "stack_stretcher";
+  algorithm === "stack_efficiency" || algorithm === "stack_stretcher" || algorithm === "vertical_rip_stack";
 export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
-  raw === "stack_efficiency" || raw === "stack_stretcher" || raw === "efficient"
+  raw === "stack_efficiency" || raw === "stack_stretcher" || raw === "vertical_rip_stack" || raw === "efficient"
     ? raw
     : "efficient";
 export type CabinetStructure = "v1" | "v2";

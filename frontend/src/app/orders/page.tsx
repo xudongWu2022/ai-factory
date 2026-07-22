@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
-import { UploadCloud, Trash2, AlertOctagon, AlertTriangle, ChevronDown, ChevronUp, Ruler, Zap, Layers } from "lucide-react";
+import { UploadCloud, Trash2, AlertOctagon, AlertTriangle, ChevronDown, ChevronUp, Ruler, Zap, Layers, Columns3 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, submitOrder, isStackAlgorithm, normalizeCutAlgorithm, CutAlgorithm, UploadSettings } from "@/lib/order_actions";
 import { orderDisplayName } from "@/lib/order_display_name";
@@ -40,7 +40,9 @@ function algorithmLabelKey(algorithm: CutAlgorithm) {
     ? "orders.algorithm.stackEfficiency" as const
     : algorithm === "stack_stretcher"
       ? "orders.algorithm.stackStretcher" as const
-      : "orders.algorithm.efficient" as const;
+      : algorithm === "vertical_rip_stack"
+        ? "orders.algorithm.verticalRipStack" as const
+        : "orders.algorithm.efficient" as const;
 }
 
 function orderCabinetStructure(order: Order): "v1" | "v2" {
@@ -419,7 +421,7 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
   const cabStr = order.cabinets_summary || "—";
   const algorithm = orderCutAlgorithm(order);
   const algorithmText = t(algorithmLabelKey(algorithm));
-  const AlgorithmIcon = algorithm === "stack_stretcher" ? Ruler : algorithm === "stack_efficiency" ? Layers : Zap;
+  const AlgorithmIcon = algorithm === "stack_stretcher" ? Ruler : algorithm === "vertical_rip_stack" ? Columns3 : algorithm === "stack_efficiency" ? Layers : Zap;
   const cabinetStructure = orderCabinetStructure(order);
   const cabinetStructureText = t(`orders.cabinetStructure.${cabinetStructure}`);
 
