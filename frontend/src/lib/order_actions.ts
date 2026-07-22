@@ -12,7 +12,17 @@ import {
 } from "@/lib/cabinet_structure_settings.mjs";
 
 export type CutMode = "inventory_first" | "t0_start";
-export type CutAlgorithm = "efficient" | "stack_efficiency";
+// stack_stretcher = stack_efficiency + 拉条专用大板（后端同一个引擎，一个开关）。
+// 判叠切专属 UI 一律用 isStackAlgorithm，别写 === "stack_efficiency" —— 漏一处
+// 就会把新算法的订单当成 efficient，叠切分组显示直接消失。
+export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher";
+export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher"] as const;
+export const isStackAlgorithm = (algorithm?: string | null): boolean =>
+  algorithm === "stack_efficiency" || algorithm === "stack_stretcher";
+export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
+  raw === "stack_efficiency" || raw === "stack_stretcher" || raw === "efficient"
+    ? raw
+    : "efficient";
 export type CabinetStructure = "v1" | "v2";
 
 export { normalizeCabinetStructure, normalizeToeKickHeight } from "@/lib/cabinet_structure_settings.mjs";

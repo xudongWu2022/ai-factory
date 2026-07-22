@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .constants import (
     FALLBACK_T1_BY_WIDTH,
+    RECOVERY_WIDTHS,
     SAW_KERF,
     STANDARD_NARROW,
     STRETCHER_WIDTH,
@@ -47,25 +48,18 @@ def _recovery_cost(widths: list[float], existing_strip_count: int) -> float:
     return sum(widths) + kerfs * SAW_KERF
 
 
-def _choose_recovery_combo(remaining: float, existing_strip_count: int, disabled: bool) -> list[float]:
-    """Greedy capacity recovery: rip 303.8mm + 101.6mm from width residual.
+def _choose_recovery_combo(remaining: float, existing_strip_count: int) -> list[float]:
+    """Greedy full-length recovery from a T0 width residual.
 
-    Iterates widths largest-first. While ``width + (kerf if any prior strip)``
-    fits the remaining budget, append it and decrement. With only two candidate
-    widths (303.8, 101.6), greedy-largest-first is optimal — a 303.8 strip is
-    more valuable as inventory than the ~3 × 101.6 it could be replaced with.
-
-    The ``disabled`` parameter is retained for signature stability; callers
-    pass ``False`` now that 101.6 keeps recoveries useful even next to wide
-    main strips.
+    Iterates RECOVERY_WIDTHS largest-first (608.6 → 303.8). While
+    ``width + (kerf if any prior strip)`` fits the remaining budget, append it
+    and decrement. Runs after stack merging, so one rip pass on a ×N stacked
+    sheet yields N identical strips — near-zero cutting-time cost.
     """
-    if disabled:
-        return []
-
     chosen: list[float] = []
     cnt = existing_strip_count
     budget = remaining
-    for width in (STANDARD_NARROW, STRETCHER_WIDTH):
+    for width in RECOVERY_WIDTHS:
         while True:
             kerf = SAW_KERF if cnt > 0 else 0.0
             cost = width + kerf
@@ -75,6 +69,12 @@ def _choose_recovery_combo(remaining: float, existing_strip_count: int, disabled
             budget -= cost
             cnt += 1
     return chosen
+
+
+def _residual_scrap(remaining: float, existing_strip_count: int) -> float:
+    """Width left over after the best greedy recovery combo (waste-shaping score)."""
+    combo = _choose_recovery_combo(remaining, existing_strip_count)
+    return max(0.0, remaining - _recovery_cost(combo, existing_strip_count))
 
 
 def _t0_strip_source_width(strip: dict) -> float:

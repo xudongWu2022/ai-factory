@@ -129,7 +129,9 @@ def _allocate_strip_sources(
         inventory_remaining[board_type] = avail - take
         remaining = remaining[take:]
 
-    if remaining:
+    # Never rip a lone 101.6 stretcher lane out of a wider T1 board — the
+    # leftover would dwarf the lane. Stretcher lanes ride T0 templates instead.
+    if remaining and not _is_stretcher_width(width):
         for src_width, src_bt, _ in _wider_inventory_widths(width, inventory, inventory_remaining):
             if not remaining:
                 break
@@ -430,7 +432,9 @@ def _best_source_width_sheet(
             peer_count = _sheet_stack_peer_count(sheet, sheets)
             if required_stack_size > 1 and peer_count < required_stack_size:
                 continue
-            candidates.append((score, -peer_count, index, sheet))
+            # Prefer sheets with FEW stack peers: placing a source strip on one
+            # member of an identical-sheet group breaks its ×N merge.
+            candidates.append((score, peer_count, index, sheet))
     if not candidates:
         return None
     return min(candidates, key=lambda row: (row[0], row[1], row[2]))[3]
@@ -742,6 +746,11 @@ def _allocate_stretcher_from_t0_width_residual(
         return allocated
 
     for sheet in sheets:
+        # Never dirty a sheet that belongs to a stackable group: an asymmetric
+        # stretcher lane would split a ×4 stack. Leftover stretchers fall
+        # through to the group-aware standard-strip path instead.
+        if _sheet_stack_peer_count(sheet, sheets) >= 2:
+            continue
         while queue:
             kerf = SAW_KERF if sheet.get("strips") else 0.0
             if sheet["remaining"] < STRETCHER_WIDTH + kerf - 1e-6:

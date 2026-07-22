@@ -1,8 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
-import { UploadCloud, Trash2, AlertOctagon, AlertTriangle, ChevronDown, ChevronUp, Zap, Layers } from "lucide-react";
+import { UploadCloud, Trash2, AlertOctagon, AlertTriangle, ChevronDown, ChevronUp, Ruler, Zap, Layers } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { revertCut, submitOrder, CutAlgorithm, UploadSettings } from "@/lib/order_actions";
+import { revertCut, submitOrder, isStackAlgorithm, normalizeCutAlgorithm, CutAlgorithm, UploadSettings } from "@/lib/order_actions";
 import { orderDisplayName } from "@/lib/order_display_name";
 import CutSettingsModal from "@/features/orders/components/CutSettingsModal";
 import { useRouter } from "next/navigation";
@@ -32,13 +32,15 @@ function orderCutAlgorithm(order: Order): CutAlgorithm {
     || (summary.cut_algorithm as CutAlgorithm | undefined)
     || (uploadSettings.cut_algorithm as CutAlgorithm | undefined)
     || order.cut_algorithm;
-  return raw === "stack_efficiency" ? "stack_efficiency" : "efficient";
+  return normalizeCutAlgorithm(raw);
 }
 
-function algorithmLabelKey(algorithm: CutAlgorithm): "orders.algorithm.stackEfficiency" | "orders.algorithm.efficient" {
+function algorithmLabelKey(algorithm: CutAlgorithm) {
   return algorithm === "stack_efficiency"
-    ? "orders.algorithm.stackEfficiency"
-    : "orders.algorithm.efficient";
+    ? "orders.algorithm.stackEfficiency" as const
+    : algorithm === "stack_stretcher"
+      ? "orders.algorithm.stackStretcher" as const
+      : "orders.algorithm.efficient" as const;
 }
 
 function orderCabinetStructure(order: Order): "v1" | "v2" {
@@ -417,7 +419,7 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
   const cabStr = order.cabinets_summary || "—";
   const algorithm = orderCutAlgorithm(order);
   const algorithmText = t(algorithmLabelKey(algorithm));
-  const AlgorithmIcon = algorithm === "stack_efficiency" ? Layers : Zap;
+  const AlgorithmIcon = algorithm === "stack_stretcher" ? Ruler : algorithm === "stack_efficiency" ? Layers : Zap;
   const cabinetStructure = orderCabinetStructure(order);
   const cabinetStructureText = t(`orders.cabinetStructure.${cabinetStructure}`);
 
@@ -462,7 +464,7 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
         <td className="py-4 px-4 align-middle text-center">
           <span
             className={`inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap ${
-              algorithm === "stack_efficiency"
+              isStackAlgorithm(algorithm)
                 ? "bg-apple-blue/10 text-apple-blue"
                 : "bg-black/[0.05] text-foreground"
             }`}

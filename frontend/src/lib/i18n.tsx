@@ -48,6 +48,7 @@ const translations = {
     "orders.algorithm": "Cut Algorithm",
     "orders.algorithm.efficient": "Efficient Algorithm",
     "orders.algorithm.stackEfficiency": "Stack Efficiency Algorithm",
+    "orders.algorithm.stackStretcher": "Stretcher Board",
     "orders.cutMode": "Cut Start",
     "orders.cutMode.inventory": "T1 Stock",
     "orders.cutMode.t0": "T0 Sheet",
@@ -266,6 +267,7 @@ const translations = {
     "orders.algorithm": "裁切算法",
     "orders.algorithm.efficient": "高效算法",
     "orders.algorithm.stackEfficiency": "叠切效率算法",
+    "orders.algorithm.stackStretcher": "拉条独立板",
     "orders.cutMode": "裁切起点",
     "orders.cutMode.inventory": "T1 库存",
     "orders.cutMode.t0": "T0 原板",
@@ -484,6 +486,7 @@ const translations = {
     "orders.algorithm": "Algoritmo de corte",
     "orders.algorithm.efficient": "Algoritmo eficiente",
     "orders.algorithm.stackEfficiency": "Algoritmo de apilado",
+    "orders.algorithm.stackStretcher": "Placa de tirantes",
     "orders.cutMode": "Inicio de corte",
     "orders.cutMode.inventory": "Stock T1",
     "orders.cutMode.t0": "Hoja T0",
@@ -660,7 +663,7 @@ const translations = {
   }
 };
 
-type TranslationKey = keyof typeof translations.en;
+export type TranslationKey = keyof typeof translations.en;
 
 interface LanguageContextType {
   locale: Locale;
