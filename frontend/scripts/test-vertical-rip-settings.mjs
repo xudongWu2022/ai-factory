@@ -9,6 +9,7 @@ const orders = read("app/orders/page.tsx");
 const detail = read("features/orders/detail/OrderDetailPage.tsx");
 const types = read("features/orders/detail/components/types.ts");
 const i18n = read("lib/i18n.tsx");
+const structureSettingsDeclaration = read("lib/cabinet_structure_settings.d.mts");
 
 assert.ok(actions.includes("\"vertical_rip_stack\""));
 assert.ok(modal.includes("setAlgorithm(\"vertical_rip_stack\")"));
@@ -16,6 +17,11 @@ assert.ok(modal.includes("orders.algorithm.verticalRipStack"));
 assert.ok(orders.includes("raw === \"vertical_rip_stack\""));
 assert.ok(detail.includes("raw === \"vertical_rip_stack\""));
 assert.ok(types.includes("\"vertical_rip_stack\""));
+assert.equal(
+  (structureSettingsDeclaration.match(/"vertical_rip_stack"/g) ?? []).length,
+  2,
+  "cabinet structure settings declaration supports vertical rip for input and payload",
+);
 for (const label of [
   "Vertical Rip Stack Algorithm",
   "纵切叠切算法",
