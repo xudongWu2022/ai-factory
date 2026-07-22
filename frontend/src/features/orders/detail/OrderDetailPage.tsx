@@ -1,10 +1,10 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Zap, ClipboardList, Database } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, ClipboardList, Database } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
-import { revertCut } from "@/lib/order_actions";
+import { revertCut, isStackAlgorithm, normalizeCutAlgorithm } from "@/lib/order_actions";
 import { orderDisplayName as formatOrderDisplayName } from "@/lib/order_display_name";
 import dynamic from "next/dynamic";
 import { useLanguage } from "@/lib/i18n";
@@ -27,20 +27,22 @@ import { BoardDataView } from "./components/BoardDataView";
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
 const EMPTY_INVENTORY_SHORTAGES: NonNullable<CutResult["summary"]["inventory_shortage"]> = [];
-type CutAlgorithm = "efficient" | "stack_efficiency";
+type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher";
 
 function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | undefined): CutAlgorithm {
   const raw = cutResult?.cut_algorithm
     || cutResult?.summary?.cut_algorithm
     || cutResult?.upload_settings?.cut_algorithm
     || order?.cut_algorithm;
-  return raw === "stack_efficiency" ? "stack_efficiency" : "efficient";
+  return normalizeCutAlgorithm(raw);
 }
 
-function cutAlgorithmLabelKey(algorithm: CutAlgorithm): "orders.algorithm.stackEfficiency" | "orders.algorithm.efficient" {
+function cutAlgorithmLabelKey(algorithm: CutAlgorithm) {
   return algorithm === "stack_efficiency"
-    ? "orders.algorithm.stackEfficiency"
-    : "orders.algorithm.efficient";
+    ? "orders.algorithm.stackEfficiency" as const
+    : algorithm === "stack_stretcher"
+      ? "orders.algorithm.stackStretcher" as const
+      : "orders.algorithm.efficient" as const;
 }
 
 export default function OrderDetail() {
@@ -82,7 +84,7 @@ export default function OrderDetail() {
   const summary = cutResult?.summary;
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
   const cabinetStructure = resolveCabinetStructure(order, cutResult);
-  const CutAlgorithmIcon = cutAlgorithm === "stack_efficiency" ? Layers : Zap;
+  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "stack_efficiency" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
   const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
 
@@ -462,7 +464,7 @@ export default function OrderDetail() {
           <div>
             <h1 className="text-[26px] font-semibold tracking-tight">{t("orderDetail.title")} #{orderDisplayName}</h1>
             <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-black/[0.04] px-3 py-1.5 text-[13px] font-semibold text-foreground">
-              <CutAlgorithmIcon size={14} className={cutAlgorithm === "stack_efficiency" ? "text-apple-blue" : "text-apple-gray"} />
+              <CutAlgorithmIcon size={14} className={isStackAlgorithm(cutAlgorithm) ? "text-apple-blue" : "text-apple-gray"} />
               <span className="text-apple-gray">{t("orderDetail.algorithm")}</span>
               <span>{t(cutAlgorithmLabelKey(cutAlgorithm))}</span>
             </div>
@@ -858,8 +860,8 @@ export default function OrderDetail() {
                         onBoardClick={(b) => setSelectedBoard(b)}
                         recoveredStrips={recoveredStrips}
                         patternNumbering={patternNumbering}
-                        stackLookup={cutAlgorithm === "stack_efficiency" ? stackGroups.lookup : undefined}
-                        ripStackLookup={cutAlgorithm === "stack_efficiency" ? t0RipStackGroups.lookup : undefined}
+                        stackLookup={isStackAlgorithm(cutAlgorithm) ? stackGroups.lookup : undefined}
+                        ripStackLookup={isStackAlgorithm(cutAlgorithm) ? t0RipStackGroups.lookup : undefined}
                         t0SheetStack={(sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1}
                       />
                     );

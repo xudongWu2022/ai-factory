@@ -185,7 +185,7 @@ export interface CutResult {
     overall_utilization: number;
     total_waste: number;
     cut_mode?: "inventory_first" | "t0_start";
-    cut_algorithm?: "efficient" | "stack_efficiency";
+    cut_algorithm?: "efficient" | "stack_efficiency" | "stack_stretcher";
     cabinet_structure?: "v1" | "v2";
     config_trim_loss_mm?: number;
     max_stack?: number;
@@ -216,10 +216,10 @@ export interface CutResult {
     reason?: string;
   }>;
   cut_mode?: "inventory_first" | "t0_start";
-  cut_algorithm?: "efficient" | "stack_efficiency";
+  cut_algorithm?: "efficient" | "stack_efficiency" | "stack_stretcher";
   cabinet_structure?: "v1" | "v2";
   upload_settings?: {
-    cut_algorithm?: "efficient" | "stack_efficiency";
+    cut_algorithm?: "efficient" | "stack_efficiency" | "stack_stretcher";
     cut_mode?: "inventory_first" | "t0_start";
     trim_loss_mm?: number;
     cabinet_structure?: "v1" | "v2";
@@ -252,7 +252,7 @@ export interface Order {
   filename?: string | null;
   status: string;
   cut_mode?: "inventory_first" | "t0_start";
-  cut_algorithm?: "efficient" | "stack_efficiency";
+  cut_algorithm?: "efficient" | "stack_efficiency" | "stack_stretcher";
   cabinet_structure?: "v1" | "v2" | null;
   trim_loss_mm?: number;
   cut_result_json: CutResult | null;

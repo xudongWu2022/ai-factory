@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Layers, Package, Scissors, Zap } from "lucide-react";
-import { useLanguage } from "@/lib/i18n";
+import { AlertTriangle, Layers, Package, Ruler, Scissors, Zap } from "lucide-react";
+import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import {
   CutAlgorithm,
   CutMode,
@@ -12,6 +12,18 @@ import {
   normalizeToeKickHeight,
   UploadSettings,
 } from "@/lib/order_actions";
+
+type AlgorithmOption = {
+  value: CutAlgorithm;
+  Icon: React.ComponentType<{ size?: number; className?: string }>;
+  labelKey: TranslationKey;
+};
+
+const ALGORITHMS: AlgorithmOption[] = [
+  { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
+  { value: "stack_stretcher", Icon: Ruler, labelKey: "orders.algorithm.stackStretcher" },
+  { value: "efficient", Icon: Zap, labelKey: "orders.algorithm.efficient" },
+];
 
 interface CutSettingsModalProps {
   filename: string;
@@ -41,7 +53,7 @@ export default function CutSettingsModal({
     setSettings(prev => ({
       ...prev,
       cutAlgorithm,
-      trimLossMm: cutAlgorithm === "stack_efficiency" ? prev.trimLossMm ?? DEFAULT_UPLOAD_SETTINGS.trimLossMm : prev.trimLossMm,
+      trimLossMm: cutAlgorithm === "efficient" ? prev.trimLossMm : prev.trimLossMm ?? DEFAULT_UPLOAD_SETTINGS.trimLossMm,
     }));
   };
   const setCutMode = (cutMode: CutMode) => setSettings(prev => ({ ...prev, cutMode }));
@@ -115,33 +127,23 @@ export default function CutSettingsModal({
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.algorithm")}
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded-full bg-black/5 p-1">
-              <button
-                type="button"
-                aria-pressed={settings.cutAlgorithm === "stack_efficiency"}
-                onClick={() => setAlgorithm("stack_efficiency")}
-                className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap ${
-                  settings.cutAlgorithm === "stack_efficiency"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-apple-gray hover:text-foreground"
-                }`}
-              >
-                <Layers size={14} className="shrink-0" />
-                <span className="truncate">{t("orders.algorithm.stackEfficiency")}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={settings.cutAlgorithm === "efficient"}
-                onClick={() => setAlgorithm("efficient")}
-                className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors whitespace-nowrap ${
-                  settings.cutAlgorithm === "efficient"
-                    ? "bg-white text-foreground shadow-sm"
-                    : "text-apple-gray hover:text-foreground"
-                }`}
-              >
-                <Zap size={14} className="shrink-0" />
-                <span className="truncate">{t("orders.algorithm.efficient")}</span>
-              </button>
+            <div className="grid grid-cols-3 gap-1 rounded-full bg-black/5 p-1">
+              {ALGORITHMS.map(({ value, Icon, labelKey }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={settings.cutAlgorithm === value}
+                  onClick={() => setAlgorithm(value)}
+                  className={`inline-flex min-w-0 items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-[12.5px] font-semibold transition-colors whitespace-nowrap ${
+                    settings.cutAlgorithm === value
+                      ? "bg-white text-foreground shadow-sm"
+                      : "text-apple-gray hover:text-foreground"
+                  }`}
+                >
+                  <Icon size={14} className="shrink-0" />
+                  <span className="truncate">{t(labelKey)}</span>
+                </button>
+              ))}
             </div>
           </div>
 

@@ -9,8 +9,12 @@ This engine prioritizes repeatable stack cuts over raw material utilization:
    standard strips together with matching T1 inventory as one stack pool.
 3. T0 Sheet mode ignores existing T1; standard-width strips cut from T0 serve
    the current order first.
-4. Stretchers are completed from current T1/T0 stock and open T0 residual
-   space; residual material is treated as job waste, not recovery inventory.
+4. Stretchers are ordinary 101.6mm lanes inside template packing — never
+   injected into sheets afterwards — so stacked layers stay identical.
+5. T0 sheets are packed as identical ×4/×2 groups (叠切 by construction);
+   after stacking, remaining sheet width is ripped into standard 608.6/303.8
+   (24"/12") strips and returned as recovered inventory. Only sub-recovery
+   scrap is job waste.
 """
 
 from __future__ import annotations
@@ -27,42 +31,29 @@ from cutting.efficient import (
     load_parts,
 )
 
-from .allocation import (
-    _allocate_strip_sources,
-    _allocate_stretcher_sources,
-)
+from .allocation import _allocate_strip_sources
 from .constants import (
     BOARD_HEIGHT,
     MAX_STACK,
     SAW_KERF,
     T0_WIDTH,
 )
-from .primitives import _cut_width, _is_stretcher_width, _r1, _t0_stock
+from .primitives import _cut_width, _r1, _t0_stock
+from .stretcher_board import plan_stretcher_boards, split_stretchers
 from .strips import (
     _board_from_strip,
     _build_stack_first_strips,
-    _build_stretcher_strips,
+    _orient_parts_for_packing,
     _parts_fit_or_rotate,
     _repack_t0_strips_by_width,
 )
 from .t0_packer import (
     _build_color_inventory,
-    _build_t0_sheet_pack,
+    _build_stacked_t0_sheet_pack,
     _bundle_into_stacks,
     _finalize_t0_sheets,
     _merge_stackable_t0_sheets,
 )
-
-
-def _sheet_stack_context(sheet: dict) -> str:
-    signature = []
-    for strip in sheet.get("strips", []):
-        if strip.get("t0_source_strip_secondary"):
-            continue
-        if _is_stretcher_width(strip.get("strip_width", 0)):
-            continue
-        signature.append(f"{_r1(strip.get('strip_width', 0))}:{strip.get('pattern_key', '')}")
-    return "|".join(signature)
 
 
 def _physical_t0_count(sheets: list[dict]) -> int:
@@ -144,12 +135,20 @@ def _collect_board_waste_candidates(boards: list[dict], color: str) -> list[dict
     return candidates
 
 
-def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int) -> dict:
-    main_parts = [part for part in parts if not _is_stretcher_width(_cut_width(part))]
-    stretcher_parts = [part for part in parts if _is_stretcher_width(_cut_width(part))]
-
+def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = False) -> dict:
+    # stretcher_board=False（默认）：拉条是普通 101.6 车道，和其他宽度一样进模板
+    # 装板，所以叠起来的每一层都完全相同。事后往余量里注入会打散 sheet 签名、
+    # 把 ×4 组悄悄拆成 ×2/×1 —— 那是老流程踩过的坑。
+    #
+    # stretcher_board=True：拉条改走专用大板（见 stretcher_board.py）。混排时
+    # 每根都要单独开一条 101.6 车道、吃掉 106.6mm 板宽并打断主板图案。数量不够
+    # 开满一张专用板时 split_stretchers 原样退回上面那条路径。
+    stretcher_parts: list[dict] = []
+    if stretcher_board:
+        stretcher_parts, parts = split_stretchers(parts, trim_loss)
+    parts = _orient_parts_for_packing(parts, trim_loss)
     parts_by_width: dict[float, list[dict]] = defaultdict(list)
-    for part in main_parts:
+    for part in parts:
         parts_by_width[_r1(_cut_width(part))].append(part)
 
     inventory_strips: list[tuple[dict, str]] = []
@@ -180,55 +179,37 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
         t0_candidate_strips.extend(t0_extra)
 
     t0_candidate_strips = _repack_t0_strips_by_width(t0_candidate_strips, color, trim_loss)
-    sheets = _build_t0_sheet_pack(t0_candidate_strips, trim_loss)
-
-    if stretcher_parts:
-        stretcher_strips = _build_stretcher_strips(stretcher_parts, color, trim_loss)
-        stretcher_inventory, _, unplaced_stretchers = _allocate_stretcher_sources(
-            stretcher_strips,
-            sheets,
-            color,
-            inventory,
-            force_t0_start=force_t0_start,
-            trim_loss=trim_loss,
-            used_inventory=used_inventory,
-            inventory_remaining=inventory_remaining,
-        )
-        inventory_strips.extend(stretcher_inventory)
-    else:
-        unplaced_stretchers = []
-
-    inventory_only_strips = [s for s, _ in inventory_strips]
+    sheets = _build_stacked_t0_sheet_pack(t0_candidate_strips, trim_loss)
+    # 拉条专用板：全板等宽 101.6，锁步 ×4 排车道。放在合并前，两张图案相同的
+    # 拉条板还能再叠成 ×2。
+    sheets.extend(plan_stretcher_boards(stretcher_parts, color, trim_loss))
+    unplaced_stretchers: list[dict] = []
 
     # ── T0 sheet stacking (叠切): merge sheets with identical rip patterns ──
     sheets = _merge_stackable_t0_sheets(sheets, max_stack=MAX_STACK)
 
+    # Secondary stacking (次级叠切), two mechanisms that compose:
+    # 1. 并排联组 — the packer co-places same-cut-signature lanes side-by-side
+    #    on one template, so they rip together and cross-cut under ONE input.
+    # 2. CROSS_BATCH_STACKING — leftovers that could not be co-placed pool by
+    #    cut signature ACROSS sheet groups at bundle time (×2 sheet's pair +
+    #    ×1 sheet's strip → one ×3 input sequence). Opportunistic: sheet-major
+    #    sort keeps rip batches together, only remainders mix.
+    # 拉条条料自带 stack_context_key(`stretcher-<color>`)，不要被板号覆盖 ——
+    # 剖完的 101.6 条要跨板收拢同图案的一起横切，那正是 ×4 并排联组的来源。
     t0_all_strips = []
-    for sheet in sheets:
-        t0_all_strips.extend(sheet["strips"])
-        for layer_strips in sheet.get("t0_stacked_layers", []):
-            t0_all_strips.extend(layer_strips)
     for sheet_idx, sheet in enumerate(sheets):
-        sheet_signature_context = _sheet_stack_context(sheet)
-        sheet_instance_context = f"t0-{sheet_idx:04d}"
-        for strip in sheet.get("strips", []):
-            if strip.get("t0_source_strip_secondary"):
-                continue
-            if _is_stretcher_width(strip.get("strip_width", 0)):
-                strip["stack_context_key"] = sheet_signature_context
-            else:
-                strip["stack_context_key"] = sheet_instance_context
+        sheet_context = f"t0-{sheet_idx:04d}"
+        for strip in sheet["strips"]:
+            strip["stack_context_key"] = strip.get("stack_context_key") or sheet_context
+            t0_all_strips.append(strip)
         for layer_strips in sheet.get("t0_stacked_layers", []):
             for strip in layer_strips:
-                if strip.get("t0_source_strip_secondary"):
-                    continue
-                if _is_stretcher_width(strip.get("strip_width", 0)):
-                    strip["stack_context_key"] = sheet_signature_context
-                else:
-                    strip["stack_context_key"] = sheet_instance_context
+                strip["stack_context_key"] = strip.get("stack_context_key") or sheet_context
+                t0_all_strips.append(strip)
     t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
     recovery_cutting_boards: list[dict] = []
-    recovered_inventory: list[dict] = []
+    recovered_inventory: list[dict] = list(t0_pack.get("recovered_inventory", []))
     waste_blocks: list[dict] = []
     inventory_only_strips = [s for s, _ in inventory_strips]
     _bundle_into_stacks(inventory_only_strips, pattern_prefix=f"INV-{color}-")
@@ -278,12 +259,14 @@ def run_engine(
     cabinet_breakdown: dict | None = None,
     force_t0_start: bool = False,
     trim_loss_mm: float = 5,
+    stretcher_board: bool = False,
 ):
     print("=" * 60)
     print("  Stack Efficiency Cutting Engine")
     print("=" * 60)
     print(f"  Mode: {'T0 Sheet' if force_t0_start else 'T1 Stock'}")
     print(f"  Trim: {trim_loss_mm:g}mm | Saw kerf: {SAW_KERF:g}mm | Max stack: {MAX_STACK}")
+    print(f"  Stretcher: {'dedicated board' if stretcher_board else 'ordinary 101.6 lane'}")
 
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
@@ -318,6 +301,7 @@ def run_engine(
             force_t0_start=force_t0_start,
             trim_loss=trim_loss,
             t0_id_offset=t0_id_offset,
+            stretcher_board=stretcher_board,
         )
         all_boards.extend(partial["boards"])
         all_t0_sheets.extend(partial["t0_sheets"])
@@ -460,6 +444,10 @@ def run_engine(
         "config_saw_kerf_mm": SAW_KERF,
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
         "cut_algorithm": "stack_efficiency",
+        "stretcher_board": stretcher_board,
+        "stretcher_boards_used": sum(
+            1 for sheet in all_t0_sheets if sheet.get("stretcher_board")
+        ),
         "max_stack": MAX_STACK,
         "stack_groups": len(distinct_stack_groups),
         "stack_passes": len(distinct_stack_groups),
@@ -467,11 +455,9 @@ def run_engine(
         "width_rip_count": width_rip_count,
         "width_rip_recovered_count": width_rip_recovered_count,
         "production_flow": [
-            "rip_t0_standard_strips",
-            "stack_length_cut_standard_pool",
-            "cut_nonstandard_t0_strips",
-            "collect_recovery_boards",
-            "cut_stretchers_from_recovery_boards",
+            "rip_t0_template_strips_incl_stretcher_lanes",
+            "stack_length_cut_per_sheet_group",
+            "rip_recovery_608_304_strips",
         ],
     }
     if total_oversized:

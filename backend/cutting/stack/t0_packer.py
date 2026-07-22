@@ -13,13 +13,22 @@ from typing import Any
 
 from .constants import (
     BOARD_HEIGHT,
+    CROSS_BATCH_STACKING,
+    CROSS_WIDTH_STACKING,
+    FALLBACK_T1_BY_WIDTH,
     SAW_KERF,
     STACK_PREFERENCE,
     STANDARD_NARROW,
     T0_WIDTH,
 )
-from .primitives import _r1, _t0_board_type
-from .recovery import _t0_strip_consumed_width, _t0_strip_source_width
+from .primitives import _cut_length, _r1, _t0_board_type
+from .recovery import (
+    _choose_recovery_combo,
+    _recovery_cost,
+    _residual_scrap,
+    _t0_strip_consumed_width,
+    _t0_strip_source_width,
+)
 
 from cutting.efficient import DEFAULT_BOX_COLOR
 
@@ -60,6 +69,149 @@ def _build_t0_sheet_pack(strips: list[dict], trim_loss: float) -> list[dict]:
             "next_x": source_width + SAW_KERF,
             "strips": [{**strip, "x_position": 0.0}],
         })
+    return sheets
+
+
+def _build_stacked_t0_sheet_pack(strips: list[dict], trim_loss: float) -> list[dict]:
+    """Pack strips onto T0 sheets in identical ×4/×3/×2 groups (叠切优先).
+
+    Same-``pattern_key`` strips are bundled 4/3/2/1 (STACK_PREFERENCE). Each
+    bundle of multiplicity ``m`` occupies one slot on an ``m``-layer template
+    sheet; every template is emitted as ``m`` contiguous physical sheets with
+    identical strip layouts, so ``_merge_stackable_t0_sheets`` merges them into
+    a ×m stack by construction instead of by FFD coincidence.
+
+    Template placement is best-fit on consumed width, scored by the scrap that
+    would remain after ripping RECOVERY_WIDTHS (608.6/303.8) from the residual —
+    residuals are shaped toward recoverable 24"/12" strips, away from the
+    90–308mm dead zone.
+
+    Sparse-template demotion (拆稀疏叠切): a high-multiplicity template whose
+    residual could host a pending lower-multiplicity bundle is split (4→2+2,
+    3→2+1, 2→1+1) and re-packed densely with those bundles. Cross-cut
+    stacking is unaffected — the split strips still bundle back into one ×4
+    stack via the global cut-signature pool — so this trades a rip setup for
+    parts-first sheet fill (零件 > 回收 > 废料).
+    """
+    usable_width = T0_WIDTH - 2 * trim_loss
+
+    by_pattern: dict[str, list[dict]] = defaultdict(list)
+    for strip in strips:
+        by_pattern[str(strip.get("pattern_key", ""))].append(strip)
+
+    pools: dict[int, list[list[dict]]] = defaultdict(list)
+    for pattern in sorted(by_pattern.keys()):
+        group = by_pattern[pattern]
+        cursor = 0
+        for size in STACK_PREFERENCE:
+            while len(group) - cursor >= size:
+                pools[size].append(group[cursor:cursor + size])
+                cursor += size
+
+    def pack_units(units: list[list[list[dict]]]) -> list[dict]:
+        templates: list[dict] = []
+        for unit in units:
+            width = sum(_t0_strip_consumed_width(b[0]) for b in unit) \
+                + max(0, len(unit) - 1) * SAW_KERF
+            best: tuple[tuple[float, float], dict] | None = None
+            for template in templates:
+                needed = width + (SAW_KERF if template["bundles"] else 0)
+                if template["remaining"] < needed - 1e-6:
+                    continue
+                after = template["remaining"] - needed
+                score = (_residual_scrap(after, len(template["bundles"]) + len(unit)), after)
+                if best is None or score < best[0]:
+                    best = (score, template)
+            if best is not None:
+                template = best[1]
+                template["remaining"] -= width + (SAW_KERF if template["bundles"] else 0)
+                template["bundles"].extend(unit)
+            else:
+                templates.append({
+                    "remaining": usable_width - width,
+                    "bundles": list(unit),
+                })
+        return templates
+
+    def build_units(bundles: list[list[dict]]) -> list[list[list[dict]]]:
+        """Fuse same-cut-signature bundles into side-by-side units (并排联组).
+
+        Lanes with identical length sequences placed adjacently on ONE
+        template come off the rip together and cross-cut side-by-side with a
+        single machine input — no cross-batch strip collection. A unit is a
+        list of bundles packed atomically; width capped at the usable sheet.
+        """
+        if not CROSS_WIDTH_STACKING:
+            return [[bundle] for bundle in bundles]
+        by_sig: dict[str, list[list[dict]]] = defaultdict(list)
+        for bundle in bundles:
+            by_sig[_strip_cut_signature(bundle[0])].append(bundle)
+        units: list[list[list[dict]]] = []
+        for sig in sorted(by_sig.keys()):
+            group = sorted(by_sig[sig], key=lambda b: -_t0_strip_consumed_width(b[0]))
+            current: list[list[dict]] = []
+            current_width = 0.0
+            for bundle in group:
+                width = _t0_strip_consumed_width(bundle[0])
+                added = width + (SAW_KERF if current else 0)
+                if current and current_width + added > usable_width + 1e-6:
+                    units.append(current)
+                    current, current_width = [bundle], width
+                else:
+                    current.append(bundle)
+                    current_width += added
+            if current:
+                units.append(current)
+        return units
+
+    def unit_width(unit: list[list[dict]]) -> float:
+        return sum(_t0_strip_consumed_width(bundle[0]) for bundle in unit) \
+            + max(0, len(unit) - 1) * SAW_KERF
+
+    sheets: list[dict] = []
+    for multiplicity in (4, 3, 2, 1):
+        bundles = pools.get(multiplicity) or []
+        if not bundles:
+            continue
+        units = build_units(bundles)
+        units.sort(key=lambda unit: (
+            -unit_width(unit),
+            str(unit[0][0].get("pattern_key", "")),
+        ))
+        templates = pack_units(units)
+
+        if multiplicity > 1:
+            pending_widths = [
+                _t0_strip_consumed_width(bundle[0])
+                for lower in range(1, multiplicity)
+                for bundle in pools.get(lower, [])
+            ]
+            min_pending = min(pending_widths) if pending_widths else None
+            if min_pending is not None:
+                kept: list[dict] = []
+                upper = (multiplicity + 1) // 2
+                for template in templates:
+                    if template["remaining"] >= min_pending + SAW_KERF - 1e-6:
+                        for bundle in template["bundles"]:
+                            pools[upper].append(bundle[:upper])
+                            pools[multiplicity - upper].append(bundle[upper:])
+                    else:
+                        kept.append(template)
+                templates = kept
+
+        for template in templates:
+            for layer in range(multiplicity):
+                layer_strips: list[dict] = []
+                next_x = 0.0
+                for bundle in template["bundles"]:
+                    strip = bundle[layer]
+                    layer_strips.append({**strip, "x_position": round(next_x, 1)})
+                    next_x += _t0_strip_consumed_width(strip) + SAW_KERF
+                sheets.append({
+                    "remaining": template["remaining"],
+                    "next_x": next_x,
+                    "strips": layer_strips,
+                })
     return sheets
 
 
@@ -169,6 +321,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
     t0_board_type = _t0_board_type(inventory)
 
     t0_sheets = []
+    recovered_inventory: list[dict] = []
     # Track how many physical T0 sheets each entry consumes for correct
     # sheet_id assignment (stacked entries consume >1 raw sheet).
     physical_sheet_counter = 0
@@ -181,6 +334,34 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
         # -- primary layer strips (representative pattern) --
         order_strips = sheet["strips"]
         order_cut_items = sum(0 if strip.get("t0_source_strip_secondary") else 1 for strip in order_strips)
+
+        # ── width-residual recovery (after stacking): rip 608.6/303.8 strips ──
+        # One extra rip pass per stacked group; a ×N stack yields N strips/lane.
+        recovery_widths = _choose_recovery_combo(sheet["remaining"], order_cut_items)
+        final_remaining = max(0.0, sheet["remaining"] - _recovery_cost(recovery_widths, order_cut_items))
+        recovered_strips = []
+        for rec_idx, rec_width in enumerate(recovery_widths):
+            rec_board_type = FALLBACK_T1_BY_WIDTH.get(rec_width, f"T1-{rec_width}x2438.4")
+            recovered_strips.append({
+                "width": rec_width,
+                "board_type": rec_board_type,
+                "type": rec_board_type,
+                "label": f"回收{rec_board_type}",
+            })
+            for layer in range(stack_count):
+                recovered_inventory.append({
+                    "id": f"REC-{sheet_id}-{rec_idx + 1}-L{layer + 1}",
+                    "width": rec_width,
+                    "length": BOARD_HEIGHT,
+                    "board_type": rec_board_type,
+                    "type": rec_board_type,
+                    "label": f"回收{rec_board_type}",
+                    "color": color,
+                    "source": "T0",
+                    "origin": "t0_width_residual",
+                    "source_sheet_id": sheet_id,
+                })
+
         all_strips_info = [
             {"strip_width": strip["strip_width"], "strip_index": idx}
             for idx, strip in enumerate(order_strips)
@@ -191,7 +372,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
             strip["t0_strip_position"] = strip["x_position"]
             strip["t0_total_strips_on_sheet"] = len(order_strips)
             strip["t0_all_strips"] = all_strips_info
-            strip["t0_remaining_width"] = round(max(sheet["remaining"], 0), 1)
+            strip["t0_remaining_width"] = round(final_remaining, 1)
 
         # Stamp stacked-layer strips with the same sheet_id so the frontend
         # renders them as part of the same T0 sheet group.
@@ -203,12 +384,13 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
                 strip["t0_strip_position"] = strip.get("x_position", 0.0)
                 strip["t0_total_strips_on_sheet"] = len(order_strips)
                 strip["t0_all_strips"] = all_strips_info
-                strip["t0_remaining_width"] = round(max(sheet["remaining"], 0), 1)
+                strip["t0_remaining_width"] = round(final_remaining, 1)
 
         order_width = sum(_t0_strip_consumed_width(strip) for strip in order_strips)
         total_cut_items = order_cut_items
         kerf_loss = max(0, total_cut_items - 1) * SAW_KERF
-        utilization = order_width * BOARD_HEIGHT / (T0_WIDTH * BOARD_HEIGHT)
+        recovered_width = sum(recovery_widths)
+        utilization = (order_width + recovered_width) * BOARD_HEIGHT / (T0_WIDTH * BOARD_HEIGHT)
 
         sheet_entry: dict[str, Any] = {
             "sheet_id": sheet_id,
@@ -237,13 +419,17 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
             "strips_total_width": round(order_width, 1),
             "kerf_loss": round(kerf_loss, 1),
             "trim_loss": trim_loss,
-            "waste_width": round(max(sheet["remaining"], 0), 1),
-            "remaining_width": round(max(sheet["remaining"], 0), 1),
+            "waste_width": round(final_remaining, 1),
+            "remaining_width": round(final_remaining, 1),
             "utilization": round(utilization, 4),
-            "recovered_strips": [],
+            "recovered_strips": recovered_strips,
         }
         if stack_count > 1:
             sheet_entry["t0_sheet_stack"] = stack_count
+        # 拉条专用板：全板等宽，纵剖是「一个输入值切 N 道」而不是 N 个输入值。
+        if sheet.get("stretcher_board"):
+            sheet_entry["stretcher_board"] = True
+            sheet_entry["uniform_rip"] = sheet.get("uniform_rip")
         t0_sheets.append(sheet_entry)
 
     # Collect ALL strips: primary + stacked layers
@@ -257,6 +443,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
         "t0_board_type": t0_board_type,
         "t0_sheets": t0_sheets,
         "t0_strips": all_t0_strips,
+        "recovered_inventory": recovered_inventory,
         "recovery_candidates": [],
     }
 
@@ -283,36 +470,98 @@ def _build_color_inventory(color: str, inventory_per_color: dict) -> dict:
     return color_inventory
 
 
-def _bundle_into_stacks(strips: list[dict], pattern_prefix: str = "") -> list[dict]:
-    """Bundle identical-pattern strips into stacks of size 4, 2, or 1 (even-bias).
+def _strip_cut_signature(strip: dict) -> str:
+    """Cross-cut identity: trim mode + the exact length sequence of the cuts.
 
-    Strips with the same `pattern_key` are grouped; each group is decomposed
-    largest-first using STACK_PREFERENCE. Each strip receives `stack_group_id`,
-    `stack_size`, and `stack_layer` in place. Returns the strips in the order
-    they were assigned (deterministic).
+    Width is deliberately excluded — the saw carriage cuts through the whole
+    stack at the same positions, so strips of different widths stack together
+    as long as they align at the fence and share the trim mode.
     """
-    by_pattern: dict[str, list[dict]] = defaultdict(list)
-    for strip in strips:
-        context = strip.get("stack_context_key", "")
-        by_pattern[f"{context}||{strip.get('pattern_key', '')}"].append(strip)
+    lengths = "+".join(str(_r1(_cut_length(part))) for part in strip.get("parts", []))
+    return f"{int(bool(strip.get('no_trim')))}|{lengths}"
+
+
+def _bundle_into_stacks(strips: list[dict], pattern_prefix: str = "") -> list[dict]:
+    """Group strips into cross-cut series with two physically distinct axes.
+
+    并排 (gang, horizontal): lanes ripped from the SAME sheet group with the
+    same cut signature lie side by side and pass the saw together — widths
+    may differ (CROSS_WIDTH_STACKING). This is one unit.
+
+    叠 (pile, vertical): units stack on top of each other ONLY when they are
+    完全一样 — same signature AND same lane-width structure — because a
+    mixed-width pile is stepped and cannot be cut. CROSS_BATCH_STACKING
+    merges such identical units across sheet groups (a ×1 sheet's strip
+    joins a ×2 group's pair → ×3 layers), capped at MAX_STACK layers.
+
+    Each strip receives `stack_group_id`, `stack_size` (total strips),
+    `stack_layers` (pile height), `stack_gang` (lanes per layer),
+    `stack_layer`, and `stack_mixed_width` (gang mixes widths) in place.
+    """
+    units: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for idx, strip in enumerate(strips):
+        if strip.get("t0_sheet_id"):
+            context = str(strip.get("stack_context_key") or strip.get("t0_sheet_id"))
+        else:
+            context = f"inv-{idx}"  # loose stock strips: one unit each
+        if CROSS_WIDTH_STACKING:
+            sig = _strip_cut_signature(strip)
+        else:
+            sig = str(strip.get("pattern_key", ""))
+        units[(context, sig)].append(strip)
+
+    def unit_meta(group: list[dict]) -> tuple[int, tuple[float, ...], bool]:
+        positions: dict[float, list[dict]] = defaultdict(list)
+        for strip in group:
+            positions[_r1(strip.get("t0_strip_position", 0) or 0)].append(strip)
+        layer_counts = {len(bucket) for bucket in positions.values()}
+        layers = max(layer_counts)
+        structure = tuple(sorted(_r1(bucket[0]["strip_width"]) for bucket in positions.values()))
+        return layers, structure, len(layer_counts) == 1
+
+    # Pool identical units (same signature + same lane-width structure) for
+    # vertical merging; irregular units stay alone.
+    pools: dict[tuple[str, tuple[float, ...]], list[tuple[str, list[dict], int]]] = defaultdict(list)
+    solo: list[tuple[str, list[dict], int, tuple[float, ...]]] = []
+    for (context, sig), group in sorted(units.items()):
+        group.sort(key=lambda strip: (
+            str(strip.get("t0_sheet_id", "")),
+            _r1(strip.get("t0_strip_position", 0) or 0),
+        ))
+        layers, structure, uniform = unit_meta(group)
+        if CROSS_BATCH_STACKING and uniform:
+            pools[(sig, structure)].append((context, group, layers))
+        else:
+            solo.append((context, group, layers, structure))
+
+    merged_groups: list[tuple[list[dict], int, tuple[float, ...]]] = []
+    for (sig, structure), pool in sorted(pools.items()):
+        current: list[dict] = []
+        current_layers = 0
+        for _, group, layers in pool:
+            if current and current_layers + layers > max(STACK_PREFERENCE):
+                merged_groups.append((current, current_layers, structure))
+                current, current_layers = [], 0
+            current.extend(group)
+            current_layers += layers
+        if current:
+            merged_groups.append((current, current_layers, structure))
+    for _, group, layers, structure in solo:
+        merged_groups.append((group, layers, structure))
 
     bundled: list[dict] = []
-    for pattern in sorted(by_pattern.keys()):
-        group = by_pattern[pattern]
-        cursor = 0
-        stack_idx = 0
-        n = len(group)
-        for size in STACK_PREFERENCE:
-            while n - cursor >= size:
-                tag = f"{pattern_prefix}{pattern}|{stack_idx:02d}"
-                stack_id = f"S-{tag}"
-                for layer in range(size):
-                    strip = group[cursor + layer]
-                    strip["stack_group_id"] = stack_id
-                    strip["stack_size"] = size
-                    strip["stack_layer"] = layer
-                    strip["stack_pattern_key"] = strip.get("pattern_key", pattern)
-                    bundled.append(strip)
-                stack_idx += 1
-                cursor += size
+    for stack_idx, (group, layers, structure) in enumerate(merged_groups):
+        sample = group[0]
+        stack_id = f"S-{pattern_prefix}{sample.get('pattern_key', '')}|{stack_idx:03d}"
+        mixed = len(set(structure)) > 1
+        for layer, strip in enumerate(group):
+            strip["stack_group_id"] = stack_id
+            strip["stack_size"] = len(group)
+            strip["stack_layers"] = layers
+            strip["stack_gang"] = len(structure)
+            strip["stack_layer"] = layer
+            strip["stack_pattern_key"] = strip.get("pattern_key", "")
+            if mixed:
+                strip["stack_mixed_width"] = True
+            bundled.append(strip)
     return bundled

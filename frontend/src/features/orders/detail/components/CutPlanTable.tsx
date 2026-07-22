@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef } from "react";
 import { Printer } from "lucide-react";
+import { isStackAlgorithm } from "@/lib/order_actions";
 import type { Board, CutResult, RecoveryCuttingBoard, WasteBlock } from "./types";
 import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, parseBoardDims } from "./utils";
 import { T0SheetCard } from "./T0SheetCard";
@@ -713,7 +714,7 @@ function t0WidthGroupsForSheet(sheet: CutPlanT0Sheet, boards: Board[]): WidthGro
 }
 
 function isStackEfficiencyResult(cutResult?: CutResult | null) {
-  return (cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm) === "stack_efficiency";
+  return isStackAlgorithm(cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm);
 }
 
 function productionLengthBoardType(board: Board, mergeStandardPool: boolean) {

@@ -338,6 +338,8 @@ def process_order(order: dict):
         cut_mode = _order_setting(order, upload_settings, "cut_mode", "t0_start")
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
+        # stack_stretcher = stack_efficiency + 拉条专用大板，共用同一个引擎和设置项。
+        is_stack = cut_algorithm in ("stack_efficiency", "stack_stretcher")
         raw_trim_loss = _order_setting(order, upload_settings, "trim_loss_mm")
         trim_loss_mm = float(5 if raw_trim_loss is None else raw_trim_loss)
         if force_t0_start:
@@ -356,8 +358,12 @@ def process_order(order: dict):
                     "total_waste": 0,
                 },
             }
-        elif cut_algorithm == "stack_efficiency":
-            print(f"  🟦 Algorithm: Stack Efficiency (trim={trim_loss_mm:g}mm)")
+        elif is_stack:
+            # 同一个引擎，差别只有拉条走不走专用大板。分成两个可选算法是为了
+            # 同一单能跑两遍对比，不是两套代码。
+            stretcher_board = cut_algorithm == "stack_stretcher"
+            label = "Stack Efficiency" + (" + Stretcher Board" if stretcher_board else "")
+            print(f"  🟦 Algorithm: {label} (trim={trim_loss_mm:g}mm)")
             from cutting.stack import run_engine as run_stack_engine
             result = run_stack_engine(
                 parts_path=parts_path,
@@ -365,6 +371,7 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
                 trim_loss_mm=trim_loss_mm,
+                stretcher_board=stretcher_board,
             )
         else:
             print("  🟩 Algorithm: Efficient (existing engine config)")
@@ -396,7 +403,7 @@ def process_order(order: dict):
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
         result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm
-        if cut_algorithm == "stack_efficiency":
+        if is_stack:
             result["summary"]["config_trim_loss_mm"] = trim_loss_mm
 
         update_progress(95, "生成最终排版报告...")
@@ -453,7 +460,7 @@ def process_order(order: dict):
             "cut_algorithm": cut_algorithm,
             "cabinet_structure": cabinet_structure,
             "toe_kick_height_mm": toe_kick_height_mm,
-            "trim_loss_mm": trim_loss_mm if cut_algorithm == "stack_efficiency" else order.get("trim_loss_mm"),
+            "trim_loss_mm": trim_loss_mm if is_stack else order.get("trim_loss_mm"),
             "completed_at": datetime.now().isoformat(),
         }
         try:
