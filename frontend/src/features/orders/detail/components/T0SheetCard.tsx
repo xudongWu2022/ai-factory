@@ -109,7 +109,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
 
 
       <div className="flex justify-center pt-1">
-        <div className="w-full max-w-[340px]">
+        <div className={`w-full ${isLandscape ? "max-w-[560px]" : "max-w-[340px]"}`}>
           <div className="flex items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
             <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
@@ -123,7 +123,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
 
           <div className="flex items-center gap-2">
             <div
-              className={`relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
+              className={`relative w-full ${isLandscape ? "" : "min-h-[360px] max-h-[520px]"} rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
               style={{ backgroundImage: wastePattern, aspectRatio: sheetAspect }}
             >
               {!hideDirectionArrow && <div className="absolute left-[-26px] top-1/2 -translate-y-1/2 z-10 pointer-events-none">

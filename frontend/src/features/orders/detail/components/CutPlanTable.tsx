@@ -1777,7 +1777,7 @@ function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | und
     });
 
     return { rawBlocks, stockBlocks };
-  }, [boards, cutResult?.summary?.config_trim_loss_mm, lc.cutLength, lc.cutWidth, lc.lengthCut, lc.rawSheets, lc.sheets, lc.strips, lc.widthCut, localeKey, mergeStandardPool, t0Sheets]);
+  }, [boards, cutResult?.summary?.config_trim_loss_mm, isVerticalRip, lc.cutLength, lc.cutWidth, lc.lengthCut, lc.rawSheets, lc.sheets, lc.strips, lc.widthCut, localeKey, mergeStandardPool, t0Sheets]);
 
   const recoveryBlocks = useMemo(
     () => buildRecoveryBlocks(cutResult?.recovery_cutting_boards || [], localeKey),
@@ -2487,7 +2487,7 @@ export function CutPlanTable({
     });
 
     return { rawBlocks, stockBlocks };
-	  }, [boards, cutResult?.summary?.config_trim_loss_mm, lc.cutLength, lc.cutWidth, lc.lengthCut, lc.rawSheets, lc.sheets, lc.strips, lc.widthCut, localeKey, mergeStandardPool, t0Sheets]);
+	  }, [boards, cutResult?.summary?.config_trim_loss_mm, isVerticalRip, lc.cutLength, lc.cutWidth, lc.lengthCut, lc.rawSheets, lc.sheets, lc.strips, lc.widthCut, localeKey, mergeStandardPool, t0Sheets]);
 
   const recoveryBlocks = useMemo(
     () => buildRecoveryBlocks(cutResult?.recovery_cutting_boards || [], localeKey),

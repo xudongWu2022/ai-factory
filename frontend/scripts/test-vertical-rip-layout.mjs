@@ -8,6 +8,7 @@ const detail = fs.readFileSync(new URL("../src/features/orders/detail/OrderDetai
 assert.ok(card.includes("layoutOrientation"));
 assert.ok(card.includes("isLandscape ? T0_BOARD_HEIGHT : T0_FULL_WIDTH"));
 assert.ok(card.includes("isLandscape ? partWidth : partLen"));
+assert.ok(card.includes('isLandscape ? "max-w-[560px]" : "max-w-[340px]"'));
 assert.ok(table.includes("function isVerticalRipResult"));
 assert.ok(table.includes('isVerticalRip ? "landscape_long_axis"'));
 assert.ok(table.includes('isVerticalRip ? "" : "-rotate-90 origin-center"'));
