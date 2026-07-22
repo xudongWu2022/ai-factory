@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const card = fs.readFileSync(new URL("../src/features/orders/detail/components/T0SheetCard.tsx", import.meta.url), "utf8");
+const table = fs.readFileSync(new URL("../src/features/orders/detail/components/CutPlanTable.tsx", import.meta.url), "utf8");
+const detail = fs.readFileSync(new URL("../src/features/orders/detail/OrderDetailPage.tsx", import.meta.url), "utf8");
+
+assert.ok(card.includes("layoutOrientation"));
+assert.ok(card.includes("isLandscape ? T0_BOARD_HEIGHT : T0_FULL_WIDTH"));
+assert.ok(card.includes("isLandscape ? partWidth : partLen"));
+assert.ok(table.includes("function isVerticalRipResult"));
+assert.ok(table.includes('isVerticalRip ? "landscape_long_axis"'));
+assert.ok(table.includes('isVerticalRip ? "" : "-rotate-90 origin-center"'));
+assert.ok(detail.includes("layout_orientation"));
+
+console.log("Vertical rip landscape layout: enabled");

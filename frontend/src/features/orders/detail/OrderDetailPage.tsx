@@ -864,6 +864,7 @@ export default function OrderDetail() {
                         patternNumbering={patternNumbering}
                         stackLookup={isStackAlgorithm(cutAlgorithm) ? stackGroups.lookup : undefined}
                         ripStackLookup={isStackAlgorithm(cutAlgorithm) ? t0RipStackGroups.lookup : undefined}
+                        layoutOrientation={sheetPlan?.layout_orientation}
                         t0SheetStack={(sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1}
                       />
                     );

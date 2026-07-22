@@ -27,7 +27,7 @@ function displayPartLabel(label: string, compact: boolean): string {
   return compact ? compactCutPlanPartLabel(label) : label;
 }
 
-export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1 }: {
+export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis" }: {
   sheetId: string;
   strips: { board: Board; index: number }[];
   sizeColorMap: Record<string, SizeColor>;
@@ -46,10 +46,16 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   bare?: boolean;
   /** Number of physical T0 raw sheets stacked together (叠切). */
   t0SheetStack?: number;
+  /** Portrait is the normal T0 width-first plan; vertical rip uses long-axis lanes. */
+  layoutOrientation?: "portrait_width_axis" | "landscape_long_axis";
 }) {
   const { t } = useLanguage();
   const T0_FULL_WIDTH = 1219.2;
   const T0_BOARD_HEIGHT = 2438.4;
+  const isLandscape = layoutOrientation === "landscape_long_axis";
+  const horizontalAxisMm = isLandscape ? T0_BOARD_HEIGHT : T0_FULL_WIDTH;
+  const verticalAxisMm = isLandscape ? T0_FULL_WIDTH : T0_BOARD_HEIGHT;
+  const sheetAspect = isLandscape ? "2438.4/1219.2" : "1219.2/2438.4";
   const sheetWastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 5px, #cbd5e1 5px, #cbd5e1 6.5px)";
   const wastePattern = textCutPlan
     ? "repeating-linear-gradient(45deg, #ffffff, #ffffff 5px, #9ca3af 5px, #9ca3af 6px)"
@@ -106,7 +112,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
         <div className="w-full max-w-[340px]">
           <div className="flex items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
-            <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>1219.2 mm</span>
+            <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
             {t0SheetStack > 1 && !textCutPlan && (
               <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${textCutPlan ? "bg-white text-black border border-black" : "bg-red-50 text-red-600 border border-red-200"}`}>
                 ×{t0SheetStack} T0 Stacked
@@ -117,8 +123,8 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
 
           <div className="flex items-center gap-2">
             <div
-              className={`relative w-full aspect-[1219.2/2438.4] min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
-              style={{ backgroundImage: wastePattern }}
+              className={`relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
+              style={{ backgroundImage: wastePattern, aspectRatio: sheetAspect }}
             >
               {!hideDirectionArrow && <div className="absolute left-[-26px] top-1/2 -translate-y-1/2 z-10 pointer-events-none">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -136,8 +142,8 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                       sum + (safeNum(item.board.t0_source_strip_width) || safeNum(item.board.strip_width) || getRipWidth(item.board)) + 3.2
                     ), 0)
                   : safeNum(board.t0_strip_position);
-                const stripLeftPct = clamp((stripX / T0_FULL_WIDTH) * 100, 0, 100);
-                const stripWidthPct = clamp((ripW / T0_FULL_WIDTH) * 100, 0, 100);
+                const stripLeftPct = clamp((stripX / horizontalAxisMm) * 100, 0, 100);
+                const stripWidthPct = clamp((ripW / horizontalAxisMm) * 100, 0, 100);
                 let y = safeNum(board.trim_loss);
 
                 return (
@@ -160,10 +166,12 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                     {board.parts.map((part, partIdx) => {
                       const partLen = safeNum(part.cut_length) || safeNum(part.Height);
                       const partWidth = safeNum(part.cut_width) || safeNum(part.Width);
-                      const topPct = clamp((y / T0_BOARD_HEIGHT) * 100, 0, 100);
-                      const heightPct = clamp((partLen / T0_BOARD_HEIGHT) * 100, 0, 100);
-                      const partWidthPct = ripW > 0 ? clamp((partWidth / ripW) * 100, 0, 100) : 100;
-                      y += partLen + safeNum(board.saw_kerf);
+                      const crossCutLength = isLandscape ? partWidth : partLen;
+                      const laneFillLength = isLandscape ? partLen : partWidth;
+                      const topPct = clamp((y / verticalAxisMm) * 100, 0, 100);
+                      const heightPct = clamp((crossCutLength / verticalAxisMm) * 100, 0, 100);
+                      const partWidthPct = ripW > 0 ? clamp((laneFillLength / ripW) * 100, 0, 100) : 100;
+                      y += crossCutLength + safeNum(board.saw_kerf);
                       const showLabel = stripWidthPct > 8 && heightPct > 4;
                       return (
                         <React.Fragment key={`${part.part_id}-${partIdx}`}>
@@ -206,11 +214,11 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                         </React.Fragment>
                       );
                     })}
-                    {y < T0_BOARD_HEIGHT && (
+                    {y < verticalAxisMm && (
                       <div
                         className="absolute left-0 right-0 bottom-0"
                         style={{
-                          top: `${clamp((y / T0_BOARD_HEIGHT) * 100, 0, 100)}%`,
+                          top: `${clamp((y / verticalAxisMm) * 100, 0, 100)}%`,
                           backgroundImage: wastePattern,
                           borderTop: `1.5px dashed ${stripColor.border}`,
                         }}
@@ -250,8 +258,8 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
               })}
 
               {recoveredLayout.map((rs, rIdx) => {
-                const leftPct = clamp((rs.left / T0_FULL_WIDTH) * 100, 0, 100);
-                const widthPct = clamp((safeNum(rs.width) / T0_FULL_WIDTH) * 100, 0, 100);
+                const leftPct = clamp((rs.left / horizontalAxisMm) * 100, 0, 100);
+                const widthPct = clamp((safeNum(rs.width) / horizontalAxisMm) * 100, 0, 100);
                 return (
                   <div
                     key={`recovered-${rIdx}`}
@@ -270,7 +278,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
               })}
             </div>
             <div className={`flex items-center gap-1 text-[10px] font-mono whitespace-nowrap ${textCutPlan ? "text-gray-700 rotate-90" : "text-slate-500 -rotate-90"} w-6`}>
-              <span>2438.4 mm</span>
+              <span>{verticalAxisMm} mm</span>
               {textCutPlan && t0SheetStack > 1 && (
                 <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-600 border-2 border-red-500">×{t0SheetStack}</span>
               )}
