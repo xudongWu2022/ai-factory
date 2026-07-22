@@ -13,6 +13,19 @@ STANDARD_WIDTHS = (STANDARD_NARROW, STANDARD_WIDE)
 STRETCHER_WIDTH = 101.6
 MAX_STACK = 4
 STACK_PREFERENCE = (4, 3, 2, 1)
+# Widths ripped from post-stack T0 width residuals, largest-first.
+# 608.6 = 24" - 1mm edge band, 303.8 = 12" - 1mm — the two shop-standard strips.
+RECOVERY_WIDTHS = (STANDARD_WIDE, STANDARD_NARROW)
+# Cross-cut stacking only cares about cut POSITIONS, not strip width: strips
+# with the same length sequence (and same trim) stack together at the fence
+# even when their widths differ. Set False to require identical widths again.
+CROSS_WIDTH_STACKING = True
+# Secondary stacking (次级叠切): let same-cut-signature T1 strips from
+# DIFFERENT sheet groups share one cross-cut stack (e.g. a ×1 sheet's strip
+# joins a ×2 sheet's pair → one ×3 machine-input sequence). Opportunistic —
+# strips are collected after ripping; every keyed-in cut value costs time,
+# so fewer, taller stacks win. Set False to keep stacks within one rip batch.
+CROSS_BATCH_STACKING = True
 
 FALLBACK_T0 = "T0-1219.2x2438.4"
 FALLBACK_T1_BY_WIDTH = {

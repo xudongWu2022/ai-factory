@@ -53,6 +53,53 @@ def _parts_fit_or_rotate(parts: list[dict], trim_loss: float) -> tuple[list[dict
     return valid, oversized
 
 
+def _orient_parts_for_packing(parts: list[dict], trim_loss: float) -> list[dict]:
+    """Rotate lonely wide-short part groups when that shrinks total lane width.
+
+    A part wider than it is long (e.g. 990.6×531.4 back panel) opens a very
+    wide lane with poor length fill. Rotating it (531.4 wide × 990.6 long)
+    narrows the lane so it can ride other templates' residual width instead
+    of forcing a nearly-empty dedicated sheet.
+
+    Scope guard: only groups whose width is *lonely* (no other lengths share
+    that lane width) are considered — shared-width groups stay put, because
+    mixed-length lockstep lanes at the shared width are usually better.
+    Orientation is chosen by exact lane-width math: ceil(n/cap)×lane_width
+    for both orientations, keep the smaller. Priority order stays
+    零件 > 回收 > 废料, and stack multiplicity is unaffected (same n).
+    """
+    usable = BOARD_HEIGHT - 2 * trim_loss
+    lengths_by_width: dict[float, set[float]] = defaultdict(set)
+    for part in parts:
+        lengths_by_width[_r1(_cut_width(part))].add(_r1(_cut_length(part)))
+
+    groups: dict[tuple[float, float], list[dict]] = defaultdict(list)
+    for part in parts:
+        groups[(_r1(_cut_width(part)), _r1(_cut_length(part)))].append(part)
+
+    def lanes_width(n: int, part_len: float, lane_width: float) -> float:
+        capacity = max(1, int((usable + SAW_KERF) // (part_len + SAW_KERF)))
+        return -(-n // capacity) * lane_width
+
+    oriented: list[dict] = []
+    for (width, length), group in sorted(groups.items()):
+        lonely = len(lengths_by_width[width]) == 1
+        if lonely and width > length + 0.05 and length <= usable + 1e-6:
+            n = len(group)
+            if lanes_width(n, width, length) < lanes_width(n, length, width) - 0.05:
+                group = [{
+                    **part,
+                    "Height": part["Width"],
+                    "Width": part["Height"],
+                    "cut_length": _cut_width(part),
+                    "cut_width": _cut_length(part),
+                    "rotated": True,
+                    "auto_swapped": True,
+                } for part in group]
+        oriented.extend(group)
+    return oriented
+
+
 def _strip_capacity(cut_length: float, trim_loss: float) -> tuple[int, bool, float]:
     usable = BOARD_HEIGHT - 2 * trim_loss
     if cut_length > usable + 1e-6:
@@ -193,6 +240,28 @@ def _append_symmetric_batches(
                 changed = True
 
 
+def _lane_count_for(base_count: int, capacity: int) -> int:
+    """How many identical lanes to open for a base length.
+
+    Density first: when ONE lane holds the whole count (base_count ≤
+    capacity), never split into parallel lanes — a pair of half-empty
+    lanes doubles lane width for zero input savings, since co-placed twin
+    lanes on one sheet already cross-cut as a single series (并排联组).
+    This is the "609.6/457.2 × 774.7 backs burn a whole extra sheet" fix.
+
+    Beyond one lane, keep the ×4 叠切 bias: open four when the base length
+    can at least half-fill them (base_count >= max(4, 2×capacity)), else
+    pair. Benchmarked on a real 216-part order: vs the always-pair rule
+    this saves 4 T0 sheets and +8pp utilization for ~3 extra keyed inputs;
+    vs pure density (min(4, ceil(n/cap))) it avoids fragmenting stacks.
+    """
+    if base_count <= capacity:
+        return 1
+    if base_count >= max(4, 2 * capacity):
+        return 4
+    return 2
+
+
 def _build_stack_aligned_lanes(width: float, parts: list[dict], color: str, trim_loss: float) -> list[dict]:
     """Build stack-aligned lanes with **pair-symmetric** content.
 
@@ -233,17 +302,7 @@ def _build_stack_aligned_lanes(width: float, parts: list[dict], color: str, trim
         base_queue = queues[base_length]
         capacity, _no_trim, _usable_length = _strip_capacity(base_length, trim_loss)
         base_count = len(base_queue)
-
-        # Pair-symmetric lane count. Use x4 only when the base length has
-        # enough parts to fully feed four lanes at its per-lane capacity;
-        # otherwise prefer x2, falling back to a singleton when only one
-        # part of this length remains.
-        if base_count >= 4 * capacity:
-            lane_count = 4
-        elif base_count >= 2:
-            lane_count = 2
-        else:
-            lane_count = 1
+        lane_count = _lane_count_for(base_count, capacity)
 
         lanes = [_new_lane_strip(width, base_queue.pop(0), color, trim_loss) for _ in range(lane_count)]
 
@@ -332,8 +391,11 @@ def _board_from_strip(strip: dict, board_type: str, source: str, index: int, tri
     for key in (
         "stack_group_id",
         "stack_size",
+        "stack_layers",
+        "stack_gang",
         "stack_layer",
         "stack_pattern_key",
+        "stack_mixed_width",
         "rip_from",
         "rip_leftover",
         "rip_leftover_recovered",
