@@ -71,6 +71,7 @@ def _unplaced_stretcher_issue(part: dict) -> dict:
         "Height": part.get("Height"),
         "Width": part.get("Width"),
         "color": part.get("color", DEFAULT_BOX_COLOR),
+        "deferred": True,
         "reason": "普通板余量不足；规则不允许开启未满拉条专用板",
     }
 

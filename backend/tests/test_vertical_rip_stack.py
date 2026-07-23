@@ -90,7 +90,10 @@ def test_vertical_result_only_reports_the_partial_stretcher_remainder(tmp_path, 
     # This regular lane creates one normal T0 sheet.  It has room for only
     # one residual stretcher lane, so the rest must be reported rather than
     # opening a partial dedicated stretcher sheet.
-    order_parts = [part("NORMAL", 1800.0, 569.6), *stretchers]
+    order_parts = [
+        {**part("NORMAL", 1800.0, 569.6), "cab_id": "CAB-1"},
+        *[{**item, "cab_id": "CAB-1"} for item in stretchers],
+    ]
     monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: (order_parts, []))
     monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
         "WhiteBirch": {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
@@ -99,6 +102,21 @@ def test_vertical_result_only_reports_the_partial_stretcher_remainder(tmp_path, 
     result = vertical_rip.run_engine(
         str(tmp_path / "parts.xlsx"),
         output_path=str(tmp_path / "result.json"),
+        cabinet_breakdown={
+            "CAB-1": {
+                "cab_type": "base",
+                "count": len(order_parts),
+                "parts": [
+                    {
+                        "part_id": item["part_id"],
+                        "component": item["component"],
+                        "Height": item["Height"],
+                        "Width": item["Width"],
+                    }
+                    for item in order_parts
+                ],
+            }
+        },
         force_t0_start=True,
     )
 

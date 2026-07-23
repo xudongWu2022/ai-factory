@@ -106,7 +106,13 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
     # ── Part count conservation ──
     placed = sum(len(b.get("parts", [])) for b in boards)
     oversized_n = len(oversized_parts or [])
-    unmatched_n = len(output.get("issues", {}).get("unmatched_parts", []))
+    unmatched_parts = output.get("issues", {}).get("unmatched_parts", [])
+    unmatched_n = len(unmatched_parts)
+    deferred_unmatched_ids = {
+        part.get("part_id")
+        for part in unmatched_parts
+        if part.get("deferred") and part.get("part_id")
+    }
     expected = total_parts_required + oversized_n
     actual = placed + oversized_n + unmatched_n
     if actual != expected:
@@ -124,6 +130,8 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
             rendered_ids = set(rendered_by_cab.get(cab_id, []))
             missing = set(expected_parts.keys()) - rendered_ids
             extra = rendered_ids - set(expected_parts.keys())
+            deferred_missing = missing & deferred_unmatched_ids
+            missing -= deferred_missing
 
             for pid in sorted(missing):
                 # Skip if this part is in oversized_parts (legitimately not placed)
@@ -144,12 +152,13 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
                 })
 
             # Count check
-            if cb.get("count", 0) != len(rendered_ids) and not missing and not extra:
+            expected_rendered_count = max(0, cb.get("count", 0) - len(deferred_missing))
+            if expected_rendered_count != len(rendered_ids) and not missing and not extra:
                 integrity.append({
                     "code": "CABINET_COUNT_MISMATCH",
                     "severity": "warn",
-                    "msg": f"cab {cab_id}: breakdown count {cb.get('count')} != rendered {len(rendered_ids)}",
-                    "ref": {"cab_id": cab_id},
+                    "msg": f"cab {cab_id}: expected rendered {expected_rendered_count} != rendered {len(rendered_ids)}",
+                    "ref": {"cab_id": cab_id, "deferred_unmatched": len(deferred_missing)},
                 })
 
             # Dim check:
