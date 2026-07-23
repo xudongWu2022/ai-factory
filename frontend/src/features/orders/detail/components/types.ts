@@ -95,7 +95,12 @@ export interface Board {
   t0_source_strip_label?: string;
   t0_source_strip_secondary?: boolean;
   stack_group_id?: string;
+  /** Total members in the stack group (= stack_layers × stack_gang when uniform). */
   stack_size?: number;
+  /** Machine 叠切 pile height (1..4). Use this for badges / Text Cut Plan stack column. */
+  stack_layers?: number;
+  /** Side-by-side lanes in one pile layer. */
+  stack_gang?: number;
   stack_layer?: number;
   stack_pattern_key?: string;
   stack_context_key?: string;
@@ -162,7 +167,11 @@ export interface RecoveryCuttingBoard {
   inline_waste_width?: number;
   recovered_inventory?: RecoveredStrip[];
   stack_group_id?: string;
+  /** Total members (= layers × gang). Prefer stack_layers for 叠切 UI. */
   stack_size?: number;
+  /** Machine 叠切 pile height (1..4). */
+  stack_layers?: number;
+  stack_gang?: number;
   stack_layer?: number;
 }
 

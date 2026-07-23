@@ -88,8 +88,7 @@ const translations = {
     "cutStats.boardType": "Board Type",
     
     "orderDetail.layout": "Cutting Layout",
-    "orderDetail.dataTable": "Text Cut Plan",
-    "orderDetail.workerManual": "Worker Manual",
+    "orderDetail.dataTable": "Cut Plan",
     "orderDetail.cabinetView": "Cabinet View",
     "orderDetail.confirmCut": "Confirm Cut Done",
     "orderDetail.processing": "Processing...",
@@ -280,8 +279,7 @@ const translations = {
     "cutStats.boardType": "原板型",
     
     "orderDetail.layout": "裁切图",
-    "orderDetail.dataTable": "Text Cut Plan",
-    "orderDetail.workerManual": "工人手册",
+    "orderDetail.dataTable": "Cut Plan",
     "orderDetail.cabinetView": "柜体视图",
     "orderDetail.confirmCut": "确认裁切完成",
     "orderDetail.processing": "处理中...",
@@ -472,8 +470,7 @@ const translations = {
     "cutStats.boardType": "Tipo Tablero",
     
     "orderDetail.layout": "Diseño de Corte",
-    "orderDetail.dataTable": "Text Cut Plan",
-    "orderDetail.workerManual": "Manual del Operario",
+    "orderDetail.dataTable": "Cut Plan",
     "orderDetail.cabinetView": "Vista de Gabinete",
     "orderDetail.confirmCut": "Confirmar Corte",
     "orderDetail.processing": "Procesando...",

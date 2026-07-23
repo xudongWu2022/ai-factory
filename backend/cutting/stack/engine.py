@@ -38,7 +38,7 @@ from .constants import (
     SAW_KERF,
     T0_WIDTH,
 )
-from .primitives import _cut_width, _r1, _t0_stock
+from .primitives import _assert_stack_caps, _cut_width, _r1, _t0_stock
 from .stretcher_board import plan_stretcher_boards, split_stretchers
 from .strips import (
     _board_from_strip,
@@ -416,7 +416,9 @@ def run_engine(
         gid = board.get("stack_group_id")
         if gid and gid not in distinct_stack_groups:
             distinct_stack_groups.add(gid)
-            stack_size_breakdown[int(board.get("stack_size", 1))] += 1
+            # Breakdown by machine pile height (叠切), not gang×layers total.
+            pile = int(board.get("stack_layers") or board.get("stack_size", 1))
+            stack_size_breakdown[pile] += 1
         if board.get("rip_from") is not None:
             width_rip_count += 1
             if board.get("rip_leftover_recovered"):
@@ -496,6 +498,7 @@ def run_engine(
     if cabinet_breakdown:
         output["cabinet_breakdown"] = cabinet_breakdown
 
+    _assert_stack_caps(all_boards, all_t0_sheets)
     _validate_cut_result(output, cabinet_breakdown, total_parts_required, oversized_parts)
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)

@@ -127,80 +127,15 @@ interface T1CutPlanGroup {
   entries: Array<{
     key: string;
     stackQty: number;
+    passIndex: number;
+    passCount: number;
     rows: CutPlanInputRow[];
   }>;
 }
 
-interface WorkerManualInput {
-  size: string;
-  pieces: number;
-  components?: string[];
-}
-
-interface WorkerManualOperation {
-  key: string;
-  label?: string;
-  sourceLine?: string;
-  feedLine: string;
-  inputs: WorkerManualInput[];
-  leftoverLines: string[];
-  stackQty?: number;
-  stackUnit?: string;
-}
-
-interface WorkerManualStep {
-  key: string;
-  sourceLine: string;
-  stackQty: number;
-  stackUnit: string;
-  operations: WorkerManualOperation[];
-  repeatCount: number;
-  widthCutStep?: CutPlanStep;
-  lengthCutSteps?: CutPlanStep[];
-}
-
-interface WorkerManualSection {
-  key: string;
-  title: string;
-  steps?: WorkerManualStep[];
-  summaryRows?: SummaryRow[];
-  summaryType?: "waste" | "recovered";
-}
-
-interface WorkerManualCopy {
-  title: string;
-  print: string;
-  orderNo: string;
-  cabinets: string;
-  material: string;
-  trim: string;
-  materialTakeList: string;
-  sheets: string;
-  step: string;
-  stack: (qty: number) => string;
-  takeBoards: (take: string) => string;
-  takeRawSheets: string;
-  useStripsFromPrevious: (width: string) => string;
-  useStrips: (width: string) => string;
-  currentWidth: string;
-  putLongSide: string;
-  putSide: (side: string) => string;
-  machineInputOne: (size: string, pieces: number) => string;
-  machineInputTitle: string;
-  keepRecoveredLeftover: string;
-  wasteLeftover: string;
-  keepLeftover: (note: string) => string;
-  repeatTimes: (count: number) => string;
-  noData: string;
-  summaryArea: string;
-  summaryType: string;
-  summarySize: string;
-  summaryQty: string;
-}
-
 const copy: Record<LocaleKey, Record<string, string>> = {
   en: {
-    title: "Text Cut Plan",
+    title: "Cut Plan",
     print: "Print",
     orderNo: "Order No.",
     color: "Color",
@@ -252,10 +187,17 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "Finished Parts",
 	    recoveredParts: "Recovered Parts",
 	    trimLabel: "Trim",
+	    legend: "Stack = boards stacked in one cut (max 4). Pieces = cuts on each board/strip.",
+	    stackHint: "Stack (max 4)",
+	    piecesHint: "Cuts per board/strip",
+	    stackPass: "Pass {n}/{total}",
+	    horizontalRip: "Horizontal rip",
+	    verticalRip: "Vertical rip",
+	    widthRipTitle: "Width rip",
 	    empty: "No cut plan data available.",
 	  },
   zh: {
-    title: "Text Cut Plan",
+    title: "Cut Plan",
     print: "打印",
     orderNo: "订单号",
     color: "颜色",
@@ -307,10 +249,17 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "成品零件",
 	    recoveredParts: "回收零件",
 	    trimLabel: "Trim",
+	    legend: "叠切 = 一次叠在一起切的板数（最多 4）。片数 = 每张/每条上的裁切次数。",
+	    stackHint: "叠切（最多 4）",
+	    piecesHint: "每张/每条片数",
+	    stackPass: "第 {n}/{total} 趟",
+	    horizontalRip: "横切开料",
+	    verticalRip: "纵切开料",
+	    widthRipTitle: "开宽度",
 	    empty: "暂无裁切流程数据。",
 	  },
   es: {
-    title: "Text Cut Plan",
+    title: "Cut Plan",
     print: "Imprimir",
     orderNo: "No. de Pedido",
     color: "Color",
@@ -362,101 +311,15 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "Piezas Finales",
 	    recoveredParts: "Piezas Recuperadas",
 	    trimLabel: "Trim",
+	    legend: "Apilado = tableros apilados en un corte (máx. 4). Piezas = cortes por tablero/tira.",
+	    stackHint: "Apilado (máx. 4)",
+	    piecesHint: "Cortes por tablero/tira",
+	    stackPass: "Pasada {n}/{total}",
+	    horizontalRip: "Corte horizontal",
+	    verticalRip: "Corte vertical",
+	    widthRipTitle: "Corte de ancho",
 	    empty: "No hay datos de plan de corte.",
 	  },
-};
-
-const workerManualCopy: Record<LocaleKey, WorkerManualCopy> = {
-  en: {
-    title: "Worker Manual",
-    print: "Print",
-    orderNo: "Order No.",
-    cabinets: "Cabinets",
-    material: "Material",
-    trim: "Trim",
-    materialTakeList: "Material Take List",
-    sheets: "sheets",
-    step: "Step",
-    stack: (qty) => `Stack ${qty} sheets.`,
-    takeBoards: (take) => `Take ${take} boards.`,
-    takeRawSheets: "Take 1219.2 × 2438.4 mm sheets.",
-    useStripsFromPrevious: (width) => `Use ${width} mm strips from previous step.`,
-    useStrips: (width) => `Use ${width} mm strips.`,
-    currentWidth: "current width",
-    putLongSide: "Put 2438.4 mm long side into machine.",
-    putSide: (side) => `Put ${side} side into machine.`,
-    machineInputOne: (size, pieces) => `Machine input: ${size} mm, Pieces ${pieces}.`,
-    machineInputTitle: "Machine input:",
-    keepRecoveredLeftover: "Keep recovered leftover.",
-    wasteLeftover: "Waste leftover.",
-    keepLeftover: (note) => `Keep leftover: ${note}.`,
-    repeatTimes: (count) => `Repeat ${count} times:`,
-    noData: "No worker manual data available.",
-    summaryArea: "Area",
-    summaryType: "Type",
-    summarySize: "Size (mm)",
-    summaryQty: "Qty",
-  },
-  zh: {
-    title: "工人手册",
-    print: "打印",
-    orderNo: "订单号",
-    cabinets: "橱柜数量",
-    material: "材料",
-    trim: "修边",
-    materialTakeList: "拿料清单",
-    sheets: "张",
-    step: "步骤",
-    stack: (qty) => `叠切 ${qty} 张。`,
-    takeBoards: (take) => `拿 ${take} 板。`,
-    takeRawSheets: "拿 1219.2 × 2438.4 mm 大板。",
-    useStripsFromPrevious: (width) => `使用上一步的 ${width} mm 条料。`,
-    useStrips: (width) => `使用 ${width} mm 条料。`,
-    currentWidth: "当前宽度",
-    putLongSide: "把 2438.4 mm 长边放进机器。",
-    putSide: (side) => `把 ${side} 这边放进机器。`,
-    machineInputOne: (size, pieces) => `机器输入：${size} mm，Pieces ${pieces}。`,
-    machineInputTitle: "机器输入：",
-    keepRecoveredLeftover: "保留回收余料。",
-    wasteLeftover: "余料报废。",
-    keepLeftover: (note) => `余料放到：${note}。`,
-    repeatTimes: (count) => `重复 ${count} 次：`,
-    noData: "暂无工人手册数据。",
-    summaryArea: "区域",
-    summaryType: "类型",
-    summarySize: "尺寸 (mm)",
-    summaryQty: "数量",
-  },
-  es: {
-    title: "Manual del Operario",
-    print: "Imprimir",
-    orderNo: "No. de Pedido",
-    cabinets: "Gabinetes",
-    material: "Material",
-    trim: "Recorte",
-    materialTakeList: "Lista de Material",
-    sheets: "hojas",
-    step: "Paso",
-    stack: (qty) => `Apilar ${qty} hojas.`,
-    takeBoards: (take) => `Tomar tableros ${take}.`,
-    takeRawSheets: "Tomar hojas 1219.2 × 2438.4 mm.",
-    useStripsFromPrevious: (width) => `Usar tiras de ${width} mm del paso anterior.`,
-    useStrips: (width) => `Usar tiras de ${width} mm.`,
-    currentWidth: "ancho actual",
-    putLongSide: "Poner el lado largo 2438.4 mm en la máquina.",
-    putSide: (side) => `Poner el lado ${side} en la máquina.`,
-    machineInputOne: (size, pieces) => `Entrada máquina: ${size} mm, Pieces ${pieces}.`,
-    machineInputTitle: "Entrada máquina:",
-    keepRecoveredLeftover: "Guardar sobrante recuperado.",
-    wasteLeftover: "Sobrante a desperdicio.",
-    keepLeftover: (note) => `Guardar sobrante: ${note}.`,
-    repeatTimes: (count) => `Repetir ${count} veces:`,
-    noData: "No hay datos del manual del operario.",
-    summaryArea: "Área",
-    summaryType: "Tipo",
-    summarySize: "Tamaño (mm)",
-    summaryQty: "Cant.",
-  },
 };
 
 function fmt(n: number): string {
@@ -901,11 +764,35 @@ function widthCutStackQty(groups: WidthGroup[]): number {
   return Math.max(1, ...counts);
 }
 
+const MACHINE_MAX_STACK_QTY = 4;
+
 function capStackQty(qty: number): number {
-  return Math.max(1, Math.min(4, qty || 1));
+  return Math.max(1, Math.min(MACHINE_MAX_STACK_QTY, qty || 1));
 }
 
-const WORKER_MANUAL_MAX_STACK_QTY = 4;
+/** Pile height for 叠切 badges — prefer stack_layers; never exceed max stack.
+ *  Do NOT use raw stack_size alone: it is layers×gang and can exceed MAX_STACK.
+ */
+function pileStackQty(source: {
+  stack_layers?: number;
+  stack_size?: number;
+  stack_gang?: number;
+  t0_sheet_stack?: number;
+} | null | undefined, fallback = 1): number {
+  if (!source) return capStackQty(fallback);
+  if (source.stack_layers != null && source.stack_layers > 0) {
+    return capStackQty(source.stack_layers);
+  }
+  if (source.t0_sheet_stack != null && source.t0_sheet_stack > 0) {
+    return capStackQty(source.t0_sheet_stack);
+  }
+  // Legacy fallback: derive layers from size/gang when possible.
+  if (source.stack_size != null && source.stack_size > 0) {
+    const gang = Math.max(1, source.stack_gang || 1);
+    return capStackQty(Math.round(source.stack_size / gang));
+  }
+  return capStackQty(fallback);
+}
 
 function rowsForLaneLengths(
   lane: RecoveryCuttingBoard["lanes"][number],
@@ -952,9 +839,19 @@ function buildRecoveryBlocks(recoveryBoards: RecoveryCuttingBoard[], locale: Loc
       grouped.set(key, list);
     });
 
-  return Array.from(grouped.entries()).map(([key, group], blockIdx) => {
+  const blocks: CutPlanBlock[] = [];
+  Array.from(grouped.entries()).forEach(([key, group], groupIdx) => {
     const sample = group[0];
-    const stackQty = capStackQty(sample.stack_size || group.length || 1);
+    const totalStack = Math.max(
+      1,
+      sample.stack_layers
+        || (sample.stack_size && sample.stack_gang
+          ? Math.round(sample.stack_size / Math.max(1, sample.stack_gang))
+          : 0)
+        || group.length
+        || sample.stack_size
+        || 1,
+    );
     const laneGroups = Array.from(sample.lanes.reduce((map, lane) => {
       const laneKey = numericKey(lane.width);
       const existing = map.get(laneKey);
@@ -966,55 +863,68 @@ function buildRecoveryBlocks(recoveryBoards: RecoveryCuttingBoard[], locale: Loc
       return map;
     }, new Map<string, { width: number; pieces: number }>()).values());
 
-    const steps: CutPlanStep[] = [{
-      key: `${key}-width`,
-      stepNo: 1,
-      take: recoveryTakeLabel(sample, locale),
-      stackQty,
-      stackUnit: "条",
-      cutLabel: "W",
-      inputLabel: "W",
-      rows: laneGroups.flatMap((laneGroup, index) => [
-        {
-          key: `${key}-width-${index}`,
-          rowNo: index + 1,
-          value: laneGroup.width,
-          pieces: laneGroup.pieces,
-        },
-        ...leftoverRow(
-          `${key}-width-${index}-leftover`,
-          index === laneGroups.length - 1 ? sample.inline_waste_width || 0 : 0,
-          1,
-          index === laneGroups.length - 1 ? directWasteNote(sample.inline_waste_width || 0, locale) : undefined,
-          locale
-        ),
-      ]),
-    }];
-
-    sample.lanes.forEach((lane, laneIdx) => {
-      const rows = rowsForLaneLengths(lane, sample, `${key}-lane-${laneIdx}`, locale);
-      if (rows.length === 0) return;
-      steps.push({
-        key: `${key}-length-${laneIdx}`,
-        stepNo: steps.length + 1,
-        take: fmt(lane.width),
+    const passCount = Math.max(1, Math.ceil(totalStack / MACHINE_MAX_STACK_QTY));
+    let remaining = totalStack;
+    let passIdx = 0;
+    while (remaining > 0) {
+      const stackQty = Math.min(MACHINE_MAX_STACK_QTY, remaining);
+      const passKey = `${key}-pass-${passIdx}`;
+      const steps: CutPlanStep[] = [{
+        key: `${passKey}-width`,
+        stepNo: 1,
+        take: recoveryTakeLabel(sample, locale),
         stackQty,
         stackUnit: "条",
-        cutLabel: "L",
-        inputLabel: "L",
-        rows,
-      });
-    });
+        cutLabel: "W",
+        inputLabel: "W",
+        rows: laneGroups.flatMap((laneGroup, index) => [
+          {
+            key: `${passKey}-width-${index}`,
+            rowNo: index + 1,
+            value: laneGroup.width,
+            pieces: laneGroup.pieces,
+          },
+          ...leftoverRow(
+            `${passKey}-width-${index}-leftover`,
+            index === laneGroups.length - 1 ? sample.inline_waste_width || 0 : 0,
+            1,
+            index === laneGroups.length - 1 ? directWasteNote(sample.inline_waste_width || 0, locale) : undefined,
+            locale
+          ),
+        ]),
+      }];
 
-    return {
-      key: `recovery-block-${blockIdx}-${key}`,
-      take: recoveryTakeLabel(sample, locale),
-      stackQty,
-      stackUnit: "条",
-      trim: 0,
-      steps,
-    };
+      sample.lanes.forEach((lane, laneIdx) => {
+        const rows = rowsForLaneLengths(lane, sample, `${passKey}-lane-${laneIdx}`, locale);
+        if (rows.length === 0) return;
+        steps.push({
+          key: `${passKey}-length-${laneIdx}`,
+          stepNo: steps.length + 1,
+          take: fmt(lane.width),
+          stackQty,
+          stackUnit: "条",
+          cutLabel: "L",
+          inputLabel: "L",
+          rows,
+        });
+      });
+
+      blocks.push({
+        key: `recovery-block-${groupIdx}-${passKey}`,
+        take: passCount > 1
+          ? `${recoveryTakeLabel(sample, locale)} · ${passIdx + 1}/${passCount}`
+          : recoveryTakeLabel(sample, locale),
+        stackQty,
+        stackUnit: "条",
+        trim: 0,
+        steps,
+      });
+      remaining -= stackQty;
+      passIdx += 1;
+    }
   });
+
+  return blocks;
 }
 
 function directWasteBlocksFromBoards(boards: Board[]): WasteBlock[] {
@@ -1141,10 +1051,10 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
           .sort((a, b) => a.cutLength - b.cutLength);
 
         const chunks: CutPlanPattern[] = [];
-        for (let i = 0; i < boardsOfPattern.length; i += 4) {
+        for (let i = 0; i < boardsOfPattern.length; i += MACHINE_MAX_STACK_QTY) {
           chunks.push({
             sampleBoard,
-            boardCount: boardsOfPattern.slice(i, i + 4).length,
+            boardCount: boardsOfPattern.slice(i, i + MACHINE_MAX_STACK_QTY).length,
             cutRows,
           });
         }
@@ -1162,88 +1072,6 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
     });
 }
 
-type MaterialTakeLabel = '48" × 96"' | '30"' | '24"' | '12"';
-
-function materialTakeLabelForWidth(width: number): MaterialTakeLabel | null {
-  if (Math.abs(width - 1219.2) < 1) return '48" × 96"';
-  if (Math.abs(width - 762) < 1) return '30"';
-  if (Math.abs(width - 608.6) < 1) return '24"';
-  if (Math.abs(width - 303.8) < 1) return '12"';
-  return null;
-}
-
-function materialTakeDisplayLabel(label: MaterialTakeLabel): string {
-  const labels: Record<MaterialTakeLabel, string> = {
-    '48" × 96"': "1219.2 × 2438.4 mm",
-    '30"': "762 mm",
-    '24"': "608.6 mm",
-    '12"': "303.8 mm",
-  };
-  return labels[label];
-}
-
-function countMaterialTakes(boards: Board[], t0Sheets: CutPlanT0Sheet[]) {
-  const counts: Record<MaterialTakeLabel, number> = {
-    '48" × 96"': t0Sheets.reduce((n, sheet) => n + (sheet.t0_sheet_stack || 1), 0),
-    '30"': 0,
-    '24"': 0,
-    '12"': 0,
-  };
-  const seen = new Set<string>();
-
-  for (const board of boards) {
-    if (String(board.source || "").toLowerCase() === "recovery") continue;
-    if (boardCutSource(board) !== "T1") continue;
-    const targetWidth = targetWidthForBoard(board);
-    const sourceWidth = sourceWidthForBoard(board, targetWidth);
-    const label = materialTakeLabelForWidth(sourceWidth);
-    if (!label) continue;
-    const key = `${label}|||${board.source_stock_group_id || board.board_id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    counts[label] += 1;
-  }
-
-  return counts;
-}
-
-function manualSideFromTake(take: string, wm: WorkerManualCopy): string {
-  const widthMatch = take.match(/^W-([\d.]+)/i);
-  if (widthMatch) return `${fmt(parseFloat(widthMatch[1]))} mm`;
-  const mmMatch = take.match(/^([\d.]+(?:\.\d+)?)\s*mm$/i);
-  if (mmMatch) return `${fmt(parseFloat(mmMatch[1]))} mm`;
-  const numericMatch = take.match(/^([\d.]+)$/);
-  if (numericMatch) return `${fmt(parseFloat(numericMatch[1]))} mm`;
-  const inchMatch = take.match(/(48|30|24|12)"/);
-  if (inchMatch) {
-    const mmByInch: Record<string, string> = {
-      "48": "1219.2 mm",
-      "30": "762 mm",
-      "24": "608.6 mm",
-      "12": "303.8 mm",
-    };
-    return mmByInch[inchMatch[1]] || wm.currentWidth;
-  }
-  return wm.currentWidth;
-}
-
-function manualSourceLine(take: string, wm: WorkerManualCopy): string {
-  const widthMatch = take.match(/^W-([\d.]+)/i);
-  if (widthMatch) return wm.useStripsFromPrevious(fmt(parseFloat(widthMatch[1])));
-  const numericMatch = take.match(/^([\d.]+)$/);
-  if (numericMatch) return wm.useStripsFromPrevious(fmt(parseFloat(numericMatch[1])));
-  if (take.includes("48") && take.includes("96")) return wm.takeRawSheets;
-  return wm.takeBoards(take);
-}
-
-function manualLeftoverLine(note: string, wm: WorkerManualCopy, lc: Record<string, string>): string {
-  if (note === "RCV") return wm.keepRecoveredLeftover;
-  if (note === lc.noteWaste || note === copy.en.noteWaste || note === copy.zh.noteWaste || note === copy.es.noteWaste) {
-    return wm.wasteLeftover;
-  }
-  return wm.keepLeftover(note);
-}
-
 function isWidthCutStep(step: CutPlanStep, lc: Record<string, string>) {
   return step.cutLabel === lc.widthCut || step.inputLabel === lc.cutWidth || step.cutLabel === "W";
 }
@@ -1254,7 +1082,41 @@ function isPrimaryRipStep(step: CutPlanStep, lc: Record<string, string>, isVerti
     : isWidthCutStep(step, lc);
 }
 
-const MACHINE_MAX_STACK_QTY = 4;
+/** After the first T0 primary rip, later width-cut steps (e.g. 608.6 → 303.8). */
+function secondaryWidthRipSteps(block: CutPlanBlock, lc: Record<string, string>, isVerticalRip: boolean): CutPlanStep[] {
+  if (isVerticalRip) return [];
+  let seenPrimary = false;
+  const steps: CutPlanStep[] = [];
+  for (const step of block.steps) {
+    if (!isWidthCutStep(step, lc)) continue;
+    if (!seenPrimary) {
+      seenPrimary = true;
+      continue;
+    }
+    steps.push(step);
+  }
+  return steps;
+}
+
+/** Inventory T1 width-rip steps (skipped by buildT1CutPlanGroups on horizontal rip). */
+function stockWidthRipSteps(blocks: CutPlanBlock[], lc: Record<string, string>, isVerticalRip: boolean): CutPlanStep[] {
+  if (isVerticalRip) return [];
+  return blocks.flatMap((block) => block.steps.filter((step) => isWidthCutStep(step, lc)));
+}
+
+function primaryRipSizeHeader(lc: Record<string, string>, isVerticalRip: boolean): string {
+  return `${isVerticalRip ? lc.cutLength : lc.cutWidth} (mm)`;
+}
+
+function crossCutSizeHeader(lc: Record<string, string>, isVerticalRip: boolean): string {
+  return `${isVerticalRip ? lc.cutWidth : lc.cutLength} (mm)`;
+}
+
+function formatStackPass(lc: Record<string, string>, passIndex: number, passCount: number): string {
+  return (lc.stackPass || "Pass {n}/{total}")
+    .replace("{n}", String(passIndex + 1))
+    .replace("{total}", String(passCount));
+}
 
 function cutLayoutSignature(rows: CutPlanInputRow[]): string {
   // Identity of a single strip's cut list: the multiset of (length × pieces).
@@ -1296,6 +1158,7 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
     .sort((a, b) => a.width - b.width || (b.rows[0]?.value || 0) - (a.rows[0]?.value || 0) || a.order - b.order)
     .map((layout) => {
       // Split the strips sharing this layout into stacking passes of at most 4.
+      const passCount = Math.max(1, Math.ceil(layout.boards / MACHINE_MAX_STACK_QTY));
       const entries: T1CutPlanGroup["entries"] = [];
       let remaining = layout.boards;
       let passIdx = 0;
@@ -1304,6 +1167,8 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
         entries.push({
           key: `take-${numericKey(layout.width)}-${layout.order}-${passIdx}`,
           stackQty,
+          passIndex: passIdx,
+          passCount,
           rows: layout.rows.map((row, ri) => ({ ...row, key: `${row.key}-p${passIdx}-${ri}` })),
         });
         remaining -= stackQty;
@@ -1311,235 +1176,6 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
       }
       return { width: layout.width, entries };
     });
-}
-
-function stripWidthFromTake(take: string): number | null {
-  const match = take.match(/^W-([\d.]+)/i);
-  if (!match) return null;
-  const width = parseFloat(match[1]);
-  return Number.isFinite(width) ? width : null;
-}
-
-function manualOperationSourceLine(take: string, wm: WorkerManualCopy): string | undefined {
-  const width = stripWidthFromTake(take);
-  if (width == null) return undefined;
-  return wm.useStrips(fmt(width));
-}
-
-function workerManualInputs(step: CutPlanStep): WorkerManualInput[] {
-  return step.rows
-    .filter((row) => !row.isLeftover)
-    .map((row) => ({
-      size: row.sizeLabel || fmt(row.value),
-      pieces: row.pieces,
-      components: row.components,
-    }));
-}
-
-function workerManualLeftovers(step: CutPlanStep, wm: WorkerManualCopy, lc: Record<string, string>): string[] {
-  return step.rows
-    .filter((row) => row.isLeftover && row.note)
-    .map((row) => manualLeftoverLine(row.note as string, wm, lc));
-}
-
-function workerManualOperation(step: CutPlanStep, lc: Record<string, string>, wm: WorkerManualCopy, label?: string): WorkerManualOperation {
-  const widthCut = isWidthCutStep(step, lc);
-  return {
-    key: step.key,
-    label,
-    sourceLine: label ? manualOperationSourceLine(step.take, wm) : undefined,
-    feedLine: widthCut
-      ? wm.putLongSide
-      : wm.putSide(manualSideFromTake(step.take, wm)),
-    inputs: workerManualInputs(step),
-    leftoverLines: workerManualLeftovers(step, wm, lc),
-  };
-}
-
-function shouldMergeWithNextStep(step: CutPlanStep, nextStep: CutPlanStep | undefined, lc: Record<string, string>) {
-  if (!nextStep || !isWidthCutStep(step, lc) || isWidthCutStep(nextStep, lc)) return false;
-  const inputs = workerManualInputs(step);
-  if (inputs.length !== 1) return false;
-  const nextWidth = stripWidthFromTake(nextStep.take);
-  if (nextWidth == null) return false;
-  const currentWidth = parseFloat(inputs[0].size);
-  return Number.isFinite(currentWidth) && Math.abs(currentWidth - nextWidth) < 0.5;
-}
-
-function workerManualStepSignature(step: WorkerManualStep): string {
-  return JSON.stringify({
-    sourceLine: step.sourceLine,
-    stackQty: step.stackQty,
-    stackUnit: step.stackUnit,
-    operations: step.operations.map((operation) => ({
-      label: operation.label,
-      sourceLine: operation.sourceLine,
-      feedLine: operation.feedLine,
-      inputs: operation.inputs,
-      leftoverLines: operation.leftoverLines,
-      stackQty: operation.stackQty,
-      stackUnit: operation.stackUnit,
-    })),
-  });
-}
-
-function workerManualOperationLabel(index: number): string {
-  if (index >= 0 && index < 26) return String.fromCharCode(65 + index);
-  return `${index + 1}`;
-}
-
-function cutPlanRowsSignature(rows: CutPlanInputRow[]) {
-  return rows.map((row) => ({
-    value: Math.round(row.value * 10) / 10,
-    sizeLabel: row.sizeLabel || "",
-    pieces: row.pieces,
-    note: row.note || "",
-    isLeftover: !!row.isLeftover,
-  }));
-}
-
-function workerManualWidthStackSignature(step: WorkerManualStep, lc: Record<string, string>): string | null {
-  const widthStep = step.widthCutStep;
-  const lengthSteps = step.lengthCutSteps || [];
-  const firstLengthStep = lengthSteps[0];
-  if (!widthStep || !firstLengthStep || step.repeatCount !== 1) return null;
-  if (!isWidthCutStep(widthStep, lc) || isWidthCutStep(firstLengthStep, lc)) return null;
-
-  const widthInputs = workerManualInputs(widthStep);
-  if (widthInputs.length !== 1) return null;
-  const widthInput = parseFloat(widthInputs[0].size);
-  const stripWidth = stripWidthFromTake(firstLengthStep.take);
-  if (!Number.isFinite(widthInput) || stripWidth == null || Math.abs(widthInput - stripWidth) >= 0.5) {
-    return null;
-  }
-
-  const hasSameLengthSource = lengthSteps.every((lengthStep) => {
-    const nextWidth = stripWidthFromTake(lengthStep.take);
-    return nextWidth != null &&
-      Math.abs(nextWidth - stripWidth) < 0.5 &&
-      lengthStep.stackUnit === firstLengthStep.stackUnit;
-  });
-  if (!hasSameLengthSource) return null;
-
-  const widthOperation = step.operations[0];
-  const firstLengthOperation = step.operations[1];
-  if (!widthOperation || !firstLengthOperation) return null;
-
-  return JSON.stringify({
-    sourceLine: step.sourceLine,
-    stackUnit: step.stackUnit,
-    widthStep: {
-      take: widthStep.take,
-      inputLabel: widthStep.inputLabel,
-      cutLabel: widthStep.cutLabel,
-      stackUnit: widthStep.stackUnit,
-      rows: cutPlanRowsSignature(widthStep.rows),
-    },
-    widthOperation: {
-      feedLine: widthOperation.feedLine,
-      inputs: widthOperation.inputs,
-      leftoverLines: widthOperation.leftoverLines,
-    },
-    lengthSource: {
-      take: firstLengthStep.take,
-      stackUnit: firstLengthStep.stackUnit,
-      sourceLine: firstLengthOperation.sourceLine || "",
-    },
-  });
-}
-
-function normalizeStackedWidthManualOperations(step: WorkerManualStep): WorkerManualOperation[] {
-  const widthOperation = step.operations[0];
-  const lengthOperations = step.operations.slice(1);
-  const lengthSteps = step.lengthCutSteps || [];
-
-  return [
-    { ...widthOperation, label: workerManualOperationLabel(0), stackQty: undefined, stackUnit: undefined },
-    ...lengthOperations.map((operation, index) => {
-      const lengthStep = lengthSteps[index];
-      return {
-        ...operation,
-        label: workerManualOperationLabel(index + 1),
-        stackQty: lengthStep?.stackQty || operation.stackQty,
-        stackUnit: lengthStep?.stackUnit || operation.stackUnit,
-      };
-    }),
-  ];
-}
-
-function mergeWorkerManualWidthStacks(steps: WorkerManualStep[], lc: Record<string, string>): WorkerManualStep[] {
-  const merged: WorkerManualStep[] = [];
-
-  for (const step of steps) {
-    const stepSignature = workerManualWidthStackSignature(step, lc);
-    const previous = merged[merged.length - 1];
-    const previousSignature = previous ? workerManualWidthStackSignature(previous, lc) : null;
-
-    if (
-      previous &&
-      previousSignature &&
-      stepSignature &&
-      previousSignature === stepSignature &&
-      previous.stackQty + step.stackQty <= WORKER_MANUAL_MAX_STACK_QTY &&
-      (step.lengthCutSteps || []).length === 1
-    ) {
-      previous.key = `${previous.key}-${step.key}`;
-      previous.stackQty += step.stackQty;
-      previous.lengthCutSteps = [...(previous.lengthCutSteps || []), ...(step.lengthCutSteps || [])];
-      previous.operations = normalizeStackedWidthManualOperations({
-        ...previous,
-        operations: [...previous.operations, ...step.operations.slice(1)],
-      });
-      continue;
-    }
-
-    merged.push(step);
-  }
-
-  return merged;
-}
-
-function buildWorkerManualSteps(blocks: CutPlanBlock[], lc: Record<string, string>, wm: WorkerManualCopy): WorkerManualStep[] {
-  const steps: WorkerManualStep[] = [];
-
-  for (const block of blocks) {
-    for (let index = 0; index < block.steps.length; index += 1) {
-      const step = block.steps[index];
-      if (workerManualInputs(step).length === 0) continue;
-      const nextStep = block.steps[index + 1];
-      const mergeNext = shouldMergeWithNextStep(step, nextStep, lc);
-      const operations = mergeNext && nextStep
-        ? [
-            workerManualOperation(step, lc, wm, `${wm.step} 1`),
-            workerManualOperation(nextStep, lc, wm, `${wm.step} 2`),
-          ]
-        : [workerManualOperation(step, lc, wm)];
-
-      const manualStep: WorkerManualStep = {
-        key: mergeNext && nextStep ? `${block.key}-${step.key}-${nextStep.key}` : `${block.key}-${step.key}`,
-        sourceLine: manualSourceLine(step.take, wm),
-        stackQty: step.stackQty,
-        stackUnit: step.stackUnit,
-        operations,
-        repeatCount: 1,
-        widthCutStep: mergeNext && nextStep ? step : undefined,
-        lengthCutSteps: mergeNext && nextStep ? [nextStep] : undefined,
-      };
-
-      const previous = steps[steps.length - 1];
-      const previousSignature = previous ? workerManualStepSignature(previous) : "";
-      const currentSignature = workerManualStepSignature(manualStep);
-
-      if (previous && previousSignature === currentSignature) {
-        previous.repeatCount += 1;
-      } else {
-        steps.push(manualStep);
-      }
-      if (mergeNext) index += 1;
-    }
-  }
-
-  return mergeWorkerManualWidthStacks(steps, lc);
 }
 
 function resolveCutPlanT0Sheets(boards: Board[], cutResult: CutResult | null | undefined): CutPlanT0Sheet[] {
@@ -1792,494 +1428,6 @@ function buildPlanBlocks({
 
 }
 
-function useCutPlanManualData(boards: Board[], cutResult: CutResult | null | undefined, localeKey: LocaleKey, wm: WorkerManualCopy) {
-  const lc = copy[localeKey] || copy.en;
-  const isVerticalRip = isVerticalRipResult(cutResult);
-  const mergeStandardPool = isStackEfficiencyResult(cutResult);
-
-  const t0Sheets = useMemo<CutPlanT0Sheet[]>(() => resolveCutPlanT0Sheets(boards, cutResult), [boards, cutResult]);
-
-  const materialTakeCounts = useMemo(
-    () => countMaterialTakes(boards, t0Sheets),
-    [boards, t0Sheets]
-  );
-
-  const planBlocks = useMemo(() => buildPlanBlocks({
-    boards,
-    cutResult,
-    localeKey,
-    lc,
-    isVerticalRip,
-    mergeStandardPool,
-    t0Sheets,
-  }), [boards, cutResult, localeKey, lc, isVerticalRip, mergeStandardPool, t0Sheets]);
-
-  const recoveryBlocks = useMemo(
-    () => buildRecoveryBlocks(cutResult?.recovery_cutting_boards || [], localeKey),
-    [cutResult?.recovery_cutting_boards, localeKey]
-  );
-  const wasteSummaryRows = useMemo(
-    () => buildWasteSummaryRows(cutResult, boards, localeKey).filter((row) => row.count > 0),
-    [boards, cutResult, localeKey]
-  );
-  const recoveredSummaryRows = useMemo(
-    () => buildRecoveredSummaryRows(cutResult).filter((row) => row.count > 0),
-    [cutResult]
-  );
-
-  const sections: WorkerManualSection[] = [
-    {
-      key: "t1",
-      title: lc.t1SectionTitle,
-      steps: buildWorkerManualSteps(planBlocks.stockBlocks, lc, wm),
-    },
-    {
-      key: "t0",
-      title: lc.t0SectionTitle,
-      steps: buildWorkerManualSteps(planBlocks.rawBlocks, lc, wm),
-    },
-    {
-      key: "recovery",
-      title: lc.recoverySectionTitle,
-      steps: buildWorkerManualSteps(recoveryBlocks, lc, wm),
-    },
-    {
-      key: "waste",
-      title: lc.wasteSectionTitle,
-      summaryRows: wasteSummaryRows,
-      summaryType: "waste" as const,
-    },
-    {
-      key: "recovered",
-      title: lc.recoveredSectionTitle,
-      summaryRows: recoveredSummaryRows,
-      summaryType: "recovered" as const,
-    },
-  ].filter((section) => {
-    if (section.steps) return section.steps.length > 0;
-    return (section.summaryRows?.length || 0) > 0;
-  });
-
-  return {
-    materialTakeCounts,
-    sections,
-  };
-}
-
-function BoldNumbers({ text }: { text: string }) {
-  const parts = text.split(/(\d[\d.,]*)/g);
-  return (
-    <>
-      {parts.map((part, i) =>
-        /^\d[\d.,]*$/.test(part) ? <strong key={i}>{part}</strong> : part
-      )}
-    </>
-  );
-}
-
-function WorkerManualMachineInput({ inputs, wm }: { inputs: WorkerManualInput[]; wm: WorkerManualCopy }) {
-  if (inputs.length === 1) {
-    const input = inputs[0];
-    const comps = input.components?.length ? ` (${input.components.join(", ")})` : "";
-    return <p><BoldNumbers text={wm.machineInputOne(input.size, input.pieces)} /><span className="text-slate-500">{comps}</span></p>;
-  }
-
-  return (
-    <div>
-      <p>{wm.machineInputTitle}</p>
-      <ol className="worker-manual-input-list">
-        {inputs.map((input, index) => {
-          const comps = input.components?.length ? ` (${input.components.join(", ")})` : "";
-          return (
-            <li key={`${input.size}-${input.pieces}-${index}`}>
-              <BoldNumbers text={`${input.size} mm, Pieces ${input.pieces}`} /><span className="text-slate-500">{comps}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-function WorkerManualCheckBox() {
-  return <span className="worker-manual-check absolute top-4 right-4 block w-8 h-8 border-2 border-slate-950 rounded" aria-hidden="true" />;
-}
-
-function WorkerManualRepeatChecks({ count, wm }: { count: number; wm: WorkerManualCopy }) {
-  if (count <= 1) return null;
-  return (
-    <div className="worker-manual-repeat border-t border-slate-200 pt-2 mt-2">
-      <p className="font-semibold text-[16px]">{wm.repeatTimes(count)}</p>
-      <div className="worker-manual-repeat-grid flex flex-wrap gap-x-4 gap-y-2">
-        {Array.from({ length: count }, (_, index) => (
-          <span key={index} className="worker-manual-repeat-item inline-flex items-center gap-1.5 font-semibold text-[16px]">
-            <span className="worker-manual-repeat-check inline-block w-5 h-5 border-2 border-slate-950 rounded-sm" aria-hidden="true" />
-            <span>{index + 1}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function WorkerManualOperationBlock({
-  operation,
-  showLabel,
-  wm,
-}: {
-  operation: WorkerManualOperation;
-  showLabel: boolean;
-  wm: WorkerManualCopy;
-}) {
-  return (
-    <div className={showLabel ? "worker-manual-operation border-t border-slate-200 pt-2 mt-2" : undefined}>
-      {showLabel && operation.label && (
-        <p className="worker-manual-operation-label font-bold text-[17px]">{operation.label}</p>
-      )}
-      {operation.sourceLine && (
-        <p><BoldNumbers text={operation.sourceLine + (operation.stackQty ? `   ${wm.stack(operation.stackQty)}` : "")} /></p>
-      )}
-      {!operation.sourceLine && operation.stackQty && <p><BoldNumbers text={wm.stack(operation.stackQty)} /></p>}
-      <p><BoldNumbers text={operation.feedLine} /></p>
-      <WorkerManualMachineInput inputs={operation.inputs} wm={wm} />
-      {operation.leftoverLines.map((line, index) => (
-        <p key={`${line}-${index}`}><BoldNumbers text={line} /></p>
-      ))}
-    </div>
-  );
-}
-
-export function WorkerManual({
-  boards,
-  orderLabel,
-  cutResult,
-}: {
-  boards: Board[];
-  orderLabel: string;
-  cutResult?: CutResult | null;
-}) {
-  const printRef = useRef<HTMLDivElement | null>(null);
-  const { locale } = useLanguage();
-  const localeKey: LocaleKey = locale === "zh" || locale === "es" ? locale : "en";
-  const wm = workerManualCopy[localeKey] || workerManualCopy.en;
-  
-  const cabinetCount = useMemo(() => {
-    const breakdownCount = Object.keys(cutResult?.cabinet_breakdown || {}).length;
-    if (breakdownCount > 0) return breakdownCount;
-
-    return new Set(
-      boards
-        .flatMap((board) => board.parts || [])
-        .map((part) => part.cab_id)
-        .filter((cabId) => cabId && cabId !== "?" && cabId !== "Unknown")
-    ).size;
-  }, [boards, cutResult?.cabinet_breakdown]);
-
-  const { getColor } = useBoxColors();
-  const selectedColor = boards[0]?.color || DEFAULT_BOX_COLOR;
-  const materialLabel = colorLabel(getColor(selectedColor), localeKey);
-  const material = /18\s*mm/i.test(materialLabel) ? materialLabel : `${materialLabel} 18mm`;
-  const trimSetting = cutResult?.summary?.config_trim_loss_mm ?? 5;
-  const { materialTakeCounts, sections } = useCutPlanManualData(boards, cutResult, localeKey, wm);
-  const materialTakeRows = [
-    { label: materialTakeDisplayLabel('48" × 96"'), count: materialTakeCounts['48" × 96"'] },
-    { label: materialTakeDisplayLabel('30"'), count: materialTakeCounts['30"'] },
-    { label: materialTakeDisplayLabel('24"'), count: materialTakeCounts['24"'] },
-    { label: materialTakeDisplayLabel('12"'), count: materialTakeCounts['12"'] },
-  ].filter((row) => row.count > 0);
-
-  const handlePrint = () => {
-    if (!printRef.current) return;
-    const pw = window.open("", "_blank", "width=1000,height=800");
-    if (!pw) {
-      alert("Popup blocked — please allow popups for printing.");
-      return;
-    }
-
-    const clone = printRef.current.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll(".worker-manual-no-print").forEach((el) => el.remove());
-
-    pw.document.open();
-    pw.document.write(`<!DOCTYPE html><html lang="${localeKey === "zh" ? "zh-CN" : localeKey}"><head><meta charset="utf-8"><title>${wm.title} — ${orderLabel}</title></head><body></body></html>`);
-    pw.document.close();
-
-    const printStyle = pw.document.createElement("style");
-    printStyle.textContent = `
-      :root { --font-sans: ${PRINT_FONT_STACK}; }
-      * {
-        box-sizing: border-box;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
-      }
-      html, body {
-        margin: 0;
-        padding: 0;
-        background: #fff;
-        color: #111827;
-        font-family: var(--font-sans);
-      }
-      .worker-manual-root {
-        background: #fff !important;
-        border: 0 !important;
-        box-shadow: none !important;
-      }
-      .worker-manual-toolbar { display: none !important; }
-      .worker-manual-page {
-        width: 100%;
-        min-height: 277mm;
-        padding: 0;
-        break-after: page;
-        page-break-after: always;
-      }
-      .worker-manual-page:last-child {
-        break-after: auto;
-        page-break-after: auto;
-      }
-      .worker-manual-header {
-        border-bottom: 1px solid #d1d5db;
-        padding-bottom: 5mm;
-        margin-bottom: 5mm;
-      }
-      .worker-manual-kicker {
-        font-size: 13px;
-        font-weight: 700;
-        color: #6b7280;
-        text-transform: uppercase;
-        margin-bottom: 2mm;
-      }
-      .worker-manual-title {
-        font-size: 24px;
-        line-height: 1.15;
-        font-weight: 800;
-        margin: 0 0 3mm;
-      }
-      .worker-manual-meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1.5mm 6mm;
-        font-size: 15px;
-      }
-      .worker-manual-material-list {
-        margin-top: 5mm;
-        padding: 4mm;
-        border: 1px solid #d1d5db;
-        background: #f9fafb;
-      }
-      .worker-manual-material-list span.font-bold {
-        margin: 0 0 2mm;
-        font-size: 16px;
-      }
-      .worker-manual-material-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1mm 6mm;
-        font-size: 15px;
-      }
-      .worker-manual-section-title {
-        font-size: 21px;
-        margin: 0 0 4mm;
-      }
-      .worker-manual-steps {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 6mm;
-        align-items: start;
-      }
-      .worker-manual-step {
-        position: relative;
-        border: 1px solid #cbd5e1;
-        border-radius: 4px;
-        padding: 3.5mm 12mm 3.5mm 3.5mm;
-        break-inside: avoid;
-        page-break-inside: avoid;
-      }
-      .worker-manual-check {
-        position: absolute;
-        top: 3.5mm;
-        right: 3.5mm;
-        width: 7mm;
-        height: 7mm;
-        border: 0.7mm solid #111827;
-        border-radius: 1mm;
-        display: block;
-      }
-      .worker-manual-step h4 {
-        margin: 0 0 2.5mm;
-        font-size: 17px;
-        line-height: 1.2;
-      }
-      .worker-manual-step p,
-      .worker-manual-step li {
-        font-size: 16px;
-        line-height: 1.35;
-        margin: 0 0 1.5mm;
-      }
-      .worker-manual-input-list {
-        margin: 1mm 0 1.5mm 5mm;
-        padding: 0;
-      }
-      .worker-manual-operation {
-        border-top: 1px solid #e5e7eb;
-        padding-top: 2mm;
-        margin-top: 2mm;
-      }
-      .worker-manual-operation-label {
-        font-weight: 800;
-        margin-bottom: 1mm !important;
-      }
-      .worker-manual-repeat {
-        border-top: 1px solid #e5e7eb;
-        padding-top: 2mm;
-        margin-top: 2mm;
-      }
-      .worker-manual-repeat p {
-        font-weight: 700;
-      }
-      .worker-manual-repeat-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2mm 4mm;
-      }
-      .worker-manual-repeat-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 1.2mm;
-        font-size: 15px;
-        font-weight: 700;
-      }
-      .worker-manual-repeat-check {
-        width: 5mm;
-        height: 5mm;
-        border: 0.5mm solid #111827;
-        border-radius: 0.8mm;
-        display: inline-block;
-      }
-      .worker-manual-summary {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 16px;
-      }
-      .worker-manual-summary th,
-      .worker-manual-summary td {
-        border: 1px solid #cbd5e1;
-        padding: 3mm;
-        text-align: left;
-      }
-      .worker-manual-summary th {
-        background: #f3f4f6;
-        color: #374151;
-      }
-      @media print {
-        @page { size: A4 portrait; margin: 10mm 12mm; }
-      }
-    `;
-    pw.document.head.appendChild(printStyle);
-    pw.document.body.appendChild(clone);
-
-    setTimeout(() => {
-      try { pw.print(); } catch {}
-    }, 500);
-  };
-
-  if (boards.length === 0 || sections.length === 0) {
-    return (
-      <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
-        {wm.noData}
-      </div>
-    );
-  }
-
-  const renderHeader = (showMaterialList: boolean) => (
-    <div className="worker-manual-header border-b border-slate-200 pb-4 mb-4">
-      <div className="worker-manual-kicker worker-manual-no-print text-[13px] font-semibold uppercase text-apple-gray mb-2">{wm.title}</div>
-      <h2 className="worker-manual-title text-[22px] font-bold leading-tight mb-2">{wm.orderNo}: {orderLabel}</h2>
-      <div className="worker-manual-meta text-[16px] flex flex-wrap gap-x-6">
-        <div><strong>{wm.cabinets}:</strong> {cabinetCount}</div>
-        <div><strong>{wm.material}:</strong> {material}</div>
-        <div><strong>{wm.trim}:</strong> {trimSetting}mm</div>
-      </div>
-      {showMaterialList && materialTakeRows.length > 0 && (
-        <div className="worker-manual-material-list mt-4 p-3 border border-slate-200 bg-slate-50 rounded">
-          <div className="worker-manual-material-grid flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
-            <span className="font-bold">{wm.materialTakeList}</span>
-            {materialTakeRows.map((row) => (
-              <span key={row.label}>{row.label} : <strong>{row.count}</strong> {wm.sheets}</span>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-
-  const renderSummary = (section: WorkerManualSection) => (
-    <table className="worker-manual-summary">
-      <thead>
-        <tr>
-          <th>{section.summaryType === "recovered" ? wm.summaryType : wm.summaryArea}</th>
-          {section.summaryType === "recovered" && <th>{wm.summarySize}</th>}
-          <th>{wm.summaryQty}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {(section.summaryRows || []).map((row) => (
-          <tr key={row.key}>
-            <td>{row.label}</td>
-            {section.summaryType === "recovered" && <td>{row.size || "-"}</td>}
-            <td>{row.count}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-
-  return (
-    <div ref={printRef} className="worker-manual-root bg-card rounded-xl shadow-apple border border-border/30 overflow-hidden">
-      <div className="worker-manual-toolbar worker-manual-no-print p-4 border-b border-border/50 flex items-center justify-between">
-        <div>
-          <h2 className="text-[22px] font-bold text-foreground leading-tight">{wm.title}</h2>
-          <p className="text-[12px] text-apple-gray mt-1">{wm.orderNo}: {orderLabel}</p>
-        </div>
-        <button
-          onClick={handlePrint}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-foreground text-white text-[13px] font-semibold hover:bg-foreground/90 transition-colors shadow-sm"
-        >
-          <Printer size={14} /> {wm.print}
-        </button>
-      </div>
-
-      <div className="p-4 space-y-4">
-        {sections.map((section, sectionIndex) => (
-          <section key={section.key} className="worker-manual-page bg-white border border-border/40 rounded-lg p-5">
-            {sectionIndex === 0 && renderHeader(true)}
-            <h3 className="worker-manual-section-title">{section.title}</h3>
-            {section.steps ? (
-              <div className="worker-manual-steps grid grid-cols-1 gap-6">
-                {section.steps.map((step) => (
-                  <div key={step.key} className="worker-manual-step relative border border-slate-300 rounded p-4 pr-14">
-                    <WorkerManualCheckBox />
-                    <p><BoldNumbers text={`${step.sourceLine}   ${wm.stack(step.stackQty)}`} /></p>
-                    {step.operations.map((operation) => (
-                      <WorkerManualOperationBlock
-                        key={operation.key}
-                        operation={operation}
-                        showLabel={step.operations.length > 1}
-                        wm={wm}
-                      />
-                    ))}
-                    <WorkerManualRepeatChecks count={step.repeatCount} wm={wm} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              renderSummary(section)
-            )}
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function CutPlanTable({
   boards,
   orderLabel,
@@ -2326,10 +1474,23 @@ export function CutPlanTable({
       && (sheet?.layout_orientation ?? "landscape_long_axis") === "landscape_long_axis";
     return {
       block,
+      blockIsVerticalRip,
       widthStep: block.steps.find((step) => isPrimaryRipStep(step, lc, blockIsVerticalRip)),
+      secondaryWidthSteps: secondaryWidthRipSteps(block, lc, blockIsVerticalRip),
       cutGroups: buildT1CutPlanGroups([block], lc, blockIsVerticalRip),
     };
-  }).filter((batch): batch is { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] } => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+  }).filter((batch): batch is {
+    block: CutPlanBlock;
+    blockIsVerticalRip: boolean;
+    widthStep: CutPlanStep;
+    secondaryWidthSteps: CutPlanStep[];
+    cutGroups: T1CutPlanGroup[];
+  } => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+
+  const stockWidthSteps = useMemo(
+    () => stockWidthRipSteps(planBlocks.stockBlocks, lc, isVerticalRip),
+    [isVerticalRip, lc, planBlocks.stockBlocks]
+  );
 
   const stockT1CutGroups = useMemo(
     () => buildT1CutPlanGroups(planBlocks.stockBlocks, lc, isVerticalRip),
@@ -2637,21 +1798,79 @@ export function CutPlanTable({
     </div>
   );
 
-  const renderT0Batch = ({ block, widthStep, cutGroups }: { block: CutPlanBlock; widthStep: CutPlanStep; cutGroups: T1CutPlanGroup[] }, batchIndex: number) => {
+  const renderCutRowsTable = ({
+    sizeHeader,
+    stackQty,
+    rows,
+  }: {
+    sizeHeader: string;
+    stackQty: number;
+    rows: CutPlanInputRow[];
+  }) => (
+    <div className="overflow-x-auto">
+      <table className="w-full table-fixed text-left text-[13px]">
+        <colgroup>
+          <col className="w-[15%]" />
+          <col className="w-[45%]" />
+          <col className="w-[20%]" />
+          <col className="w-[20%]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b border-border/40 bg-black/[0.02]">
+            <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.step}</th>
+            <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{sizeHeader}</th>
+            <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.stackHint}>{lc.stack}</th>
+            <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.piecesHint}>{lc.pieces}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.filter((row) => !row.isLeftover).map((row, index) => (
+            <tr key={row.key} className="border-b border-border/20 last:border-0">
+              <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{index + 1}</td>
+              <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
+              <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">{stackQty}</td>
+              <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const renderT0Batch = ({
+    block,
+    blockIsVerticalRip,
+    widthStep,
+    secondaryWidthSteps,
+    cutGroups,
+  }: {
+    block: CutPlanBlock;
+    blockIsVerticalRip: boolean;
+    widthStep: CutPlanStep;
+    secondaryWidthSteps: CutPlanStep[];
+    cutGroups: T1CutPlanGroup[];
+  }, batchIndex: number) => {
     const layoutOrientation = block.sheetId
       ? t0SheetLayoutById.get(block.sheetId)?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
       : "portrait_width_axis";
-    // Every sheet — including Vertical Rip — is drawn on the portrait board, so
-    // the machine view lays them all down the same way. `layoutOrientation` still
-    // tells the card which axis the rip lanes run along.
     const layoutClass = "-rotate-90 origin-center";
+    const cappedSheetStack = pileStackQty(
+      t0SheetLayoutById.get(block.sheetId || "") || { t0_sheet_stack: block.stackQty },
+      block.stackQty,
+    );
     return (
     <section
       key={block.key}
       className={`cut-plan-batch cut-plan-section cut-plan-section-t0 ${batchIndex > 0 ? "mt-8 border-t-2 border-border/60" : ""}`}
     >
       <div className="cut-plan-batch-heading px-4 pt-6 pb-3">
-        <h3 className="text-[18px] font-bold text-foreground">{lc.cut} {batchIndex + 1}</h3>
+        <h3 className="text-[18px] font-bold text-foreground">
+          {lc.cut} {batchIndex + 1}
+          <span className="ml-3 text-[13px] font-semibold text-apple-gray">
+            {blockIsVerticalRip ? lc.verticalRip : lc.horizontalRip}
+          </span>
+        </h3>
+        <p className="mt-1 text-[12px] text-apple-gray">{lc.legend}</p>
       </div>
       {block.sheetId && boards.some((board) => board.t0_sheet_id === block.sheetId) && (
         <div className="cut-plan-layout px-4 pb-2">
@@ -2677,47 +1896,36 @@ export function CutPlanTable({
                   prioritizeStacked={true}
                   bare={true}
                   layoutOrientation={layoutOrientation}
-                  t0SheetStack={t0SheetLayoutById.get(block.sheetId)?.t0_sheet_stack || block.stackQty || 1}
+                  t0SheetStack={cappedSheetStack}
                 />
               </div>
             </div>
           </div>
         </div>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full table-fixed text-left text-[13px]">
-          <colgroup>
-            <col className="w-[15%]" />
-            <col className="w-[45%]" />
-            <col className="w-[20%]" />
-            <col className="w-[20%]" />
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border/40 bg-black/[0.02]">
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.step}</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.cutLength} (mm)</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.stack}</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.pieces}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {widthStep.rows.filter((row) => !row.isLeftover).map((row, index) => (
-              <tr key={row.key} className="border-b border-border/20 last:border-0">
-                <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{index + 1}</td>
-                <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
-                <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">{block.stackQty}</td>
-                <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {cutGroups.length > 0 && renderT1ToT2(cutGroups)}
+      {renderCutRowsTable({
+        sizeHeader: primaryRipSizeHeader(lc, blockIsVerticalRip),
+        stackQty: cappedSheetStack,
+        rows: widthStep.rows,
+      })}
+      {secondaryWidthSteps.map((step) => (
+        <div key={step.key} className="border-t border-border/40">
+          <div className="px-4 py-2 text-center text-[12px] font-semibold text-apple-gray">
+            {lc.widthRipTitle} · {step.take}
+          </div>
+          {renderCutRowsTable({
+            sizeHeader: `${lc.cutWidth} (mm)`,
+            stackQty: capStackQty(step.stackQty),
+            rows: step.rows,
+          })}
+        </div>
+      ))}
+      {cutGroups.length > 0 && renderT1ToT2(cutGroups, blockIsVerticalRip)}
     </section>
     );
   };
 
-  const renderT1ToT2 = (groups: T1CutPlanGroup[]) => (
+  const renderT1ToT2 = (groups: T1CutPlanGroup[], groupIsVerticalRip = isVerticalRip) => (
     <div className="border-t border-border/40">
       <div className="overflow-x-auto">
         <table className="w-full table-fixed text-left text-[13px]">
@@ -2730,9 +1938,9 @@ export function CutPlanTable({
           <thead>
             <tr className="border-b border-border/40 bg-black/[0.02]">
               <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.step}</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.cutLength} (mm)</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.stack}</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.pieces}</th>
+              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{crossCutSizeHeader(lc, groupIsVerticalRip)}</th>
+              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.stackHint}>{lc.stack}</th>
+              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.piecesHint}>{lc.pieces}</th>
             </tr>
           </thead>
           <tbody>
@@ -2743,17 +1951,27 @@ export function CutPlanTable({
                 <tr key={`take-${groupIndex}-${group.width}`} className="border-b border-border/20">
                   <td colSpan={4} className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">take {fmt(group.width)}</td>
                 </tr>,
-                ...group.entries.flatMap((entry) => entry.rows.map((row) => {
-                  operationNo += 1;
-                  return (
-                    <tr key={`${entry.key}-${row.key}`} className="border-b border-border/20 last:border-0">
-                      <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{operationNo}</td>
-                      <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
-                      <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">{entry.stackQty}</td>
-                      <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
+                ...group.entries.flatMap((entry) => {
+                  const passHeader = entry.passCount > 1 ? (
+                    <tr key={`${entry.key}-pass`} className="border-b border-border/20 bg-black/[0.015]">
+                      <td colSpan={4} className="px-4 py-2 text-center text-[12px] font-semibold text-apple-red">
+                        {formatStackPass(lc, entry.passIndex, entry.passCount)} · ×{entry.stackQty}
+                      </td>
                     </tr>
-                  );
-                })),
+                  ) : null;
+                  const rows = entry.rows.map((row) => {
+                    operationNo += 1;
+                    return (
+                      <tr key={`${entry.key}-${row.key}`} className="border-b border-border/20 last:border-0">
+                        <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{operationNo}</td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">{entry.stackQty}</td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
+                      </tr>
+                    );
+                  });
+                  return passHeader ? [passHeader, ...rows] : rows;
+                }),
               ];
             })}
           </tbody>
@@ -2777,6 +1995,7 @@ export function CutPlanTable({
               <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ backgroundColor: getColor(selectedColor).hex_color }} />
               <strong className="text-foreground font-semibold">{colorLabel(getColor(selectedColor), locale)}</strong>
             </span>
+            <span>{lc.legend}</span>
           </div>
         </div>
 
@@ -2791,9 +2010,25 @@ export function CutPlanTable({
       <div className="divide-y divide-border/40">
         {t0Batches.map(renderT0Batch)}
 
-        {stockT1CutGroups.length > 0 && (
+        {(stockWidthSteps.length > 0 || stockT1CutGroups.length > 0) && (
           <section className="cut-plan-section cut-plan-section-t1">
-            {renderT1ToT2(stockT1CutGroups)}
+            <div className="px-4 pt-4 pb-2">
+              <h3 className="text-[16px] font-bold text-foreground">{lc.t1SectionTitle}</h3>
+              <p className="mt-1 text-[12px] text-apple-gray">{lc.legend}</p>
+            </div>
+            {stockWidthSteps.map((step) => (
+              <div key={step.key} className="border-t border-border/40">
+                <div className="px-4 py-2 text-center text-[12px] font-semibold text-apple-gray">
+                  {lc.widthRipTitle} · {step.take}
+                </div>
+                {renderCutRowsTable({
+                  sizeHeader: `${lc.cutWidth} (mm)`,
+                  stackQty: capStackQty(step.stackQty),
+                  rows: step.rows,
+                })}
+              </div>
+            ))}
+            {stockT1CutGroups.length > 0 && renderT1ToT2(stockT1CutGroups, isVerticalRip)}
           </section>
         )}
 

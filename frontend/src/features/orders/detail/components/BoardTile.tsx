@@ -78,6 +78,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
   const wastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 4px, #cbd5e1 4px, #cbd5e1 5.5px)";
 
   const stackOf = stackInfo?.stackOf || 1;
+  const displayStackOf = Math.min(4, stackOf);
 
   const bottomOffset = useMemo(() => {
     if (hideWidthWaste) return 0;
@@ -271,7 +272,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
       onMouseLeave={() => !disableHover && setIsHovered(false)}
     >
       {/* Floating Badge above the card */}
-      {!hideStackBadge && stackOf > 1 && (
+      {!hideStackBadge && displayStackOf > 1 && (
         <div 
           className="absolute left-1/2 -translate-x-1/2 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] z-50 rounded-full px-2 py-0.5 pointer-events-none flex items-center shadow-sm border border-red-200 bg-red-50 text-red-600"
           style={{
@@ -280,13 +281,13 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
              opacity: activeHover ? 0 : 1
           }}
         >
-          <span className="font-bold text-[11px] whitespace-nowrap">×{stackOf} {t("orderDetail.stackCutBadge")}</span>
+          <span className="font-bold text-[11px] whitespace-nowrap">×{displayStackOf} {t("orderDetail.stackCutBadge")}</span>
         </div>
       )}
 
       {/* Backdrops for stack effect (animated on hover to fan out like cards) */}
-      {stackOf > 1 && Array.from({ length: stackOf - 1 }).map((_, domIndex) => {
-        const depth = Math.min(stackOf - 1, 4) - domIndex; 
+      {displayStackOf > 1 && Array.from({ length: displayStackOf - 1 }).map((_, domIndex) => {
+        const depth = Math.min(displayStackOf - 1, 4) - domIndex; 
         
         const baseTransform = `translate(${depth * 6}px, ${depth * 6}px) rotate(0deg) scale(1)`;
         const hoverTransform = `translate(${depth * (tileW + 16)}px, 0px) rotate(0deg) scale(1)`;

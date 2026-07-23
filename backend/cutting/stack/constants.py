@@ -13,6 +13,13 @@ STANDARD_WIDTHS = (STANDARD_NARROW, STANDARD_WIDE)
 STRETCHER_WIDTH = 101.6
 MAX_STACK = 4
 STACK_PREFERENCE = (4, 3, 2, 1)
+# Stack field contract (engines → cut_result_json → Text Cut Plan):
+#   stack_layers  = machine 叠切 pile height, always 1..MAX_STACK
+#   stack_gang    = side-by-side lanes in one layer
+#   stack_size    = total members in the group (layers × gang when uniform)
+#   t0_sheet_stack = physical T0 sheets stacked for one rip pass (≤ MAX_STACK)
+# Frontend 叠切 badges / Text Cut Plan MUST use stack_layers (or t0_sheet_stack),
+# never raw stack_size, because stack_size can exceed MAX_STACK when gang > 1.
 # Widths ripped from post-stack T0 width residuals, largest-first.
 # 608.6 = 24" - 1mm edge band, 303.8 = 12" - 1mm — the two shop-standard strips.
 RECOVERY_WIDTHS = (STANDARD_WIDE, STANDARD_NARROW)

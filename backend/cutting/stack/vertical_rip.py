@@ -14,7 +14,7 @@ from cutting.efficient import (
 )
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
-from .primitives import _is_stretcher_width, _normalize_part, _r1, _t0_board_type
+from .primitives import _is_stretcher_width, _normalize_part, _r1, _stamp_stack_meta, _t0_board_type, _assert_stack_caps
 from .stretcher_board import plan_sequential_stretcher_boards
 from .strips import _board_from_strip
 from .t0_packer import (
@@ -48,14 +48,14 @@ def _unplaced_stretcher_issue(part: dict) -> dict:
 def _stamp_unstacked_stretcher_strips(strips: list[dict], color: str) -> None:
     """Mark each stretcher lane as an independent, non-stacked cut group."""
     for index, strip in enumerate(strips, 1):
-        group_id = f"VRS-STRETCHER-{color}-{index:03d}"
-        strip["stack_group_id"] = group_id
-        strip["stack_size"] = 1
-        strip["stack_layers"] = 1
-        strip["stack_gang"] = 1
-        strip["stack_layer"] = 0
-        strip["stack_pattern_key"] = strip.get("pattern_key", "")
-
+        _stamp_stack_meta(
+            strip,
+            stack_group_id=f"VRS-STRETCHER-{color}-{index:03d}",
+            layers=1,
+            gang=1,
+            layer_index=0,
+            pattern_key=str(strip.get("pattern_key", "")),
+        )
 
 def _vertical_lane(
     lane_width: float,
@@ -601,9 +601,13 @@ def _stack_inventory_lanes(lanes: list[dict], color: str) -> None:
             group = matching_lanes[start:start + MAX_STACK]
             stack_group_id = f"VRS-INV-{color}-{group_index:03d}"
             for layer, lane in enumerate(group):
-                lane["stack_group_id"] = stack_group_id
-                lane["stack_size"] = len(group)
-                lane["stack_layer"] = layer
+                _stamp_stack_meta(
+                    lane,
+                    stack_group_id=stack_group_id,
+                    layers=len(group),
+                    gang=1,
+                    layer_index=layer,
+                )
             group_index += 1
 
 
@@ -646,6 +650,8 @@ def _board_from_vertical_lane(lane: dict, board_type: str, index: int, trim_loss
         "t0_strip_position": lane.get("t0_strip_position"),
         "stack_group_id": lane["stack_group_id"],
         "stack_size": lane["stack_size"],
+        "stack_layers": lane.get("stack_layers", lane["stack_size"]),
+        "stack_gang": lane.get("stack_gang", 1),
         "stack_layer": lane["stack_layer"],
         "layout_orientation": LANDSCAPE_ORIENTATION,
     }
@@ -783,8 +789,13 @@ def run_engine(
                     lane["board_type"] = t0_board_type
                     lane["strip_label"] = t0_board_type
                     lane["stack_group_id"] = f"VRS-{sheet_id}-L{lane_index + 1:02d}"
-                    lane["stack_size"] = stack_count
-                    lane["stack_layer"] = layer_index
+                    _stamp_stack_meta(
+                        lane,
+                        stack_group_id=lane["stack_group_id"],
+                        layers=stack_count,
+                        gang=1,
+                        layer_index=layer_index,
+                    )
                     board = _board_from_vertical_lane(lane, t0_board_type, board_index, trim_loss)
                     boards.append(board)
                     color_boards.append(board)
@@ -890,7 +901,9 @@ def run_engine(
     total_waste = max(0.0, total_board_area - total_parts_area - cross_kerf_area - rip_kerf_area)
     stack_groups: dict[str, int] = {}
     for board in boards:
-        stack_groups.setdefault(board["stack_group_id"], int(board["stack_size"]))
+        # Track machine pile height (叠切), matching Text Cut Plan / Worker UI.
+        pile = int(board.get("stack_layers") or board.get("stack_size", 1))
+        stack_groups.setdefault(board["stack_group_id"], pile)
     stack_size_breakdown: dict[str, int] = defaultdict(int)
     for stack_size in stack_groups.values():
         stack_size_breakdown[str(stack_size)] += 1
@@ -978,6 +991,7 @@ def run_engine(
     }
 
     valid_parts_required = total_parts_required - len(oversized_parts)
+    _assert_stack_caps(boards, t0_plan_sheets)
     _validate_landscape_result(output, cabinet_breakdown, valid_parts_required, oversized_parts)
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)

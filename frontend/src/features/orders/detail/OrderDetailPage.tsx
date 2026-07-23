@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, ClipboardList, Database, Columns3 } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, Database, Columns3 } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, isStackAlgorithm, normalizeCutAlgorithm } from "@/lib/order_actions";
@@ -20,7 +20,7 @@ import { T0SheetCard } from "./components/T0SheetCard";
 import { BoardDetailModal } from "./components/BoardDetailModal";
 import { ConfirmCutModal } from "./components/ConfirmCutModal";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
-import { CutPlanTable, WorkerManual } from "./components/CutPlanTable";
+import { CutPlanTable } from "./components/CutPlanTable";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
 import { BoardDataView } from "./components/BoardDataView";
 
@@ -56,7 +56,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "worker" | "data">("layout");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "data">("layout");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
   const [selectedCabinetId, setSelectedCabinetId] = useState<string | null>(null);
@@ -217,8 +217,14 @@ export default function OrderDetail() {
       const board = boards[i];
       if (!board.t0_sheet_id) continue;
       if (board.t0_source_strip_secondary) continue;
+      if (board.stack_layers && board.stack_layers > 0) {
+        lookup[i] = { stackOf: Math.min(4, board.stack_layers), isLeader: (board.stack_layer || 0) === 0 };
+        continue;
+      }
       if (board.stack_size && board.stack_size > 0) {
-        lookup[i] = { stackOf: board.stack_size, isLeader: (board.stack_layer || 0) === 0 };
+        const gang = Math.max(1, board.stack_gang || 1);
+        const layers = Math.round(board.stack_size / gang);
+        lookup[i] = { stackOf: Math.min(4, layers), isLeader: (board.stack_layer || 0) === 0 };
         continue;
       }
       const color = board.color || DEFAULT_BOX_COLOR;
@@ -569,9 +575,6 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("table")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "table" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Table2 size={14} /> {t("orderDetail.dataTable")}
               </button>
-              <button onClick={() => setViewMode("worker")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "worker" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
-                <ClipboardList size={14} /> {t("orderDetail.workerManual")}
-              </button>
             </div>
           </div>
         </div>
@@ -603,19 +606,6 @@ export default function OrderDetail() {
       {/* ── Cut Plan Table View ── */}
       {viewMode === "table" && (
         <CutPlanTable
-          boards={boards}
-          orderLabel={orderDisplayName}
-          cutResult={selectedCutResult}
-        />
-      )}
-
-      {viewMode === "worker" && selectedHasLegacyMissingCutData && (
-        <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
-          Reprocess this order to generate {colorLabel(getColor(selectedColor), locale)} worker manual data.
-        </div>
-      )}
-      {viewMode === "worker" && !selectedHasLegacyMissingCutData && (
-        <WorkerManual
           boards={boards}
           orderLabel={orderDisplayName}
           cutResult={selectedCutResult}
@@ -864,7 +854,7 @@ export default function OrderDetail() {
                         stackLookup={isStackAlgorithm(cutAlgorithm) ? stackGroups.lookup : undefined}
                         ripStackLookup={isStackAlgorithm(cutAlgorithm) ? t0RipStackGroups.lookup : undefined}
                         layoutOrientation={sheetPlan?.layout_orientation}
-                        t0SheetStack={(sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1}
+                        t0SheetStack={Math.min(4, (sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1)}
                       />
                     );
                   })}
