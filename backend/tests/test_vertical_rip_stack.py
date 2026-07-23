@@ -90,14 +90,34 @@ def test_stack_residual_absorbs_matching_orphan_lanes():
     assert {lane["lane_width"] for sheet in stacked for lane in sheet["lanes"]} == {1800.0, 500.0}
 
 
-def test_stack_first_extracts_identical_subset_from_uneven_count():
-    # 9 identical parts cannot form two equal LPT sheets. Stack-first spends
-    # one extra board to cut them as one ×3 pass (3+3+3) instead of two
-    # mismatched sheets.
+def test_stack_first_does_not_spend_extra_board_for_uneven_count():
+    # 9 identical parts fit in 2 LPT sheets. Do not open a 3rd board just to
+    # manufacture a ×3 stack signature — raw T0 count wins.
     stacked = _stack_equal_length([part(f"P{i}", 1064.8, 285.8) for i in range(9)])
 
-    assert [sheet["t0_sheet_stack"] for sheet in stacked] == [3]
-    assert sum(sheet["t0_sheet_stack"] for sheet in stacked) == 3
+    assert sum(sheet["t0_sheet_stack"] for sheet in stacked) == 2
+
+
+def test_mixed_length_groups_pack_densely_instead_of_one_board_per_length():
+    # Screenshot regression: Back/Side 455.2 + Bottom 421.2 + Shelf 417.2 +
+    # Bottom 268.8 used to open ~4–6 sparse boards (lock-per-length-stack).
+    # Total lane width fits on 2 T0s; packing must not exceed that.
+    from cutting.stack.constants import SAW_KERF, T0_WIDTH
+
+    trim_loss = 5.0
+    usable = T0_WIDTH - 2 * trim_loss
+    side_w = (usable - 3 * SAW_KERF) / 4
+    bot_w = (usable - SAW_KERF) / 2
+    parts = (
+        [part(f"BP{i}", 455.2, usable) for i in range(2)]
+        + [part(f"SP{i}", 455.2, side_w) for i in range(4)]
+        + [part(f"B421_{i}", 421.2, bot_w) for i in range(4)]
+        + [part(f"AS{i}", 417.2, bot_w) for i in range(2)]
+        + [part(f"B268_{i}", 268.8, bot_w) for i in range(8)]
+    )
+    stacked = _stack_equal_length(parts, trim_loss=trim_loss)
+
+    assert sum(sheet["t0_sheet_stack"] for sheet in stacked) == 2
 
 
 def test_partial_residual_fill_absorbs_single_orphan_into_stack_group():
@@ -244,8 +264,8 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     assert result["cut_algorithm"] == "vertical_rip_stack"
     assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
-    assert result["engine_fingerprint"] == "vertical-rip-stack/v3"
-    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v3"
+    assert result["engine_fingerprint"] == "vertical-rip-stack/v4"
+    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v4"
     assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
     assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
     assert all(

@@ -25,7 +25,7 @@ from .t0_packer import (
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
-ENGINE_FINGERPRINT = "vertical-rip-stack/v3"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v4"
 
 
 def _is_stretcher(part: dict) -> bool:
@@ -210,7 +210,6 @@ def _stack_first_length_sheets(
     best = baseline
     best_score = _stack_plan_score(baseline)
     baseline_sheets = len(baseline)
-    baseline_stack_value = best_score[0]
     ordered = sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"]))
 
     for rem_count in range(0, len(ordered) - 1):
@@ -247,15 +246,10 @@ def _stack_first_length_sheets(
                     continue
                 rem_sheets = rem_plan
             candidate = core_sheets + rem_sheets
-            # Never balloon board count: same sheet count always OK; +1 sheet
-            # only when the baseline had no stack and this plan creates a real ×N.
-            if len(candidate) > baseline_sheets + 1:
+            # Never spend an extra T0 just to manufacture a stack signature.
+            if len(candidate) > baseline_sheets:
                 continue
             score = _stack_plan_score(candidate)
-            if len(candidate) == baseline_sheets + 1 and (
-                baseline_stack_value > 0 or score[0] < 4
-            ):
-                continue
             if score > best_score:
                 best = candidate
                 best_score = score
@@ -271,8 +265,8 @@ def _balanced_length_sheets(
     """Deal one length group into stack-first sheets of identical lanes.
 
     Tries LPT balance, then stack-first extractions that set leftover parts
-    aside when doing so raises stack value (×N identical sheets) enough to
-    beat the denser but non-stackable baseline.
+    aside when doing so raises stack value (×N identical sheets) without
+    increasing the sheet count over the denser baseline.
     """
     return _stack_first_length_sheets(parts, lanes_per_sheet, usable_cross)
 
@@ -509,20 +503,30 @@ def _fill_stack_residuals(
     return remaining_orphans
 
 
-def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
-    """Rip T0 sheets along X, locking stackable units then densifying orphans.
+def _pack_lanes_ffd(lanes: list[dict], usable_x: float) -> list[dict]:
+    """First-fit decreasing by lane width into shared T0 sheets."""
+    ordered = sorted(
+        (_strip_sheet_meta(lane) for lane in lanes),
+        key=lambda lane: (-_r1(lane["lane_width"]), str(lane["pattern_key"])),
+    )
+    sheets: list[dict] = []
+    for lane in ordered:
+        placed = False
+        for sheet in sheets:
+            needed = _lane_x_needed(lane, bool(sheet["lanes"]))
+            if needed <= sheet["remaining_x"] + 1e-6:
+                _place_lane_on_sheet(sheet, lane)
+                placed = True
+                break
+        if not placed:
+            sheet = _new_t0_sheet(usable_x)
+            _place_lane_on_sheet(sheet, lane)
+            sheets.append(sheet)
+    return sheets
 
-    Balanced multi-sheet groups (identical signatures, count ≥ 2) stay on their
-    own physical sheets so ×N stacking is preserved.  Their leftover X is filled
-    with matching orphan lanes — all N copies when possible, otherwise a
-    partial subset.  Singleton sheet units are FFD-packed into shared boards so
-    mixed lengths that fit on one T0 no longer force an extra sheet.
-    """
-    usable_x = BOARD_HEIGHT - 2 * trim_loss
-    units = _split_sheet_units(lanes)
-    if not units:
-        return []
 
+def _pack_locked_stack_units(units: list[list[dict]], usable_x: float) -> list[dict]:
+    """Keep identical multi-copy units on dedicated sheets, fill residuals, FFD orphans."""
     signature_counts = Counter(_unit_signature(unit) for unit in units)
     locked_units: list[list[dict]] = []
     orphan_units: list[list[dict]] = []
@@ -549,23 +553,32 @@ def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
             _place_lane_on_sheet(sheet, placed)
         sheets.append(sheet)
 
-    # Orphan lanes: first-fit decreasing by lane width into shared sheets.
-    orphan_lanes.sort(key=lambda lane: (-_r1(lane["lane_width"]), str(lane["pattern_key"])))
-    orphan_sheets: list[dict] = []
-    for lane in orphan_lanes:
-        placed = False
-        for sheet in orphan_sheets:
-            needed = _lane_x_needed(lane, bool(sheet["lanes"]))
-            if needed <= sheet["remaining_x"] + 1e-6:
-                _place_lane_on_sheet(sheet, lane)
-                placed = True
-                break
-        if not placed:
-            sheet = _new_t0_sheet(usable_x)
-            _place_lane_on_sheet(sheet, lane)
-            orphan_sheets.append(sheet)
+    sheets.extend(_pack_lanes_ffd(orphan_lanes, usable_x))
+    return sheets
 
-    return sheets + orphan_sheets
+
+def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
+    """Rip T0 sheets along X, preferring fewer physical boards over empty stacks.
+
+    Identical multi-copy units may lock onto their own sheets so ×N stacking
+    survives — but only when that plan uses no more raw T0s than a plain
+    density-first FFD of every lane.  Mixed-length leftovers that fit on the
+    same board no longer force an extra sheet.
+    """
+    usable_x = BOARD_HEIGHT - 2 * trim_loss
+    units = _split_sheet_units(lanes)
+    if not units:
+        return []
+
+    locked_plan = _pack_locked_stack_units(units, usable_x)
+    dense_plan = _pack_lanes_ffd(
+        [lane for unit in units for lane in unit],
+        usable_x,
+    )
+    # Sheet count wins. On a tie keep the lock plan so real ×N stacks survive.
+    if len(dense_plan) < len(locked_plan):
+        return dense_plan
+    return locked_plan
 
 
 def _sheet_signature(sheet: dict) -> tuple[str, ...]:
@@ -654,6 +667,7 @@ def _board_from_vertical_lane(lane: dict, board_type: str, index: int, trim_loss
         "stack_gang": lane.get("stack_gang", 1),
         "stack_layer": lane["stack_layer"],
         "layout_orientation": LANDSCAPE_ORIENTATION,
+        "stack_pattern_key": lane.get("stack_pattern_key") or lane.get("pattern_key"),
     }
     for key in ("rip_from", "rip_leftover"):
         if key in lane:
@@ -795,6 +809,7 @@ def run_engine(
                         layers=stack_count,
                         gang=1,
                         layer_index=layer_index,
+                        pattern_key=str(lane.get("pattern_key") or ""),
                     )
                     board = _board_from_vertical_lane(lane, t0_board_type, board_index, trim_loss)
                     boards.append(board)

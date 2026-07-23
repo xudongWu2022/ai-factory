@@ -708,28 +708,29 @@ function rowsForCutLengths(pattern: CutPlanPattern, keyPrefix: string, stripWidt
 }
 
 function rowsForCutWidths(pattern: CutPlanPattern, keyPrefix: string, laneWidth: number, locale: LocaleKey): CutPlanInputRow[] {
-  const componentMap = new Map<number, Set<string>>();
-  const cutMap = new Map<number, number>();
+  // Keep saw order. Sorting by size made Vertical Rip tables disagree with the layout.
+  const rows: Array<{ key: string; rowNo: number; value: number; pieces: number; components: string[] }> = [];
   for (const part of pattern.sampleBoard.parts) {
     const cutWidth = part.cut_width || part.Width;
-    cutMap.set(cutWidth, (cutMap.get(cutWidth) || 0) + 1);
-    if (!componentMap.has(cutWidth)) componentMap.set(cutWidth, new Set());
-    if (part.component) componentMap.get(cutWidth)!.add(part.component);
+    const last = rows[rows.length - 1];
+    if (last && last.value === cutWidth) {
+      last.pieces += 1;
+      if (part.component) last.components = Array.from(new Set([...last.components, part.component]));
+      continue;
+    }
+    rows.push({
+      key: `${keyPrefix}-${rows.length}`,
+      rowNo: rows.length + 1,
+      value: cutWidth,
+      pieces: 1,
+      components: part.component ? [part.component] : [],
+    });
   }
-  const rows = Array.from(cutMap.entries())
-    .sort(([a], [b]) => a - b)
-    .map(([value, pieces], index) => ({
-      key: `${keyPrefix}-${index}`,
-      rowNo: index + 1,
-      value,
-      pieces,
-      components: Array.from(componentMap.get(value) || []),
-    }));
   const usedLength = rows.reduce((sum, row) => sum + row.value * row.pieces, 0)
     + Math.max(0, rows.reduce((sum, row) => sum + row.pieces, 0) - 1) * SAW_KERF_MM;
   const leftover = T0_RAW_WIDTH_MM - 2 * (pattern.sampleBoard.trim_loss || 0) - usedLength;
   return [
-    ...rows,
+    ...rows.map((row, index) => ({ ...row, rowNo: index + 1, key: `${keyPrefix}-${index}` })),
     ...leftoverRow(
       `${keyPrefix}-leftover`,
       leftover,
