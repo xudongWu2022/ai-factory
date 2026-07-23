@@ -23,6 +23,7 @@ from .primitives import (
     _inventory_stock_for_width,
     _is_stretcher_width,
     _r1,
+    _stamp_stack_meta,
     _standard_board_type,
     _t0_board_type,
 )
@@ -898,13 +899,21 @@ def _stamp_recovery_cut_stacks(recovery_boards: list[dict]) -> None:
             take = min(max(STACK_PREFERENCE), len(boards) - cursor)
             stack_id = f"REC-STACK-{sig_idx:03d}-{cursor // max(STACK_PREFERENCE) + 1:02d}"
             for layer, board in enumerate(boards[cursor:cursor + take]):
-                board["stack_group_id"] = stack_id
-                board["stack_size"] = take
-                board["stack_layer"] = layer
+                _stamp_stack_meta(
+                    board,
+                    stack_group_id=stack_id,
+                    layers=take,
+                    gang=1,
+                    layer_index=layer,
+                )
                 for lane in board.get("lane_strips", []):
-                    lane["stack_group_id"] = stack_id
-                    lane["stack_size"] = take
-                    lane["stack_layer"] = layer
+                    _stamp_stack_meta(
+                        lane,
+                        stack_group_id=stack_id,
+                        layers=take,
+                        gang=1,
+                        layer_index=layer,
+                    )
                     lane["stack_context_key"] = stack_id
             cursor += take
 

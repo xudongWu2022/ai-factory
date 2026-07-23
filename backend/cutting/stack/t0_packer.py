@@ -16,12 +16,13 @@ from .constants import (
     CROSS_BATCH_STACKING,
     CROSS_WIDTH_STACKING,
     FALLBACK_T1_BY_WIDTH,
+    MAX_STACK,
     SAW_KERF,
     STACK_PREFERENCE,
     STANDARD_NARROW,
     T0_WIDTH,
 )
-from .primitives import _cut_length, _r1, _t0_board_type
+from .primitives import _cut_length, _r1, _stamp_stack_meta, _t0_board_type
 from .recovery import (
     _choose_recovery_combo,
     _recovery_cost,
@@ -232,7 +233,7 @@ def _t0_sheet_rip_signature(sheet: dict) -> tuple[tuple[float, str], ...]:
     return tuple(sig)
 
 
-def _merge_stackable_t0_sheets(sheets: list[dict], max_stack: int = 2) -> list[dict]:
+def _merge_stackable_t0_sheets(sheets: list[dict], max_stack: int = MAX_STACK) -> list[dict]:
     """Merge T0 sheets with identical rip signatures into stacked groups.
 
     When two (or more) T0 sheets share the exact same strip layout —
@@ -242,9 +243,10 @@ def _merge_stackable_t0_sheets(sheets: list[dict], max_stack: int = 2) -> list[d
     The merged entry keeps the strips from the **first** sheet as the
     representative pattern and stores the additional layers' strips in
     ``t0_stacked_layers``.  ``t0_sheet_stack`` records the total layer
-    count so downstream code knows how many physical raw sheets this
-    entry consumes.
+    count (≤ ``max_stack``, default MAX_STACK) so downstream code knows
+    how many physical raw sheets this entry consumes.
     """
+    max_stack = max(1, min(MAX_STACK, int(max_stack or MAX_STACK)))
     if max_stack < 2:
         return sheets
 
@@ -494,9 +496,9 @@ def _bundle_into_stacks(strips: list[dict], pattern_prefix: str = "") -> list[di
     merges such identical units across sheet groups (a ×1 sheet's strip
     joins a ×2 group's pair → ×3 layers), capped at MAX_STACK layers.
 
-    Each strip receives `stack_group_id`, `stack_size` (total strips),
-    `stack_layers` (pile height), `stack_gang` (lanes per layer),
-    `stack_layer`, and `stack_mixed_width` (gang mixes widths) in place.
+    Each strip receives `stack_group_id`, `stack_layers` (pile height ≤
+    MAX_STACK), `stack_gang` (lanes per layer), `stack_size` (= layers ×
+    gang), `stack_layer`, and `stack_mixed_width` (gang mixes widths) in place.
     """
     units: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for idx, strip in enumerate(strips):
@@ -539,7 +541,7 @@ def _bundle_into_stacks(strips: list[dict], pattern_prefix: str = "") -> list[di
         current: list[dict] = []
         current_layers = 0
         for _, group, layers in pool:
-            if current and current_layers + layers > max(STACK_PREFERENCE):
+            if current and current_layers + layers > MAX_STACK:
                 merged_groups.append((current, current_layers, structure))
                 current, current_layers = [], 0
             current.extend(group)
@@ -554,13 +556,17 @@ def _bundle_into_stacks(strips: list[dict], pattern_prefix: str = "") -> list[di
         sample = group[0]
         stack_id = f"S-{pattern_prefix}{sample.get('pattern_key', '')}|{stack_idx:03d}"
         mixed = len(set(structure)) > 1
+        gang = len(structure)
         for layer, strip in enumerate(group):
-            strip["stack_group_id"] = stack_id
-            strip["stack_size"] = len(group)
-            strip["stack_layers"] = layers
-            strip["stack_gang"] = len(structure)
-            strip["stack_layer"] = layer
-            strip["stack_pattern_key"] = strip.get("pattern_key", "")
+            _stamp_stack_meta(
+                strip,
+                stack_group_id=stack_id,
+                layers=layers,
+                gang=gang,
+                layer_index=layer,
+                pattern_key=str(strip.get("pattern_key", "")),
+                member_count=len(group),
+            )
             if mixed:
                 strip["stack_mixed_width"] = True
             bundled.append(strip)

@@ -10,6 +10,7 @@ from __future__ import annotations
 from .constants import (
     FALLBACK_T0,
     FALLBACK_T1_BY_WIDTH,
+    MAX_STACK,
     STANDARD_WIDTHS,
     STRETCHER_WIDTH,
     T0_WIDTH,
@@ -18,6 +19,60 @@ from .constants import (
 
 def _r1(value: float) -> float:
     return round(float(value), 1)
+
+
+def _clamp_stack_layers(layers: int) -> int:
+    """Machine 叠切 pile height is always in 1..MAX_STACK."""
+    return max(1, min(MAX_STACK, int(layers or 1)))
+
+
+def _stamp_stack_meta(
+    target: dict,
+    *,
+    stack_group_id: str,
+    layers: int,
+    gang: int = 1,
+    layer_index: int = 0,
+    pattern_key: str | None = None,
+    member_count: int | None = None,
+) -> None:
+    """Stamp the shared stack contract used by both engines and the frontend.
+
+    - ``stack_layers``: pile height the operator stacks (≤ MAX_STACK)
+    - ``stack_gang``: side-by-side lanes in one layer
+    - ``stack_size``: total members in the group (layers × gang when uniform)
+    """
+    pile = _clamp_stack_layers(layers)
+    side = max(1, int(gang or 1))
+    total = int(member_count) if member_count is not None else pile * side
+    target["stack_group_id"] = stack_group_id
+    target["stack_layers"] = pile
+    target["stack_gang"] = side
+    target["stack_size"] = max(total, pile)  # never below pile height
+    target["stack_layer"] = int(layer_index or 0)
+    if pattern_key is not None:
+        target["stack_pattern_key"] = pattern_key
+
+
+def _assert_stack_caps(boards: list[dict], t0_sheets: list[dict] | None = None) -> None:
+    """Fail fast if any emitted stack exceeds the machine max."""
+    for board in boards:
+        layers = int(board.get("stack_layers") or 0)
+        if layers and layers > MAX_STACK:
+            raise AssertionError(
+                f"{board.get('board_id', '?')} stack_layers={layers} > MAX_STACK={MAX_STACK}"
+            )
+        t0_stack = int(board.get("t0_sheet_stack") or 0)
+        if t0_stack and t0_stack > MAX_STACK:
+            raise AssertionError(
+                f"{board.get('board_id', '?')} t0_sheet_stack={t0_stack} > MAX_STACK={MAX_STACK}"
+            )
+    for sheet in t0_sheets or []:
+        t0_stack = int(sheet.get("t0_sheet_stack") or 1)
+        if t0_stack > MAX_STACK:
+            raise AssertionError(
+                f"{sheet.get('sheet_id', '?')} t0_sheet_stack={t0_stack} > MAX_STACK={MAX_STACK}"
+            )
 
 
 def _cut_length(part: dict) -> float:

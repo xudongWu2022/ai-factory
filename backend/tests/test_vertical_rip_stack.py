@@ -258,8 +258,10 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
         "board_id", "board", "board_type", "board_size", "strip_width", "parts",
         "trim_loss", "saw_kerf", "usable_length", "waste", "parts_total_area",
         "board_area", "source", "t0_sheet_id", "t0_strip_position", "stack_group_id",
-        "stack_size", "stack_layer", "layout_orientation",
+        "stack_size", "stack_layers", "stack_gang", "stack_layer", "layout_orientation",
     } <= result["boards"][0].keys()
+    assert all(int(board.get("stack_layers") or board.get("stack_size", 1)) <= 4 for board in result["boards"])
+    assert all(int(sheet.get("t0_sheet_stack", 1)) <= 4 for sheet in result["t0_plan"]["t0_sheets"])
     assert {
         "sheet_id", "color", "t0_size", "layout_orientation", "x_axis_mm", "y_axis_mm",
         "t0_sheet_stack", "trim_loss", "lanes", "strips", "remaining_width",

@@ -50,6 +50,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   const { t } = useLanguage();
   const T0_FULL_WIDTH = 1219.2;
   const T0_BOARD_HEIGHT = 2438.4;
+  const cappedT0SheetStack = Math.max(1, Math.min(4, t0SheetStack || 1));
   // The sheet is always drawn on the physical portrait canvas (1219.2 × 2438.4),
   // the same board every other strategy is drawn on. Vertical Rip only changes
   // which axis the rip runs along: its lanes are horizontal bands stacked down
@@ -119,9 +120,9 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
           <div className="flex items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
             <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
-            {t0SheetStack > 1 && !textCutPlan && (
+            {cappedT0SheetStack > 1 && !textCutPlan && (
               <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${textCutPlan ? "bg-white text-black border border-black" : "bg-red-50 text-red-600 border border-red-200"}`}>
-                ×{t0SheetStack} T0 Stacked
+                ×{cappedT0SheetStack} T0 Stacked
               </span>
             )}
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
@@ -302,7 +303,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                               }
                         }
                       >
-                        ×{ripStackLookup?.[idx]?.stackOf || stackLookup?.[idx]?.stackOf} Stack
+                        ×{Math.min(4, ripStackLookup?.[idx]?.stackOf || stackLookup?.[idx]?.stackOf || 1)} Stack
                       </div>
                     )}
                   </button>
@@ -331,8 +332,8 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
             </div>
             <div className={`flex items-center gap-1 text-[10px] font-mono whitespace-nowrap ${textCutPlan ? "text-gray-700 rotate-90" : "text-slate-500 -rotate-90"} w-6`}>
               <span>{verticalAxisMm} mm</span>
-              {textCutPlan && t0SheetStack > 1 && (
-                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-600 border-2 border-red-500">×{t0SheetStack}</span>
+              {textCutPlan && cappedT0SheetStack > 1 && (
+                <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-600 border-2 border-red-500">×{cappedT0SheetStack}</span>
               )}
             </div>
           </div>

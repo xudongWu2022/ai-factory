@@ -17,7 +17,14 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
   const { t } = useLanguage();
   const width = safeNum(board.width);
   const length = safeNum(board.length, 2438.4);
-  const stackSize = board.stack_size || 1;
+  const stackSize = Math.min(
+    4,
+    board.stack_layers
+      || (board.stack_size && board.stack_gang
+        ? Math.round(board.stack_size / Math.max(1, board.stack_gang))
+        : board.stack_size)
+      || 1,
+  );
   const isUsed = board.status === "used";
   const wastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 5px, #cbd5e1 5px, #cbd5e1 6.5px)";
   const wasteWidth = safeNum(board.inline_waste_width);
