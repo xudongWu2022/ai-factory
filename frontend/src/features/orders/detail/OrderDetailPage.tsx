@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, Database, Columns3 } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, Database, Columns3, ListOrdered } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, isStackAlgorithm, normalizeCutAlgorithm } from "@/lib/order_actions";
@@ -23,6 +23,7 @@ import { CabinetReconciliation } from "./components/CabinetReconciliation";
 import { CutPlanTable } from "./components/CutPlanTable";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
 import { BoardDataView } from "./components/BoardDataView";
+import { CutOutputOrderView } from "./components/CutOutputOrderView";
 
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
@@ -56,7 +57,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "data">("layout");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "data" | "cutOrder">("layout");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
   const [selectedCabinetId, setSelectedCabinetId] = useState<string | null>(null);
@@ -575,6 +576,9 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("table")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "table" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Table2 size={14} /> {t("orderDetail.dataTable")}
               </button>
+              <button onClick={() => setViewMode("cutOrder")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "cutOrder" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
+                <ListOrdered size={14} /> {t("cutOutputOrder.tabLabel")}
+              </button>
             </div>
           </div>
         </div>
@@ -606,6 +610,15 @@ export default function OrderDetail() {
       {/* ── Cut Plan Table View ── */}
       {viewMode === "table" && (
         <CutPlanTable
+          boards={boards}
+          orderLabel={orderDisplayName}
+          cutResult={selectedCutResult}
+        />
+      )}
+
+      {/* ── Cut Output Order (finished boards in machine sequence) ── */}
+      {viewMode === "cutOrder" && (
+        <CutOutputOrderView
           boards={boards}
           orderLabel={orderDisplayName}
           cutResult={selectedCutResult}
