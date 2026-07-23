@@ -287,12 +287,6 @@ export interface PatternNumbering {
   total: number;
 }
 
-export interface StackInfo {
-  groupSize: number;
-  stackOf: number;
-  isLeader: boolean;
-}
-
 export interface RipStackInfo {
   stackOf: number;
   isLeader: boolean;
@@ -303,26 +297,4 @@ export interface SizeColor {
   border: string;
   text: string;
   light: string;
-}
-
-export interface EngineeringGroup {
-  key: string;
-  engNo: number;
-  sourcePriority?: number;
-  boardType: string;
-  color?: string;
-  boardWidth: number;
-  totalLength: number;
-  trimSetting: number;
-  sourceBoardCount: number;
-  boards: Board[];
-  patterns: {
-    sampleBoard: Board;
-    boardCount: number;
-    cutRows: { cutLength: number; pieces: number; stackOf?: number }[];
-  }[];
-  needsWidthRip: boolean;
-  ripStockWidthMm: number | null;
-  distinctCutPatterns: number;
-  inconsistent?: boolean;
 }

@@ -78,17 +78,6 @@ export function nominalStockWidthForBoard(board: Board): number | null {
   return null;
 }
 
-export function formatStackCutSequence(sampleBoard: Board, stackSize: number, perCutLabel: string): string {
-  if (!sampleBoard.parts.length) return "—";
-  return sampleBoard.parts
-    .map((p) => {
-      const L = (p.cut_length || p.Height).toFixed(1);
-      if (stackSize <= 1) return L;
-      return `${L}（×${stackSize}${perCutLabel}）`;
-    })
-    .join(" → ");
-}
-
 export function formatWasteDimensions(board: Board): string {
   // board.waste from the backend is actually waste AREA in mm^2
   const wasteArea = safeNum(board.waste);

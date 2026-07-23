@@ -858,7 +858,6 @@ export default function OrderDetail() {
                         key={sheetId}
                         sheetId={sheetId}
                         strips={strips}
-                        sizeColorMap={sizeColorMap}
                         onBoardClick={(b) => setSelectedBoard(b)}
                         recoveredStrips={recoveredStrips}
                         patternNumbering={patternNumbering}

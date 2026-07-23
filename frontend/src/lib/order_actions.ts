@@ -19,10 +19,10 @@ export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" 
 export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
 export const VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready";
 export const isStackAlgorithm = (algorithm?: string | null): boolean =>
-  algorithm === "stack_efficiency" || algorithm === "stack_stretcher" || algorithm === "vertical_rip_stack";
+  !!algorithm && (STACK_ALGORITHMS as readonly string[]).includes(algorithm);
 export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
-  raw === "stack_efficiency" || raw === "stack_stretcher" || raw === "vertical_rip_stack" || raw === "efficient"
-    ? raw
+  raw === "efficient" || (STACK_ALGORITHMS as readonly string[]).includes(raw || "")
+    ? (raw as CutAlgorithm)
     : "efficient";
 export type CabinetStructure = "v1" | "v2";
 

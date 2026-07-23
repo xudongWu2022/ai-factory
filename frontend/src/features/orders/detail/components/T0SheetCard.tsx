@@ -1,7 +1,7 @@
 "use client";
 import React, { useMemo } from "react";
 import { useLanguage } from "@/lib/i18n";
-import type { Board, SizeColor, PatternNumbering, RipStackInfo } from "./types";
+import type { Board, PatternNumbering, RipStackInfo } from "./types";
 import { T0_STRIP_COLORS } from "./constants";
 import { clamp, getRipWidth, safeNum } from "./utils";
 
@@ -30,13 +30,11 @@ function displayPartLabel(label: string, compact: boolean): string {
 export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis" }: {
   sheetId: string;
   strips: { board: Board; index: number }[];
-  sizeColorMap: Record<string, SizeColor>;
   onBoardClick: (b: Board) => void;
   recoveredStrips?: { width: number; board_type: string; label?: string }[];
   patternNumbering: PatternNumbering;
   stackLookup?: Record<number, { groupSize: number; stackOf: number; isLeader: boolean }>;
   ripStackLookup?: Record<number, RipStackInfo>;
-  compactHeader?: boolean;
   hideLegend?: boolean;
   hideDirectionArrow?: boolean;
   hidePatternLabels?: boolean;
