@@ -28,6 +28,10 @@ from config.supabase_client import supabase
 
 
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "30"))
+VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready"
+VERTICAL_RIP_CLAIMED_PROTOCOL = "vertical-rip-v1-claimed"
+VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v1"
+VERTICAL_RIP_LAYOUT_ORIENTATIONS = {"landscape_long_axis", "portrait_width_axis"}
 
 
 def _shape_check_cut_result(result: dict) -> list:
@@ -115,6 +119,18 @@ def _upload_settings(order: dict) -> dict:
     return {}
 
 
+def _worker_protocol(order: dict) -> str | None:
+    payload = order.get("cut_result_json")
+    return payload.get("worker_protocol") if isinstance(payload, dict) else None
+
+
+def _is_ready_vertical_rip_order(order: dict) -> bool:
+    return (
+        order.get("status") == "processing"
+        and _worker_protocol(order) == VERTICAL_RIP_QUEUE_PROTOCOL
+    )
+
+
 def _order_setting(order: dict, upload_settings: dict, key: str, default=None):
     """Resolve an order setting, preferring explicit upload JSON over DB defaults."""
     if key in upload_settings and upload_settings.get(key) is not None:
@@ -155,31 +171,68 @@ def _progress_payload(order: dict, pct: int, msg: str) -> dict:
     settings = _upload_settings(order)
     if settings:
         payload["upload_settings"] = settings
+    protocol = _worker_protocol(order)
+    if protocol in {VERTICAL_RIP_QUEUE_PROTOCOL, VERTICAL_RIP_CLAIMED_PROTOCOL}:
+        payload["worker_protocol"] = VERTICAL_RIP_CLAIMED_PROTOCOL
     return payload
 
 
 def fetch_pending_orders():
-    """Get all pending orders from Supabase."""
-    result = supabase.table("orders").select("*").eq("status", "pending").order("created_at").execute()
-    return result.data or []
+    """Get standard pending orders plus explicitly fenced Vertical Rip jobs."""
+    pending = supabase.table("orders").select("*").eq("status", "pending").order("created_at").execute()
+    vertical_ready = (
+        supabase.table("orders")
+        .select("*")
+        .eq("status", "processing")
+        .contains("cut_result_json", {"worker_protocol": VERTICAL_RIP_QUEUE_PROTOCOL})
+        .order("created_at")
+        .execute()
+    )
+    return (pending.data or []) + (vertical_ready.data or [])
 
 
 def claim_order(order: dict) -> bool:
-    """Atomically claim a pending order so duplicate pollers do not process it."""
-    result = (
+    """Atomically claim a normal pending or explicitly-ready Vertical Rip order."""
+    expected_status = "processing" if _is_ready_vertical_rip_order(order) else "pending"
+    query = (
         supabase.table("orders")
         .update({
             "status": "processing",
             "cut_result_json": _progress_payload(order, 5, "开始处理订单..."),
         })
         .eq("id", order["id"])
-        .eq("status", "pending")
-        .execute()
+        .eq("status", expected_status)
     )
+    if expected_status == "processing":
+        query = query.contains(
+            "cut_result_json", {"worker_protocol": VERTICAL_RIP_QUEUE_PROTOCOL}
+        )
+    result = query.execute()
     if result.data:
         return True
     print(f"  ↪️  Order {order['job_id']} was already claimed by another worker; skipping")
     return False
+
+
+def _vertical_rip_contract_errors(result: dict) -> list[str]:
+    """Return errors when a vertical result was produced by the wrong engine."""
+    errors: list[str] = []
+    if result.get("engine_fingerprint") != VERTICAL_RIP_ENGINE_FINGERPRINT:
+        errors.append("missing or invalid engine fingerprint")
+
+    summary = result.get("summary")
+    if not isinstance(summary, dict) or summary.get("engine_fingerprint") != VERTICAL_RIP_ENGINE_FINGERPRINT:
+        errors.append("summary is missing the engine fingerprint")
+
+    t0_plan = result.get("t0_plan")
+    sheets = t0_plan.get("t0_sheets") if isinstance(t0_plan, dict) else None
+    if not isinstance(sheets, list):
+        errors.append("missing T0 sheet direction metadata")
+    else:
+        for index, sheet in enumerate(sheets, start=1):
+            if sheet.get("layout_orientation") not in VERTICAL_RIP_LAYOUT_ORIENTATIONS:
+                errors.append(f"T0 sheet {index} is missing a valid layout orientation")
+    return errors
 
 
 def download_order_file(order: dict) -> str | None:
@@ -221,7 +274,9 @@ def process_order(order: dict):
             "cut_result_json": _progress_payload(order, pct, msg)
         }).eq("id", order["id"]).execute()
 
-    if order.get("status") == "pending" and not claim_order(order):
+    if (
+        order.get("status") == "pending" or _is_ready_vertical_rip_order(order)
+    ) and not claim_order(order):
         return
 
     try:
@@ -393,6 +448,12 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
             )
+        if cut_algorithm == "vertical_rip_stack":
+            contract_errors = _vertical_rip_contract_errors(result)
+            if contract_errors:
+                raise ValueError(
+                    "Vertical Rip result contract violation: " + "; ".join(contract_errors)
+                )
         result["cut_algorithm"] = cut_algorithm
         result["cabinet_structure"] = cabinet_structure
         result["toe_kick_height_mm"] = toe_kick_height_mm

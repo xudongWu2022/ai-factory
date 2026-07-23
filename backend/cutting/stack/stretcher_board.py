@@ -130,6 +130,88 @@ def _finish_lane(lane: dict, color: str, trim_loss: float) -> dict:
     return strip
 
 
+def _build_dense_lanes(parts: list[dict], color: str, trim_loss: float) -> tuple[list[dict], list[dict]]:
+    """Pack stretchers densely without shaping lanes for stack cutting.
+
+    Vertical Rip uses this path so stretcher placement is driven only by
+    material fill.  Longest pieces are placed first into the first lane where
+    they fit; another lane is opened only when every existing lane is full.
+    """
+    usable_length = BOARD_HEIGHT - 2 * trim_loss
+    lanes: list[dict] = []
+    unplaced: list[dict] = []
+
+    for part in sorted(parts, key=lambda item: (-_r1(_cut_length(item)), item.get("part_id", ""))):
+        length = _r1(_cut_length(part))
+        if length > usable_length + 1e-6:
+            unplaced.append(part)
+            continue
+
+        for lane in lanes:
+            needed = length + (SAW_KERF if lane["parts"] else 0.0)
+            if lane["used"] + needed <= usable_length + 1e-6:
+                lane["parts"].append(part)
+                lane["used"] += needed
+                break
+        else:
+            lanes.append({"parts": [part], "used": length})
+
+    finished: list[dict] = []
+    for lane in lanes:
+        strip = {
+            "strip_width": STRETCHER_WIDTH,
+            "parts": lane["parts"],
+            "color": color,
+            "no_trim": False,
+            "usable_length": usable_length,
+            "stretcher_phase": True,
+            # Deliberately no stack_context_key: this layout is fill-first and
+            # must not be regrouped across sheets as a stretcher stack batch.
+            "stretcher_stack_ignored": True,
+        }
+        _refresh_strip_pattern(strip)
+        finished.append(strip)
+    return finished, unplaced
+
+
+def _sheets_from_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
+    """Fill each dedicated T0 in order before opening the next one."""
+    per_sheet = _lanes_per_sheet(trim_loss)
+    usable_width = T0_WIDTH - 2 * trim_loss
+    sheets: list[dict] = []
+    for start in range(0, len(lanes), per_sheet):
+        chunk = lanes[start:start + per_sheet]
+        strips = []
+        next_x = 0.0
+        for lane in chunk:
+            strips.append({**lane, "x_position": round(next_x, 1)})
+            next_x += STRETCHER_WIDTH + SAW_KERF
+        consumed = len(chunk) * STRETCHER_WIDTH + max(0, len(chunk) - 1) * SAW_KERF
+        sheets.append({
+            "remaining": _r1(usable_width - consumed),
+            "next_x": next_x,
+            "strips": strips,
+            "stretcher_board": True,
+            "uniform_rip": STRETCHER_WIDTH,
+            "stretcher_stack_ignored": True,
+        })
+    return sheets
+
+
+def plan_sequential_stretcher_boards(
+    parts: list[dict], color: str, trim_loss: float
+) -> tuple[list[dict], list[dict]]:
+    """Put every stretcher on dedicated T0 sheets without stack-aware layout.
+
+    The first sheet receives up to all available 101.6mm lanes, then the next
+    sheet is opened.  The returned remainder contains only physically
+    unplaceable over-length stretchers, never a deliberately deferred partial
+    sheet batch.
+    """
+    lanes, unplaced = _build_dense_lanes(parts, color, trim_loss)
+    return _sheets_from_lanes(lanes, trim_loss), unplaced
+
+
 def plan_stretcher_boards(parts: list[dict], color: str, trim_loss: float) -> list[dict]:
     """拉条 → 专用 T0 大板，返回 ``_build_stacked_t0_sheet_pack`` 同款结构。"""
     if not parts:

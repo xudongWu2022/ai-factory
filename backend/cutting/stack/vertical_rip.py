@@ -15,52 +15,21 @@ from cutting.efficient import (
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
 from .primitives import _is_stretcher_width, _normalize_part, _r1, _t0_board_type
-from .stretcher_board import plan_full_stretcher_boards
+from .stretcher_board import plan_sequential_stretcher_boards
 from .strips import _board_from_strip
 from .t0_packer import (
     _build_color_inventory,
-    _bundle_into_stacks,
     _finalize_t0_sheets,
-    _merge_stackable_t0_sheets,
 )
 
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v1"
 
 
 def _is_stretcher(part: dict) -> bool:
     return _is_stretcher_width(_r1(part.get("cut_width") or part.get("Width") or 0))
-
-
-def _place_lanes_in_normal_sheet_residuals(sheets: list[dict], lanes: list[dict]) -> list[dict]:
-    """Add residual stretcher lanes only to already-created normal T0 sheets."""
-    unplaced: list[dict] = []
-    for lane in lanes:
-        placed = False
-        lane_width = _r1(lane["lane_width"])
-        for sheet in sheets:
-            needed = lane_width + (SAW_KERF if sheet["lanes"] else 0.0)
-            if needed > sheet["remaining_x"] + 1e-6:
-                continue
-            position = 0.0 if not sheet["lanes"] else (
-                sheet["lanes"][-1]["t0_strip_position"]
-                + sheet["lanes"][-1]["lane_width"]
-                + SAW_KERF
-            )
-            sheet["lanes"].append({
-                **lane,
-                "source": "T0",
-                "source_board_type": "T0",
-                "t0_strip_position": _r1(position),
-                "stretcher_residual": True,
-            })
-            sheet["remaining_x"] = _r1(sheet["remaining_x"] - needed)
-            placed = True
-            break
-        if not placed:
-            unplaced.extend(lane["parts"])
-    return unplaced
 
 
 def _unplaced_stretcher_issue(part: dict) -> dict:
@@ -72,8 +41,20 @@ def _unplaced_stretcher_issue(part: dict) -> dict:
         "Width": part.get("Width"),
         "color": part.get("color", DEFAULT_BOX_COLOR),
         "deferred": True,
-        "reason": "普通板余量不足；规则不允许开启未满拉条专用板",
+        "reason": "拉条长度超过专用大板扫边后的可用长度",
     }
+
+
+def _stamp_unstacked_stretcher_strips(strips: list[dict], color: str) -> None:
+    """Mark each stretcher lane as an independent, non-stacked cut group."""
+    for index, strip in enumerate(strips, 1):
+        group_id = f"VRS-STRETCHER-{color}-{index:03d}"
+        strip["stack_group_id"] = group_id
+        strip["stack_size"] = 1
+        strip["stack_layers"] = 1
+        strip["stack_gang"] = 1
+        strip["stack_layer"] = 0
+        strip["stack_pattern_key"] = strip.get("pattern_key", "")
 
 
 def _vertical_lane(
@@ -98,8 +79,121 @@ def _vertical_lane(
     }
 
 
+def _min_sheet_count(parts: list[dict], lanes_per_sheet: int, usable_cross: float) -> int:
+    """Feasible minimum number of sheets, each holding at most ``lanes_per_sheet`` lanes."""
+    sheets: list[list[list]] = []  # sheet -> lanes -> [parts, used_cross]
+    for part in parts:
+        width = _r1(part["cut_width"])
+        placed = False
+        for sheet in sheets:
+            for lane in sheet:
+                if lane[1] + width + SAW_KERF <= usable_cross + 1e-6:
+                    lane[0].append(part)
+                    lane[1] += width + SAW_KERF
+                    placed = True
+                    break
+            if placed:
+                break
+            if len(sheet) < lanes_per_sheet:
+                sheet.append([[part], width])
+                placed = True
+                break
+        if not placed:
+            sheets.append([[[part], width]])
+    return max(1, len(sheets))
+
+
+def _even_split_into_lanes(parts: list[dict], lane_count: int, usable_cross: float) -> list[list[dict]] | None:
+    """Spread parts across ``lane_count`` lanes, widest-first onto the lightest lane.
+
+    This longest-processing-time balance turns an identical part set into an
+    identical lane split, so the sheets built from equal groups share a
+    signature and stack.  Returns ``None`` if a part cannot be placed.
+    """
+    lanes: list[list[dict]] = [[] for _ in range(lane_count)]
+    used = [0.0] * lane_count
+    for part in sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"])):
+        width = _r1(part["cut_width"])
+        for lane_index in sorted(range(lane_count), key=lambda idx: used[idx]):
+            extra = width + (SAW_KERF if lanes[lane_index] else 0.0)
+            if used[lane_index] + extra <= usable_cross + 1e-6:
+                lanes[lane_index].append(part)
+                used[lane_index] += extra
+                break
+        else:
+            return None
+    return [lane for lane in lanes if lane]
+
+
+def _balanced_length_sheets(
+    parts: list[dict],
+    lanes_per_sheet: int,
+    usable_cross: float,
+) -> list[list[list[dict]]] | None:
+    """Deal one length group into balanced sheets of stackable lanes.
+
+    Parts are spread across the minimum number of sheets by LPT balance, then
+    each sheet is evenly split into lanes.  Identical part sets land as
+    identical sheets, which the stacker later cuts as one ×N pass.  Returns
+    ``None`` when no balanced split fits, so the caller uses the dense fallback.
+    """
+    ordered = sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"]))
+    sheet_count = _min_sheet_count(ordered, lanes_per_sheet, usable_cross)
+
+    buckets: list[list[dict]] = [[] for _ in range(sheet_count)]
+    loads = [0.0] * sheet_count
+    for part in ordered:
+        target = min(range(sheet_count), key=lambda idx: loads[idx])
+        buckets[target].append(part)
+        loads[target] += _r1(part["cut_width"])
+
+    sheets: list[list[list[dict]]] = []
+    for bucket in buckets:
+        split = None
+        for lane_count in range(1, lanes_per_sheet + 1):
+            candidate = _even_split_into_lanes(bucket, lane_count, usable_cross)
+            if candidate is not None and len(candidate) <= lanes_per_sheet:
+                split = candidate
+                break
+        if split is None:
+            return None
+        sheets.append(split)
+
+    # Full sheets first, so a short final sheet never absorbs a later sheet's
+    # lane during sequential T0 packing.
+    sheets.sort(key=lambda sheet: -len(sheet))
+    return sheets
+
+
+def _dense_length_lanes(
+    lane_width: float,
+    parts: list[dict],
+    color: str,
+    usable_cross: float,
+) -> list[dict]:
+    """Original greedy fill — a correctness-preserving fallback."""
+    lanes: list[dict] = []
+    current: list[dict] = []
+    used = 0.0
+    for part in sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"])):
+        needed = _r1(part["cut_width"]) + (SAW_KERF if current else 0.0)
+        if current and used + needed > usable_cross + 1e-6:
+            lanes.append(_vertical_lane(lane_width, current, color, usable_cross))
+            current, used, needed = [], 0.0, _r1(part["cut_width"])
+        current.append(part)
+        used += needed
+    if current:
+        lanes.append(_vertical_lane(lane_width, current, color, usable_cross))
+    return lanes
+
+
 def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tuple[list[dict], list[dict]]:
-    """Pack cross-cuts into lanes ripped along the landscape X axis."""
+    """Pack cross-cuts into balanced, stackable lanes ripped along the X axis.
+
+    Same-length parts are dealt into balanced sheets rather than greedily
+    over-filling one lane and stranding a half-empty remainder.  Equal groups
+    then emerge as identical sheets that stack ×2/×4 downstream.
+    """
     usable_cross_length = T0_WIDTH - 2 * trim_loss
     usable_lane_width = BOARD_HEIGHT - 2 * trim_loss
     by_lane_width: dict[float, list[dict]] = defaultdict(list)
@@ -114,17 +208,18 @@ def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tup
 
     lanes: list[dict] = []
     for lane_width in sorted(by_lane_width, reverse=True):
-        current: list[dict] = []
-        used = 0.0
-        for part in sorted(by_lane_width[lane_width], key=lambda item: (-_r1(item["cut_width"]), item["part_id"])):
-            needed = _r1(part["cut_width"]) + (SAW_KERF if current else 0.0)
-            if current and used + needed > usable_cross_length + 1e-6:
-                lanes.append(_vertical_lane(lane_width, current, color, usable_cross_length))
-                current, used, needed = [], 0.0, _r1(part["cut_width"])
-            current.append(part)
-            used += needed
-        if current:
-            lanes.append(_vertical_lane(lane_width, current, color, usable_cross_length))
+        group = by_lane_width[lane_width]
+        lanes_per_sheet = max(1, int((usable_lane_width + SAW_KERF) // (lane_width + SAW_KERF)))
+        sheets = _balanced_length_sheets(group, lanes_per_sheet, usable_cross_length)
+        if sheets is None:
+            lanes.extend(_dense_length_lanes(lane_width, group, color, usable_cross_length))
+            continue
+        for sheet in sheets:
+            for lane_index, lane_parts in enumerate(sheet):
+                lane = _vertical_lane(lane_width, lane_parts, color, usable_cross_length)
+                if lane_index == 0:
+                    lane["_sheet_start"] = True
+                lanes.append(lane)
     return lanes, oversized
 
 
@@ -197,13 +292,17 @@ def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
             sheets.append(_new_t0_sheet(usable_x))
         sheet = sheets[-1]
         needed = lane_width + (SAW_KERF if sheet["lanes"] else 0.0)
-        if needed > sheet["remaining_x"] + 1e-6:
+        # A balanced sheet's first lane pins a new physical sheet, so a short
+        # sheet never absorbs the next sheet's lead lane and breaks the stack.
+        force_break = bool(lane.get("_sheet_start")) and sheet["lanes"]
+        if force_break or needed > sheet["remaining_x"] + 1e-6:
             sheet = _new_t0_sheet(usable_x)
             sheets.append(sheet)
             needed = lane_width
         position = 0.0 if not sheet["lanes"] else sheet["lanes"][-1]["t0_strip_position"] + sheet["lanes"][-1]["lane_width"] + SAW_KERF
-        placed_lane = {**lane, "source": "T0", "source_board_type": lane.get("source_board_type") or "T0",
-                       "t0_strip_position": _r1(position)}
+        placed_lane = {k: v for k, v in lane.items() if k != "_sheet_start"}
+        placed_lane.update({"source": "T0", "source_board_type": lane.get("source_board_type") or "T0",
+                            "t0_strip_position": _r1(position)})
         sheet["lanes"].append(placed_lane)
         sheet["remaining_x"] = _r1(sheet["remaining_x"] - needed)
     return sheets
@@ -405,16 +504,10 @@ def run_engine(
 
         t0_board_type = _t0_board_type(color_inventory)
         normal_t0_sheets = pack_vertical_t0_lanes(t0_lanes, trim_loss)
-        full_stretcher_sheets, residual_stretchers = plan_full_stretcher_boards(
+        dedicated_stretcher_sheets, color_unplaced_stretchers = plan_sequential_stretcher_boards(
             stretcher_parts, color, trim_loss
         )
-        residual_lanes, residual_oversized = build_vertical_lanes(
-            residual_stretchers, color, trim_loss
-        )
-        oversized_parts.extend(residual_oversized)
-        unplaced_stretchers.extend(
-            _place_lanes_in_normal_sheet_residuals(normal_t0_sheets, residual_lanes)
-        )
+        unplaced_stretchers.extend(color_unplaced_stretchers)
         stacked_sheets = stack_identical_vertical_sheets(normal_t0_sheets, max_stack=MAX_STACK)
         color_physical_t0 = 0
         for sheet in stacked_sheets:
@@ -461,23 +554,18 @@ def run_engine(
             }
             t0_plan_sheets.append(sheet_entry)
 
-        # Dedicated stretcher sheets are generated only when all eleven
-        # 101.6mm lanes are occupied.  They keep the old portrait layout;
-        # any final partial lane batch was already tried in normal-sheet space.
-        if full_stretcher_sheets:
-            dedicated_sheets = _merge_stackable_t0_sheets(
-                full_stretcher_sheets, max_stack=MAX_STACK
-            )
+        # Every stretcher stays on a dedicated portrait sheet.  Sheets and
+        # lanes are kept in sequential fill order, and this phase deliberately
+        # bypasses both T0-sheet merging and cross-cut stack bundling.
+        if dedicated_stretcher_sheets:
             dedicated_pack = _finalize_t0_sheets(
-                dedicated_sheets,
+                dedicated_stretcher_sheets,
                 color,
                 color_inventory,
                 trim_loss,
                 sheet_index - 1,
             )
-            _bundle_into_stacks(
-                dedicated_pack["t0_strips"], pattern_prefix=f"VRS-STRETCHER-{color}-"
-            )
+            _stamp_unstacked_stretcher_strips(dedicated_pack["t0_strips"], color)
             for sheet_entry in dedicated_pack["t0_sheets"]:
                 sheet_entry["layout_orientation"] = PORTRAIT_ORIENTATION
                 t0_plan_sheets.append(sheet_entry)
@@ -569,6 +657,7 @@ def run_engine(
         "config_saw_kerf_mm": SAW_KERF,
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
         "cut_algorithm": "vertical_rip_stack",
+        "engine_fingerprint": ENGINE_FINGERPRINT,
         "max_stack": MAX_STACK,
         "stack_groups": len(stack_groups),
         "stack_passes": len(stack_groups),
@@ -579,8 +668,9 @@ def run_engine(
         "width_rip_recovered_count": 0,
         "production_flow": [
             "pack_regular_vertical_lanes",
-            "cut_full_dedicated_stretcher_sheets",
-            "place_stretcher_remainder_in_regular_sheet_space",
+            "pack_all_stretchers_on_dedicated_sheets",
+            "fill_one_stretcher_sheet_before_next",
+            "stretcher_layout_without_stacking",
         ],
     }
     if oversized_parts or unplaced_stretchers:
@@ -616,6 +706,7 @@ def run_engine(
     }
     output = {
         "summary": summary,
+        "engine_fingerprint": ENGINE_FINGERPRINT,
         "issues": issues,
         "boards": boards,
         "t0_plan": t0_plan,

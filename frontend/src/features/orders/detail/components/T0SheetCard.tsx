@@ -52,10 +52,18 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   const { t } = useLanguage();
   const T0_FULL_WIDTH = 1219.2;
   const T0_BOARD_HEIGHT = 2438.4;
-  const isLandscape = layoutOrientation === "landscape_long_axis";
-  const horizontalAxisMm = isLandscape ? T0_BOARD_HEIGHT : T0_FULL_WIDTH;
-  const verticalAxisMm = isLandscape ? T0_FULL_WIDTH : T0_BOARD_HEIGHT;
-  const sheetAspect = isLandscape ? "2438.4/1219.2" : "1219.2/2438.4";
+  // The sheet is always drawn on the physical portrait canvas (1219.2 × 2438.4),
+  // the same board every other strategy is drawn on. Vertical Rip only changes
+  // which axis the rip runs along: its lanes are horizontal bands stacked down
+  // the long axis, with parts advancing across the short axis inside each band.
+  const isHorizontalRip = layoutOrientation === "landscape_long_axis";
+  const horizontalAxisMm = T0_FULL_WIDTH;
+  const verticalAxisMm = T0_BOARD_HEIGHT;
+  const sheetAspect = "1219.2/2438.4";
+  // Axis the rip lanes are positioned along, and the axis parts advance along
+  // inside a lane. Vertical Rip swaps the two.
+  const laneAxisMm = isHorizontalRip ? verticalAxisMm : horizontalAxisMm;
+  const partAxisMm = isHorizontalRip ? horizontalAxisMm : verticalAxisMm;
   const sheetWastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 5px, #cbd5e1 5px, #cbd5e1 6.5px)";
   const wastePattern = textCutPlan
     ? "repeating-linear-gradient(45deg, #ffffff, #ffffff 5px, #9ca3af 5px, #9ca3af 6px)"
@@ -109,7 +117,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
 
 
       <div className="flex justify-center pt-1">
-        <div className={`w-full ${isLandscape ? "max-w-[560px]" : "max-w-[340px]"}`}>
+        <div className="w-full max-w-[340px]">
           <div className="flex items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
             <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
@@ -123,7 +131,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
 
           <div className="flex items-center gap-2">
             <div
-              className={`relative w-full ${isLandscape ? "" : "min-h-[360px] max-h-[520px]"} rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
+              className={`relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
               style={{ backgroundImage: wastePattern, aspectRatio: sheetAspect }}
             >
               {!hideDirectionArrow && <div className="absolute left-[-26px] top-1/2 -translate-y-1/2 z-10 pointer-events-none">
@@ -137,12 +145,12 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                   : T0_STRIP_COLORS[stripIdx % T0_STRIP_COLORS.length];
                 const stripW = safeNum(board.t0_source_strip_width) || safeNum(board.strip_width);
                 const ripW = stripW || getRipWidth(board);
-                // Stacking only chooses one representative per physical slot.
-                // It must not change the slot: the backend position is the
-                // actual rip coordinate and is shared by the standalone view.
+                // Keep the engine's physical slot. Sorting is only a display preference;
+                // recomputing this coordinate would make a Vertical Rip layout look like
+                // a different cutting strategy.
                 const stripX = safeNum(board.t0_strip_position);
-                const stripLeftPct = clamp((stripX / horizontalAxisMm) * 100, 0, 100);
-                const stripWidthPct = clamp((ripW / horizontalAxisMm) * 100, 0, 100);
+                const stripPosPct = clamp((stripX / laneAxisMm) * 100, 0, 100);
+                const stripWidthPct = clamp((ripW / laneAxisMm) * 100, 0, 100);
                 let y = safeNum(board.trim_loss);
 
                 return (
@@ -151,38 +159,59 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                     key={`${board.board_id}-${idx}`}
                     data-pattern-no={patternNumbering.byIndex[idx] ?? undefined}
                     onClick={() => onBoardClick(board)}
-                    className="absolute top-0 h-full text-left overflow-hidden focus:outline-none focus:ring-2 focus:ring-apple-blue/40"
+                    className="absolute text-left overflow-hidden focus:outline-none focus:ring-2 focus:ring-apple-blue/40"
                     title={`${board.board_id} · ${ripW}mm`}
                     style={{
-                      left: `${stripLeftPct}%`,
-                      width: `${stripWidthPct}%`,
+                      ...(isHorizontalRip ? {
+                        top: `${stripPosPct}%`,
+                        height: `${stripWidthPct}%`,
+                        left: 0,
+                        width: "100%",
+                        borderTop: `1px solid ${stripColor.border}`,
+                        borderBottom: `1px solid ${stripColor.border}`,
+                      } : {
+                        left: `${stripPosPct}%`,
+                        width: `${stripWidthPct}%`,
+                        top: 0,
+                        height: "100%",
+                        borderLeft: `1px solid ${stripColor.border}`,
+                        borderRight: `1px solid ${stripColor.border}`,
+                      }),
                       backgroundColor: stripColor.bg,
-                      borderLeft: `1px solid ${stripColor.border}`,
-                      borderRight: `1px solid ${stripColor.border}`,
                     }}
                   >
                     <div className="absolute inset-x-0 top-0 h-full opacity-20" style={{ backgroundColor: stripColor.bg }} />
                     {board.parts.map((part, partIdx) => {
                       const partLen = safeNum(part.cut_length) || safeNum(part.Height);
                       const partWidth = safeNum(part.cut_width) || safeNum(part.Width);
-                      const crossCutLength = isLandscape ? partWidth : partLen;
-                      const laneFillLength = isLandscape ? partLen : partWidth;
-                      const topPct = clamp((y / verticalAxisMm) * 100, 0, 100);
-                      const heightPct = clamp((crossCutLength / verticalAxisMm) * 100, 0, 100);
-                      const partWidthPct = ripW > 0 ? clamp((laneFillLength / ripW) * 100, 0, 100) : 100;
+                      const crossCutLength = isHorizontalRip ? partWidth : partLen;
+                      const laneFillLength = isHorizontalRip ? partLen : partWidth;
+                      const posPct = clamp((y / partAxisMm) * 100, 0, 100);
+                      const lengthPct = clamp(((crossCutLength + safeNum(board.saw_kerf)) / partAxisMm) * 100, 0, 100);
+                      const fillPct = ripW > 0 ? clamp((laneFillLength / ripW) * 100, 0, 100) : 100;
                       y += crossCutLength + safeNum(board.saw_kerf);
-                      const showLabel = stripWidthPct > 8 && heightPct > 4;
+                      const showLabel = stripWidthPct > 8 && lengthPct > 4;
                       return (
                         <React.Fragment key={`${part.part_id}-${partIdx}`}>
                           <div
-                            className="absolute left-0 overflow-hidden flex items-center justify-center"
+                            className="absolute overflow-hidden flex items-center justify-center"
                             style={{
-                              top: `${topPct}%`,
-                              height: `${heightPct}%`,
-                              width: `${partWidthPct}%`,
+                              ...(isHorizontalRip ? {
+                                left: `${posPct}%`,
+                                width: `${lengthPct}%`,
+                                top: 0,
+                                height: `${fillPct}%`,
+                                borderLeft: `1px solid ${stripColor.border}`,
+                                borderBottom: `1px solid ${stripColor.border}`,
+                              } : {
+                                top: `${posPct}%`,
+                                height: `${lengthPct}%`,
+                                left: 0,
+                                width: `${fillPct}%`,
+                                borderTop: `1px solid ${stripColor.border}`,
+                                borderRight: `1px solid ${stripColor.border}`,
+                              }),
                               backgroundColor: stripColor.bg,
-                              borderTop: `1px solid ${stripColor.border}`,
-                              borderRight: `1px solid ${stripColor.border}`,
                             }}
                           >
                             {showLabel && (
@@ -190,7 +219,11 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                                 className="text-[9px] font-bold truncate px-1" 
                                   style={{
                                     color: stripColor.text,
-                                    writingMode: rotatePartLabels ? "horizontal-tb" : (stripWidthPct < 12 ? "vertical-rl" : "horizontal-tb"),
+                                    // Turn the label sideways only when the cell is too
+                                    // narrow across the sheet to read it flat.
+                                    writingMode: rotatePartLabels
+                                      ? "horizontal-tb"
+                                      : ((isHorizontalRip ? lengthPct : stripWidthPct) < 12 ? "vertical-rl" : "horizontal-tb"),
                                     transform: rotatePartLabels ? "rotate(90deg)" : undefined,
                                   }}
                               >
@@ -198,28 +231,48 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                               </span>
                             )}
                           </div>
-                          {partWidthPct < 99 && (
+                          {fillPct < 99 && (
                             <div
-                              className="absolute right-0"
+                              className="absolute"
                               style={{
-                                top: `${topPct}%`,
-                                height: `${heightPct}%`,
-                                width: `${100 - partWidthPct}%`,
+                                ...(isHorizontalRip ? {
+                                  left: `${posPct}%`,
+                                  width: `${lengthPct}%`,
+                                  bottom: 0,
+                                  height: `${100 - fillPct}%`,
+                                  borderLeft: `1px solid ${stripColor.border}55`,
+                                } : {
+                                  top: `${posPct}%`,
+                                  height: `${lengthPct}%`,
+                                  right: 0,
+                                  width: `${100 - fillPct}%`,
+                                  borderTop: `1px solid ${stripColor.border}55`,
+                                }),
                                 backgroundImage: wastePattern,
-                                borderTop: `1px solid ${stripColor.border}55`,
                               }}
                             />
                           )}
                         </React.Fragment>
                       );
                     })}
-                    {y < verticalAxisMm && (
+                    {y < partAxisMm && (
                       <div
-                        className="absolute left-0 right-0 bottom-0"
+                        className="absolute"
                         style={{
-                          top: `${clamp((y / verticalAxisMm) * 100, 0, 100)}%`,
+                          ...(isHorizontalRip ? {
+                            left: `${clamp((y / partAxisMm) * 100, 0, 100)}%`,
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            borderLeft: `1px solid ${stripColor.border}`,
+                          } : {
+                            top: `${clamp((y / partAxisMm) * 100, 0, 100)}%`,
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            borderTop: `1px solid ${stripColor.border}`,
+                          }),
                           backgroundImage: wastePattern,
-                          borderTop: `1.5px dashed ${stripColor.border}`,
                         }}
                       />
                     )}
@@ -230,7 +283,9 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                       <div 
                         className={`absolute shadow-sm font-bold flex items-center justify-center whitespace-nowrap z-20 ${textCutPlan ? "border border-gray-500 bg-white text-gray-700" : "border border-red-200 bg-red-50 text-red-600"}`}
                         style={
-                          stripWidthPct < 12
+                          // A horizontal-rip band always spans the full sheet width,
+                          // so the badge stays a normal pill there.
+                          !isHorizontalRip && stripWidthPct < 12
                             ? {
                                 top: "4px",
                                 left: "50%",
@@ -257,17 +312,17 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
               })}
 
               {recoveredLayout.map((rs, rIdx) => {
-                const leftPct = clamp((rs.left / horizontalAxisMm) * 100, 0, 100);
-                const widthPct = clamp((safeNum(rs.width) / horizontalAxisMm) * 100, 0, 100);
+                const leftPct = clamp((rs.left / laneAxisMm) * 100, 0, 100);
+                const widthPct = clamp((safeNum(rs.width) / laneAxisMm) * 100, 0, 100);
                 return (
                   <div
                     key={`recovered-${rIdx}`}
-                    className={`absolute top-0 h-full flex items-center justify-center ${textCutPlan ? "bg-white border-x border-gray-500" : "bg-[#a1f2c6] border-x border-emerald-500"}`}
+                    className={`absolute ${isHorizontalRip ? 'left-0 w-full' : 'top-0 h-full'} flex items-center justify-center ${textCutPlan ? `bg-white ${isHorizontalRip ? 'border-y' : 'border-x'} border-gray-500` : `bg-[#a1f2c6] ${isHorizontalRip ? 'border-y' : 'border-x'} border-emerald-500`}`}
                     title={`${rs.board_type} · ${rs.width}mm`}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    style={isHorizontalRip ? { top: `${leftPct}%`, height: `${widthPct}%` } : { left: `${leftPct}%`, width: `${widthPct}%` }}
                   >
                     <div
-                      className={`-rotate-90 whitespace-nowrap text-[10px] font-bold ${textCutPlan ? "text-gray-700" : "text-emerald-700"}`}
+                      className={`${isHorizontalRip ? '' : '-rotate-90'} whitespace-nowrap text-[10px] font-bold ${textCutPlan ? "text-gray-700" : "text-emerald-700"}`}
                       title={`${rs.width}mm recovered`}
                     >
                       R

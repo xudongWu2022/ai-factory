@@ -74,7 +74,7 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
                     {lane.parts.map((part, partIdx) => {
                       const partLen = safeNum(part.cut_length) || safeNum(part.Height);
                       const leftPct = length > 0 ? clamp((x / length) * 100, 0, 100) : 0;
-                      const widthPct = length > 0 ? clamp((partLen / length) * 100, 0, 100) : 0;
+                      const widthPct = length > 0 ? clamp(((partLen + 5) / length) * 100, 0, 100) : 0;
                       x += partLen + 5;
                       const showLabel = laneHeightPct > 30 && widthPct > 4;
                       return (
@@ -106,7 +106,7 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
                         style={{
                           left: `${clamp((x / length) * 100, 0, 100)}%`,
                           backgroundImage: wastePattern,
-                          borderLeft: `1.5px dashed ${stripColor.border}`,
+                          borderLeft: `1px solid ${stripColor.border}`,
                         }}
                       />
                     )}
@@ -126,7 +126,7 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
                     top: `${wasteTopPct}%`,
                     height: `${wasteHeightPct}%`,
                     backgroundImage: wastePattern,
-                    borderTop: "1.5px dashed #94a3b8",
+                    borderTop: "1px solid #94a3b8",
                   }}
                   title={`${t("orderDetail.modalWaste")} ${fmt(wasteWidth)}×${fmt(length)}`}
                 >

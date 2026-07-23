@@ -57,7 +57,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
         return;
       }
       const left = clamp((x / bH) * 100, 0, 100);
-      const width = clamp((pH / bH) * 100, 0, 100);
+      const width = clamp(((pH + sk) / bH) * 100, 0, 100);
       const height = clamp((pW / bW) * 100, 0, 100);
       x += pH + sk;
       laid.push({ ...p, top: 0, left, width, height, idx });
@@ -223,7 +223,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 bottom: `${visualBottomOffset}%`, height: `${stripHeight}%`,
                 backgroundColor: "#f8fafc",
                 backgroundImage: wastePattern,
-                borderLeft: `1.5px dashed #94a3b8`,
+                borderLeft: `1px solid ${color.border}`,
                 borderBottom: visualBottomOffset > 0 ? `1px solid ${color.border}40` : undefined,
                 borderTop: `1px solid ${color.border}`,
               }} />
@@ -242,12 +242,12 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                   ...(isRecovered 
                     ? {
                         backgroundColor: "#a1f2c6",
-                        ...(isRotated ? { borderTop: `1.5px dashed #10b981` } : { borderBottom: `1.5px dashed #10b981` }),
+                        ...(isRotated ? { borderTop: `1px solid #10b981` } : { borderBottom: `1px solid #10b981` }),
                       }
                     : {
                         backgroundColor: "#f8fafc",
                         backgroundImage: wastePattern,
-                        ...(isRotated ? { borderTop: `1.5px dashed #94a3b8` } : { borderBottom: `1.5px dashed #94a3b8` }),
+                        ...(isRotated ? { borderTop: `1px solid #94a3b8` } : { borderBottom: `1px solid #94a3b8` }),
                       })
                 }} />
               );

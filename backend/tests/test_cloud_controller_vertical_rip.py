@@ -61,11 +61,14 @@ def test_process_order_dispatches_vertical_rip_and_persists_settings(tmp_path, m
         seen["trim_loss_mm"] = kwargs["trim_loss_mm"]
         return {
             "boards": [],
+            "engine_fingerprint": "vertical-rip-stack/v1",
+            "t0_plan": {"t0_sheets": []},
             "summary": {
                 "boards_used": 0,
                 "overall_utilization": 0.0,
                 "total_parts_placed": 0,
                 "total_waste": 0,
+                "engine_fingerprint": "vertical-rip-stack/v1",
             },
         }
 
@@ -84,3 +87,53 @@ def test_process_order_dispatches_vertical_rip_and_persists_settings(tmp_path, m
     assert seen["trim_loss_mm"] == 5
     assert seen["persisted"]["cut_algorithm"] == "vertical_rip_stack"
     assert seen["persisted"]["trim_loss_mm"] == 5
+
+
+def test_claim_order_exclusively_claims_ready_vertical_rip_queue(monkeypatch):
+    seen = {}
+
+    class Query:
+        def __init__(self):
+            self.payload = None
+            self.filters = []
+
+        def update(self, payload):
+            self.payload = payload
+            return self
+
+        def eq(self, *args):
+            self.filters.append(("eq", *args))
+            return self
+
+        def contains(self, *args):
+            self.filters.append(("contains", *args))
+            return self
+
+        def execute(self):
+            seen["payload"] = self.payload
+            seen["filters"] = self.filters
+            return types.SimpleNamespace(data=[{"id": "o1"}])
+
+    class Supabase:
+        def table(self, name):
+            assert name == "orders"
+            return Query()
+
+    monkeypatch.setattr(cloud_controller, "supabase", Supabase())
+    order = {
+        "id": "o1",
+        "job_id": "vertical-order",
+        "status": "processing",
+        "cut_result_json": {
+            "upload_settings": {"cut_algorithm": "vertical_rip_stack"},
+            "worker_protocol": "vertical-rip-v1-ready",
+        },
+    }
+
+    assert cloud_controller.claim_order(order) is True
+    assert seen["payload"]["cut_result_json"]["worker_protocol"] == "vertical-rip-v1-claimed"
+    assert (
+        "contains",
+        "cut_result_json",
+        {"worker_protocol": "vertical-rip-v1-ready"},
+    ) in seen["filters"]

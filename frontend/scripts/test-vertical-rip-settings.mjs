@@ -12,6 +12,9 @@ const i18n = read("lib/i18n.tsx");
 const structureSettingsDeclaration = read("lib/cabinet_structure_settings.d.mts");
 
 assert.ok(actions.includes("\"vertical_rip_stack\""));
+assert.ok(actions.includes('VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready"'));
+assert.ok(actions.includes('status: isVerticalRip ? "processing" : "pending"'));
+assert.ok(actions.includes("worker_protocol: VERTICAL_RIP_QUEUE_PROTOCOL"));
 assert.ok(modal.includes('value: "vertical_rip_stack"'));
 assert.ok(!modal.includes('value: "stack_stretcher"'));
 assert.ok(modal.includes("orders.algorithm.verticalRipStack"));

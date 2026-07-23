@@ -17,6 +17,7 @@ export type CutMode = "inventory_first" | "t0_start";
 // 就会把新算法的订单当成 efficient，叠切分组显示直接消失。
 export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
+export const VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready";
 export const isStackAlgorithm = (algorithm?: string | null): boolean =>
   algorithm === "stack_efficiency" || algorithm === "stack_stretcher" || algorithm === "vertical_rip_stack";
 export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
@@ -82,17 +83,25 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
   const fileUrl = supabase.storage.from("order-files").getPublicUrl(storagePath).data.publicUrl;
 
   const settingsPayload = buildSettingsPayload(settings);
+  const isVerticalRip = settings.cutAlgorithm === "vertical_rip_stack";
+  const initialUploadResult = {
+    upload_settings: { ...settingsPayload, cut_mode: settings.cutMode },
+    ...(isVerticalRip ? { worker_protocol: VERTICAL_RIP_QUEUE_PROTOCOL } : {}),
+  };
   const orderPayload = {
     job_id: jobId,
     filename,
-    status: "pending",
+    status: isVerticalRip ? "processing" : "pending",
     file_url: fileUrl,
     cut_mode: settings.cutMode,
   };
+  const verticalQueuePayload = isVerticalRip
+    ? { cut_result_json: initialUploadResult }
+    : {};
 
   const { error: insertError } = await supabase
     .from("orders")
-    .insert({ ...orderPayload, ...settingsPayload });
+    .insert({ ...orderPayload, ...settingsPayload, ...verticalQueuePayload });
 
   if (insertError) {
     if (!isMissingOrderSettingsColumn(insertError)) {
@@ -102,9 +111,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
       .from("orders")
       .insert({
         ...orderPayload,
-        cut_result_json: {
-          upload_settings: { ...settingsPayload, cut_mode: settings.cutMode },
-        },
+        cut_result_json: initialUploadResult,
       });
     if (fallbackError) {
       throw new Error(`订单创建失败: ${fallbackError.message}`);

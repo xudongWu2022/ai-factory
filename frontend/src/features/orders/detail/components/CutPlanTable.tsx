@@ -2840,8 +2840,10 @@ export function CutPlanTable({
     const layoutOrientation = block.sheetId
       ? t0SheetLayoutById.get(block.sheetId)?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
       : "portrait_width_axis";
-    const isLandscapeLayout = layoutOrientation === "landscape_long_axis";
-    const layoutClass = isLandscapeLayout ? "" : "-rotate-90 origin-center";
+    // Every sheet — including Vertical Rip — is drawn on the portrait board, so
+    // the machine view lays them all down the same way. `layoutOrientation` still
+    // tells the card which axis the rip lanes run along.
+    const layoutClass = "-rotate-90 origin-center";
     return (
     <section
       key={block.key}
@@ -2871,7 +2873,7 @@ export function CutPlanTable({
                   hideLegend={true}
                   hideDirectionArrow={true}
                   hidePatternLabels={true}
-                  rotatePartLabels={!isLandscapeLayout}
+                  rotatePartLabels={true}
                   textCutPlan={true}
                   prioritizeStacked={true}
                   bare={true}
