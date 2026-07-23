@@ -57,6 +57,8 @@ interface CutPlanT0Sheet {
   waste_width?: number;
   /** Number of physical T0 raw sheets stacked together (叠切). Defaults to 1. */
   t0_sheet_stack?: number;
+  /** Dedicated stretcher (拉条) board — shown as the final cut-plan steps. */
+  stretcher_board?: boolean;
 }
 
 interface CutPlanPattern {
@@ -104,6 +106,8 @@ interface CutPlanBlock {
   stackUnit: string;
   trim: number;
   steps: CutPlanStep[];
+  /** Dedicated stretcher T0 — keep after all other cutting steps. */
+  stretcherBoard?: boolean;
 }
 
 interface WidthGroup {
@@ -1319,6 +1323,7 @@ function buildPlanBlocks({
       stackUnit: lc.sheets,
       trim: sheetTrim,
       steps,
+      stretcherBoard: !!sheet.stretcher_board,
     });
   });
 
@@ -1409,6 +1414,8 @@ function buildPlanBlocks({
   });
 
   rawBlocks.sort((a, b) => {
+    // Stretcher dedicated boards always come last in the cut plan.
+    if (!!a.stretcherBoard !== !!b.stretcherBoard) return a.stretcherBoard ? 1 : -1;
     const maxStackDelta = maxStepStack(b) - maxStepStack(a);
     if (maxStackDelta !== 0) return maxStackDelta;
     if (a.stackQty !== b.stackQty) return b.stackQty - a.stackQty;
@@ -1469,6 +1476,14 @@ export function CutPlanTable({
     [cutResult]
   );
 
+  type T0Batch = {
+    block: CutPlanBlock;
+    blockIsVerticalRip: boolean;
+    widthStep: CutPlanStep;
+    secondaryWidthSteps: CutPlanStep[];
+    cutGroups: T1CutPlanGroup[];
+  };
+
   const t0Batches = useMemo(() => planBlocks.rawBlocks.map((block) => {
     const sheet = t0Sheets.find((entry) => entry.sheet_id === block.sheetId);
     const blockIsVerticalRip = isVerticalRip
@@ -1480,13 +1495,17 @@ export function CutPlanTable({
       secondaryWidthSteps: secondaryWidthRipSteps(block, lc, blockIsVerticalRip),
       cutGroups: buildT1CutPlanGroups([block], lc, blockIsVerticalRip),
     };
-  }).filter((batch): batch is {
-    block: CutPlanBlock;
-    blockIsVerticalRip: boolean;
-    widthStep: CutPlanStep;
-    secondaryWidthSteps: CutPlanStep[];
-    cutGroups: T1CutPlanGroup[];
-  } => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+  }).filter((batch): batch is T0Batch => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+
+  // Dedicated stretcher boards are the final cutting steps (after T1 / recovery).
+  const normalT0Batches = useMemo(
+    () => t0Batches.filter((batch) => !batch.block.stretcherBoard),
+    [t0Batches],
+  );
+  const stretcherT0Batches = useMemo(
+    () => t0Batches.filter((batch) => !!batch.block.stretcherBoard),
+    [t0Batches],
+  );
 
   const stockWidthSteps = useMemo(
     () => stockWidthRipSteps(planBlocks.stockBlocks, lc, isVerticalRip),
@@ -2009,7 +2028,7 @@ export function CutPlanTable({
       </div>
 
       <div className="divide-y divide-border/40">
-        {t0Batches.map(renderT0Batch)}
+        {normalT0Batches.map((batch, index) => renderT0Batch(batch, index))}
 
         {(stockWidthSteps.length > 0 || stockT1CutGroups.length > 0) && (
           <section className="cut-plan-section cut-plan-section-t1">
@@ -2040,6 +2059,10 @@ export function CutPlanTable({
             </div>
             {renderBlocks(recoveryBlocks)}
           </section>
+        )}
+
+        {stretcherT0Batches.map((batch, index) =>
+          renderT0Batch(batch, normalT0Batches.length + index)
         )}
 
         <section className="cut-plan-section">
