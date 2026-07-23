@@ -74,7 +74,6 @@ ai-factory/
 │   │   ├── stack/                     # 叠切优先策略
 │   │   └── t0/                        # T0 原板混排、余料回收、计划汇总
 │   ├── config/                        # Supabase、板材配置、日志、运行设置
-│   └── tools/                         # email / telegram 备用工具
 ├── frontend/
 │   └── src/
 │       ├── app/                       # Next.js App Router 路由
@@ -82,9 +81,8 @@ ai-factory/
 │       │   ├── orders/                # 订单列表
 │       │   ├── order/[id]/            # 订单详情（裁切结果可视化）
 │       │   ├── inventory/             # T0/T1 库存与流水
-│       │   ├── colors/                # 箱体颜色管理
 │       │   ├── standard-cabinets/     # 橱柜目录浏览
-│       │   ├── config/                # 板材规格 / 运行配置
+│       │   ├── config/                # 板材规格 / 箱体颜色 / 运行配置
 │       │   ├── bom-analytics/         # BOM 历史统计
 │       │   ├── cut-stats/             # 裁切性能统计
 │       │   ├── login/                 # 登录
@@ -169,8 +167,6 @@ T2  零件   最终柜体板件
 | `PANEL_THICKNESS` | `18` | 板材厚度（mm） |
 | `TRIM_LOSS` | `5` | 修边损耗（mm） |
 | `SAW_KERF` | `5` | 锯缝（mm） |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | — | Telegram 通知 |
-| `EMAIL_USER` / `EMAIL_PASS` / `IMAP_SERVER` | — | Gmail IMAP 抓取订单（默认 `imap.gmail.com`） |
 
 ## 验证命令
 

@@ -86,9 +86,6 @@ backend/
 │   ├── logger.py
 │   ├── settings.py
 │   └── supabase_client.py
-└── tools/
-    ├── email_reader.py
-    └── telegram_notifier.py
 ```
 
 `scripts/setup_schema.py` is the one-time Supabase schema utility. Keep migration/setup scripts in `scripts/`, not `backend/config/`.
@@ -151,9 +148,8 @@ frontend/src/
 │   ├── orders/                       # orders list
 │   ├── order/[id]/                   # order detail (delegates to features/orders/detail)
 │   ├── inventory/                    # T0/T1 stock + transactions
-│   ├── colors/                       # box_colors registry CRUD
 │   ├── standard-cabinets/            # cabinet catalog browser (reads cabinet_catalog_data.json)
-│   ├── config/                       # board specs and runtime config
+│   ├── config/                       # board specs, box_colors registry CRUD, runtime config
 │   ├── bom-analytics/                # BOM history aggregation
 │   ├── cut-stats/                    # cut performance stats
 │   └── api/

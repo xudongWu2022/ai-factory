@@ -170,5 +170,3 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
     </div>
   );
 }
-
-export default CabinetReconciliation;

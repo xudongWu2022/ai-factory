@@ -6,7 +6,6 @@ import { isStackAlgorithm } from "@/lib/order_actions";
 import type { Board, CutResult, RecoveryCuttingBoard, WasteBlock } from "./types";
 import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, parseBoardDims } from "./utils";
 import { T0SheetCard } from "./T0SheetCard";
-import { SIZE_COLORS } from "./constants";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
 import { useLanguage } from "@/lib/i18n";
 
@@ -2527,14 +2526,6 @@ export function CutPlanTable({
     [isVerticalRip, lc, planBlocks.stockBlocks]
   );
 
-  const layoutSizeColorMap = useMemo(() => {
-    const map: Record<string, (typeof SIZE_COLORS)[number]> = {};
-    Array.from(new Set(boards.map((board) => board.board_size))).forEach((size, index) => {
-      map[size] = SIZE_COLORS[index % SIZE_COLORS.length];
-    });
-    return map;
-  }, [boards]);
-
   const layoutPatternNumbering = useMemo(() => ({
     byIndex: Object.fromEntries(boards.map((_, index) => [index, index + 1])),
     byFingerprint: {},
@@ -2863,13 +2854,11 @@ export function CutPlanTable({
                     .filter((board) => board.t0_sheet_id === block.sheetId)
                     .sort((a, b) => (a.t0_strip_position || 0) - (b.t0_strip_position || 0))
                     .map((board, index) => ({ board, index }))}
-                  sizeColorMap={layoutSizeColorMap}
                   onBoardClick={() => {}}
                   recoveredStrips={(t0SheetLayoutById.get(block.sheetId)?.recovered_strips || [])
                     .filter((strip) => typeof strip.width === "number")
                     .map((strip) => ({ width: strip.width as number, board_type: strip.board_type || "", label: strip.label }))}
                   patternNumbering={layoutPatternNumbering}
-                  compactHeader={true}
                   hideLegend={true}
                   hideDirectionArrow={true}
                   hidePatternLabels={true}

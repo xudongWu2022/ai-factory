@@ -25,6 +25,7 @@ venv/
 logs/
 data/
 output/
+outputs/
 archive/
 failed_orders/
 incoming_orders/
