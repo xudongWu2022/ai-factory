@@ -42,6 +42,8 @@ WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in 
 DOOR_SIDE_REVEAL_MM = INCHES_TO_MM / 16.0
 WALL_TOP_FILLER_DOOR_HEIGHT_REDUCTION = 3.0
 DOOR_PANEL_COMPONENT = "Door Panel"
+BCB_FRONT_FILLER_COMPONENT = "Front Filler Panel"
+BCB_FRONT_FILLER_WIDTH = 657.4
 # Edge-banding allowance: loaded from config/board_config.json
 from config.board_config_loader import BOARD_CFG
 EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
@@ -50,6 +52,12 @@ EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
 DEFAULT_BOX_COLOR = "WhiteBirch"
 STANDALONE_BOARD_CAB_ID = "单独板子裁切"
 STANDALONE_BOARD_COMPONENT = "Standalone Board"
+DIRECT_PANEL_COMPONENT = "Direct Panel"
+DIRECT_PANEL_PREFIXES = (
+    "FLOATING-SHELF",
+    "TP1275", "TP1296", "TP2572", "TP2584", "TP2590", "TP2594", "TP2596", "TP25108", "TP3296",
+    "DWP", "RFP", "BF", "BP", "TF", "WF", "WP", "VP", "IP", "RT", "TK",
+)
 
 
 def load_box_colors() -> dict:
@@ -277,6 +285,15 @@ def _normalize_rule_prefix(value: str) -> str:
     return str(value or "").strip().upper()
 
 
+def _is_direct_panel_item(item: str, matched_prefix: str | None = None) -> bool:
+    normalized = _normalize_rule_prefix(item)
+    prefix = _normalize_rule_prefix(matched_prefix)
+    return any(
+        normalized.startswith(direct_prefix) or prefix == direct_prefix
+        for direct_prefix in DIRECT_PANEL_PREFIXES
+    )
+
+
 def _sort_cabinet_item_rules(rules: list[dict]) -> list[dict]:
     return sorted(
         [r for r in rules if r.get("prefix")],
@@ -494,6 +511,7 @@ def calculate_panels(
     fixed_shelf: int,
     cab_id: str = "",
     color: str = DEFAULT_BOX_COLOR,
+    item: str = "",
     structure: CabinetStructure = "v2",
     toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
 ) -> list[dict]:
@@ -559,6 +577,16 @@ def calculate_panels(
         "cut_width": r1(back_width),
         "qty": 1,
     })
+
+    if cab_type == "base" and _normalize_rule_prefix(item).startswith("BCB"):
+        parts.append({
+            "component": BCB_FRONT_FILLER_COMPONENT,
+            "length": r1(back_height - t * 2),
+            "width": BCB_FRONT_FILLER_WIDTH,
+            "cut_length": r1(back_height - t * 2),
+            "cut_width": BCB_FRONT_FILLER_WIDTH,
+            "qty": 1,
+        })
 
     # ── Stretcher Rails (拉条) ── base only, × 2; no banding
     if cab_type == "base":
@@ -778,6 +806,30 @@ def calculate_door_panels(
     }]
 
 
+def calculate_direct_panel(
+    *,
+    dimensions_mm: list[float],
+    cab_type: str,
+    cab_id: str,
+    color: str,
+) -> list[dict]:
+    usable = sorted([r1(d) for d in dimensions_mm if d > 0], reverse=True)
+    if len(usable) < 2:
+        return []
+    length, width = usable[0], usable[1]
+    return [{
+        "component": DIRECT_PANEL_COMPONENT,
+        "length": length,
+        "width": width,
+        "cut_length": length,
+        "cut_width": width,
+        "qty": 1,
+        "cab_type": cab_type,
+        "cab_id": cab_id,
+        "color": color,
+    }]
+
+
 def process_order(
     order_path: str,
     output_path: str = None,
@@ -908,6 +960,14 @@ def process_order(
             "活动层板": "Adjustable Shelf",
             "fixed shelf": "Fixed Shelf",
             "固定层板": "Fixed Shelf",
+            "front filler panel": BCB_FRONT_FILLER_COMPONENT,
+            "front filler": BCB_FRONT_FILLER_COMPONENT,
+            "front panel": BCB_FRONT_FILLER_COMPONENT,
+            "前封板": BCB_FRONT_FILLER_COMPONENT,
+            "direct panel": DIRECT_PANEL_COMPONENT,
+            "single panel": DIRECT_PANEL_COMPONENT,
+            "panel": DIRECT_PANEL_COMPONENT,
+            "单片板": DIRECT_PANEL_COMPONENT,
             "door panel": DOOR_PANEL_COMPONENT,
             "door": DOOR_PANEL_COMPONENT,
             "门板": DOOR_PANEL_COMPONENT,
@@ -998,9 +1058,10 @@ def process_order(
         W_mm = r1(W_in * INCHES_TO_MM)
         H_mm = r1(H_in * INCHES_TO_MM)
         D_mm = r1(D_in * INCHES_TO_MM)
+        is_direct_panel_item = _is_direct_panel_item(item, matched_prefix)
 
         # Apply defaults when D or H is 0 (常见于订单未填的情况)
-        if D_mm <= 0:
+        if not is_direct_panel_item and D_mm <= 0:
             if cab_type == "wall":
                 D_mm = WALL_DEFAULT_DEPTH      # 304.8mm (12")
             elif cab_type == "base":
@@ -1009,7 +1070,7 @@ def process_order(
                 D_mm = TALL_DEFAULT_DEPTH      # 609.6mm (24")
             print(f"  ℹ️  {report_cab_id}: D=0 → 使用默认深度 {D_mm}mm ({cab_type})")
 
-        if H_mm <= 0:
+        if not is_direct_panel_item and H_mm <= 0:
             if cab_type == "base":
                 H_mm = BASE_DEFAULT_HEIGHT     # 876.3mm (34.5")
             elif cab_type == "tall":
@@ -1062,19 +1123,36 @@ def process_order(
             else:
                 inst_cab_id = f"C{cab_no}({q_idx + 1})" if qty > 1 else f"C{cab_no}"
 
-            panels = calculate_panels(
-                width_mm=W_mm,
-                depth_mm=D_mm,
-                height_mm=H_mm,
-                cab_type=cab_type,
-                adj_shelf=adj_shelf,
-                fixed_shelf=fixed_shelf,
-                cab_id=inst_cab_id,
-                color=color_key,
-                structure=structure,
-                toe_kick_height_mm=toe_kick_height_mm,
-            )
-            if door_panels_requested and door_color_key:
+            if is_direct_panel_item:
+                panels = calculate_direct_panel(
+                    dimensions_mm=[W_mm, H_mm, D_mm],
+                    cab_type=cab_type,
+                    cab_id=inst_cab_id,
+                    color=color_key,
+                )
+                if not panels:
+                    skipped_items.append({
+                        "cab_id": inst_cab_id,
+                        "item": item,
+                        "type": cab_type,
+                        "row": int(idx) + 2,
+                        "reason": "Direct panel skipped: fewer than two positive dimensions",
+                    })
+            else:
+                panels = calculate_panels(
+                    width_mm=W_mm,
+                    depth_mm=D_mm,
+                    height_mm=H_mm,
+                    cab_type=cab_type,
+                    adj_shelf=adj_shelf,
+                    fixed_shelf=fixed_shelf,
+                    cab_id=inst_cab_id,
+                    color=color_key,
+                    item=item,
+                    structure=structure,
+                    toe_kick_height_mm=toe_kick_height_mm,
+                )
+            if not is_direct_panel_item and door_panels_requested and door_color_key:
                 panels.extend(calculate_door_panels(
                     cabinet_width_mm=W_mm,
                     cabinet_height_mm=H_mm,
@@ -1087,7 +1165,7 @@ def process_order(
                     explicit_height_mm=explicit_door_height,
                     explicit_width_mm=explicit_door_width,
                 ))
-            elif door_panels_requested:
+            elif not is_direct_panel_item and door_panels_requested:
                 skipped_items.append({
                     "cab_id": inst_cab_id,
                     "item": item,
