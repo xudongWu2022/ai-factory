@@ -137,11 +137,10 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                   : T0_STRIP_COLORS[stripIdx % T0_STRIP_COLORS.length];
                 const stripW = safeNum(board.t0_source_strip_width) || safeNum(board.strip_width);
                 const ripW = stripW || getRipWidth(board);
-                const stripX = prioritizeStacked
-                  ? displayStrips.slice(0, stripIdx).reduce((sum, item) => (
-                      sum + (safeNum(item.board.t0_source_strip_width) || safeNum(item.board.strip_width) || getRipWidth(item.board)) + 3.2
-                    ), 0)
-                  : safeNum(board.t0_strip_position);
+                // Stacking only chooses one representative per physical slot.
+                // It must not change the slot: the backend position is the
+                // actual rip coordinate and is shared by the standalone view.
+                const stripX = safeNum(board.t0_strip_position);
                 const stripLeftPct = clamp((stripX / horizontalAxisMm) * 100, 0, 100);
                 const stripWidthPct = clamp((ripW / horizontalAxisMm) * 100, 0, 100);
                 let y = safeNum(board.trim_loss);

@@ -9,6 +9,14 @@ assert.ok(card.includes("layoutOrientation"));
 assert.ok(card.includes("isLandscape ? T0_BOARD_HEIGHT : T0_FULL_WIDTH"));
 assert.ok(card.includes("isLandscape ? partWidth : partLen"));
 assert.ok(card.includes('isLandscape ? "max-w-[560px]" : "max-w-[340px]"'));
+assert.ok(
+  card.includes("const stripX = safeNum(board.t0_strip_position);"),
+  "Text Cut Plan must preserve the backend's physical T0 strip positions",
+);
+assert.ok(
+  !card.includes("const stripX = prioritizeStacked"),
+  "Text Cut Plan must not reflow stacked vertical-rip strips by display order",
+);
 assert.ok(table.includes("function isVerticalRipResult"));
 assert.ok(table.includes('isVerticalRip ? "landscape_long_axis"'));
 assert.ok(table.includes('isLandscapeLayout ? "" : "-rotate-90 origin-center"'));
