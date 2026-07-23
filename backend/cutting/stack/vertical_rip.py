@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from cutting.efficient import (
     DEFAULT_BOX_COLOR,
@@ -25,7 +25,7 @@ from .t0_packer import (
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
-ENGINE_FINGERPRINT = "vertical-rip-stack/v1"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v3"
 
 
 def _is_stretcher(part: dict) -> bool:
@@ -125,21 +125,62 @@ def _even_split_into_lanes(parts: list[dict], lane_count: int, usable_cross: flo
     return [lane for lane in lanes if lane]
 
 
-def _balanced_length_sheets(
+def _sheet_lane_signature(sheet: list[list[dict]]) -> tuple[str, ...]:
+    keys = []
+    for lane_parts in sheet:
+        widths = "+".join(str(_r1(part["cut_width"])) for part in lane_parts)
+        keys.append(widths)
+    return tuple(keys)
+
+
+def _stack_plan_score(sheets: list[list[list[dict]]]) -> tuple[int, int]:
+    """Stack value first (×1 contributes 0), then fewer sheets."""
+    counts = Counter(_sheet_lane_signature(sheet) for sheet in sheets)
+    stack_value = 0
+    for count in counts.values():
+        remaining = count
+        while remaining >= 2:
+            chunk = min(MAX_STACK, remaining)
+            stack_value += chunk * chunk
+            remaining -= chunk
+    return (stack_value, -len(sheets))
+
+
+def _split_sheet_from_parts(
+    parts: list[dict],
+    lanes_per_sheet: int,
+    usable_cross: float,
+) -> list[list[dict]] | None:
+    for lane_count in range(1, lanes_per_sheet + 1):
+        candidate = _even_split_into_lanes(parts, lane_count, usable_cross)
+        if candidate is not None and len(candidate) <= lanes_per_sheet:
+            return candidate
+    return None
+
+
+def _divide_into_identical_groups(parts: list[dict], stack_n: int) -> list[list[dict]] | None:
+    """Split parts into ``stack_n`` groups with identical cut-width multisets."""
+    by_width: dict[float, list[dict]] = defaultdict(list)
+    for part in parts:
+        by_width[_r1(part["cut_width"])].append(part)
+    if any(len(group) % stack_n for group in by_width.values()):
+        return None
+    groups: list[list[dict]] = [[] for _ in range(stack_n)]
+    for width in sorted(by_width, reverse=True):
+        pool = sorted(by_width[width], key=lambda item: item["part_id"])
+        chunk = len(pool) // stack_n
+        for index in range(stack_n):
+            groups[index].extend(pool[index * chunk:(index + 1) * chunk])
+    return groups
+
+
+def _lpt_length_sheets(
     parts: list[dict],
     lanes_per_sheet: int,
     usable_cross: float,
 ) -> list[list[list[dict]]] | None:
-    """Deal one length group into balanced sheets of stackable lanes.
-
-    Parts are spread across the minimum number of sheets by LPT balance, then
-    each sheet is evenly split into lanes.  Identical part sets land as
-    identical sheets, which the stacker later cuts as one ×N pass.  Returns
-    ``None`` when no balanced split fits, so the caller uses the dense fallback.
-    """
     ordered = sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"]))
     sheet_count = _min_sheet_count(ordered, lanes_per_sheet, usable_cross)
-
     buckets: list[list[dict]] = [[] for _ in range(sheet_count)]
     loads = [0.0] * sheet_count
     for part in ordered:
@@ -149,20 +190,91 @@ def _balanced_length_sheets(
 
     sheets: list[list[list[dict]]] = []
     for bucket in buckets:
-        split = None
-        for lane_count in range(1, lanes_per_sheet + 1):
-            candidate = _even_split_into_lanes(bucket, lane_count, usable_cross)
-            if candidate is not None and len(candidate) <= lanes_per_sheet:
-                split = candidate
-                break
+        split = _split_sheet_from_parts(bucket, lanes_per_sheet, usable_cross)
         if split is None:
             return None
         sheets.append(split)
-
-    # Full sheets first, so a short final sheet never absorbs a later sheet's
-    # lane during sequential T0 packing.
     sheets.sort(key=lambda sheet: -len(sheet))
     return sheets
+
+
+def _stack_first_length_sheets(
+    parts: list[dict],
+    lanes_per_sheet: int,
+    usable_cross: float,
+) -> list[list[list[dict]]] | None:
+    """Prefer a plan with real ×N stacks when that beats plain LPT density."""
+    baseline = _lpt_length_sheets(parts, lanes_per_sheet, usable_cross)
+    if baseline is None:
+        return None
+    best = baseline
+    best_score = _stack_plan_score(baseline)
+    baseline_sheets = len(baseline)
+    baseline_stack_value = best_score[0]
+    ordered = sorted(parts, key=lambda item: (-_r1(item["cut_width"]), item["part_id"]))
+
+    for rem_count in range(0, len(ordered) - 1):
+        core = ordered[:len(ordered) - rem_count]
+        remainder = ordered[len(ordered) - rem_count:] if rem_count else []
+        max_stack_n = min(MAX_STACK, len(core) // 2)
+        for stack_n in range(max_stack_n, 1, -1):
+            if len(core) % stack_n:
+                continue
+            groups = _divide_into_identical_groups(core, stack_n)
+            if groups is None:
+                continue
+            core_sheets: list[list[list[dict]]] = []
+            signature = None
+            feasible = True
+            for group in groups:
+                split = _split_sheet_from_parts(group, lanes_per_sheet, usable_cross)
+                if split is None:
+                    feasible = False
+                    break
+                sig = _sheet_lane_signature(split)
+                if signature is None:
+                    signature = sig
+                elif sig != signature:
+                    feasible = False
+                    break
+                core_sheets.append(split)
+            if not feasible:
+                continue
+            rem_sheets: list[list[list[dict]]] = []
+            if remainder:
+                rem_plan = _lpt_length_sheets(remainder, lanes_per_sheet, usable_cross)
+                if rem_plan is None:
+                    continue
+                rem_sheets = rem_plan
+            candidate = core_sheets + rem_sheets
+            # Never balloon board count: same sheet count always OK; +1 sheet
+            # only when the baseline had no stack and this plan creates a real ×N.
+            if len(candidate) > baseline_sheets + 1:
+                continue
+            score = _stack_plan_score(candidate)
+            if len(candidate) == baseline_sheets + 1 and (
+                baseline_stack_value > 0 or score[0] < 4
+            ):
+                continue
+            if score > best_score:
+                best = candidate
+                best_score = score
+    best.sort(key=lambda sheet: -len(sheet))
+    return best
+
+
+def _balanced_length_sheets(
+    parts: list[dict],
+    lanes_per_sheet: int,
+    usable_cross: float,
+) -> list[list[list[dict]]] | None:
+    """Deal one length group into stack-first sheets of identical lanes.
+
+    Tries LPT balance, then stack-first extractions that set leftover parts
+    aside when doing so raises stack value (×N identical sheets) enough to
+    beat the denser but non-stackable baseline.
+    """
+    return _stack_first_length_sheets(parts, lanes_per_sheet, usable_cross)
 
 
 def _dense_length_lanes(
@@ -282,30 +394,178 @@ def _new_t0_sheet(usable_x: float) -> dict:
     }
 
 
-def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
-    """Rip T0 sheets along X, preserving the supplied lane order."""
-    usable_x = BOARD_HEIGHT - 2 * trim_loss
-    sheets: list[dict] = []
+def _strip_sheet_meta(lane: dict) -> dict:
+    return {k: v for k, v in lane.items() if k != "_sheet_start"}
+
+
+def _lane_x_needed(lane: dict, sheet_has_lanes: bool) -> float:
+    return _r1(lane["lane_width"]) + (SAW_KERF if sheet_has_lanes else 0.0)
+
+
+def _place_lane_on_sheet(sheet: dict, lane: dict) -> None:
+    needed = _lane_x_needed(lane, bool(sheet["lanes"]))
+    position = (
+        0.0
+        if not sheet["lanes"]
+        else sheet["lanes"][-1]["t0_strip_position"] + sheet["lanes"][-1]["lane_width"] + SAW_KERF
+    )
+    placed_lane = _strip_sheet_meta(lane)
+    placed_lane.update({
+        "source": "T0",
+        "source_board_type": lane.get("source_board_type") or "T0",
+        "t0_strip_position": _r1(position),
+    })
+    sheet["lanes"].append(placed_lane)
+    sheet["remaining_x"] = _r1(sheet["remaining_x"] - needed)
+
+
+def _split_sheet_units(lanes: list[dict]) -> list[list[dict]]:
+    """Group lanes into the balanced sheet units marked by ``_sheet_start``."""
+    units: list[list[dict]] = []
+    current: list[dict] = []
     for lane in lanes:
-        lane_width = _r1(lane["lane_width"])
-        if not sheets:
-            sheets.append(_new_t0_sheet(usable_x))
-        sheet = sheets[-1]
-        needed = lane_width + (SAW_KERF if sheet["lanes"] else 0.0)
-        # A balanced sheet's first lane pins a new physical sheet, so a short
-        # sheet never absorbs the next sheet's lead lane and breaks the stack.
-        force_break = bool(lane.get("_sheet_start")) and sheet["lanes"]
-        if force_break or needed > sheet["remaining_x"] + 1e-6:
+        if lane.get("_sheet_start") and current:
+            units.append(current)
+            current = []
+        current.append(lane)
+    if current:
+        units.append(current)
+    return units
+
+
+def _unit_signature(unit: list[dict]) -> tuple[str, ...]:
+    return tuple(str(lane["pattern_key"]) for lane in unit)
+
+
+def _fill_stack_residuals(
+    locked_units: list[list[dict]],
+    orphan_lanes: list[dict],
+) -> list[dict]:
+    """Fill stack-group leftover X with orphan lanes, full ×N first then partial.
+
+    Full fill (same lane on every copy) keeps the ×N signature.  When fewer
+    than N matching orphans remain, fill only that subset so leftover space
+    still absorbs stackable rips and avoids an extra orphan board.
+    """
+    if not locked_units or not orphan_lanes:
+        return orphan_lanes
+
+    remaining_orphans = list(orphan_lanes)
+    # Worklist of mutually identical unit groups (rebuilt after partial fills).
+    pending_groups: list[list[list[dict]]] = []
+    by_signature: dict[tuple[str, ...], list[list[dict]]] = defaultdict(list)
+    for unit in locked_units:
+        by_signature[_unit_signature(unit)].append(unit)
+    pending_groups.extend(group for group in by_signature.values() if len(group) >= 1)
+
+    while pending_groups and remaining_orphans:
+        group = pending_groups.pop(0)
+        stack_n = len(group)
+        residual = group[0][0].get("_unit_residual_x")
+        if residual is None or residual <= SAW_KERF + 1e-6:
+            continue
+
+        by_pattern: dict[str, list[dict]] = defaultdict(list)
+        for lane in remaining_orphans:
+            by_pattern[str(lane["pattern_key"])].append(lane)
+
+        best_pattern = None
+        best_use = 0
+        best_score = None
+        for pattern, candidates in by_pattern.items():
+            lane = candidates[0]
+            needed = _lane_x_needed(lane, sheet_has_lanes=True)
+            if needed > residual + 1e-6:
+                continue
+            use = min(len(candidates), stack_n)
+            if use < 1:
+                continue
+            # Full-group fill first, then larger partial fills, then wider lanes.
+            score = (use == stack_n, use, _r1(lane["lane_width"]))
+            if best_score is None or score > best_score:
+                best_pattern = pattern
+                best_use = use
+                best_score = score
+
+        if best_pattern is None:
+            continue
+
+        chosen = by_pattern[best_pattern][:best_use]
+        chosen_ids = {id(lane) for lane in chosen}
+        remaining_orphans = [lane for lane in remaining_orphans if id(lane) not in chosen_ids]
+        needed = _lane_x_needed(chosen[0], sheet_has_lanes=True)
+        filled = group[:best_use]
+        untouched = group[best_use:]
+        for unit, lane in zip(filled, chosen):
+            unit.append(dict(lane))
+            unit[0]["_unit_residual_x"] = _r1(unit[0]["_unit_residual_x"] - needed)
+        # Filled copies may accept more of the same pattern; untouched keep
+        # their prior signature and can fill independently.
+        if len(filled) >= 1:
+            pending_groups.append(filled)
+        if len(untouched) >= 1:
+            pending_groups.append(untouched)
+
+    return remaining_orphans
+
+
+def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
+    """Rip T0 sheets along X, locking stackable units then densifying orphans.
+
+    Balanced multi-sheet groups (identical signatures, count ≥ 2) stay on their
+    own physical sheets so ×N stacking is preserved.  Their leftover X is filled
+    with matching orphan lanes — all N copies when possible, otherwise a
+    partial subset.  Singleton sheet units are FFD-packed into shared boards so
+    mixed lengths that fit on one T0 no longer force an extra sheet.
+    """
+    usable_x = BOARD_HEIGHT - 2 * trim_loss
+    units = _split_sheet_units(lanes)
+    if not units:
+        return []
+
+    signature_counts = Counter(_unit_signature(unit) for unit in units)
+    locked_units: list[list[dict]] = []
+    orphan_units: list[list[dict]] = []
+    for unit in units:
+        clean = [_strip_sheet_meta(lane) for lane in unit]
+        if signature_counts[_unit_signature(unit)] >= 2:
+            used = sum(
+                _r1(lane["lane_width"]) + (SAW_KERF if index else 0.0)
+                for index, lane in enumerate(clean)
+            )
+            clean[0]["_unit_residual_x"] = _r1(usable_x - used)
+            locked_units.append(clean)
+        else:
+            orphan_units.append(clean)
+
+    orphan_lanes = [lane for unit in orphan_units for lane in unit]
+    orphan_lanes = _fill_stack_residuals(locked_units, orphan_lanes)
+
+    sheets: list[dict] = []
+    for unit in locked_units:
+        sheet = _new_t0_sheet(usable_x)
+        for lane in unit:
+            placed = {k: v for k, v in lane.items() if k != "_unit_residual_x"}
+            _place_lane_on_sheet(sheet, placed)
+        sheets.append(sheet)
+
+    # Orphan lanes: first-fit decreasing by lane width into shared sheets.
+    orphan_lanes.sort(key=lambda lane: (-_r1(lane["lane_width"]), str(lane["pattern_key"])))
+    orphan_sheets: list[dict] = []
+    for lane in orphan_lanes:
+        placed = False
+        for sheet in orphan_sheets:
+            needed = _lane_x_needed(lane, bool(sheet["lanes"]))
+            if needed <= sheet["remaining_x"] + 1e-6:
+                _place_lane_on_sheet(sheet, lane)
+                placed = True
+                break
+        if not placed:
             sheet = _new_t0_sheet(usable_x)
-            sheets.append(sheet)
-            needed = lane_width
-        position = 0.0 if not sheet["lanes"] else sheet["lanes"][-1]["t0_strip_position"] + sheet["lanes"][-1]["lane_width"] + SAW_KERF
-        placed_lane = {k: v for k, v in lane.items() if k != "_sheet_start"}
-        placed_lane.update({"source": "T0", "source_board_type": lane.get("source_board_type") or "T0",
-                            "t0_strip_position": _r1(position)})
-        sheet["lanes"].append(placed_lane)
-        sheet["remaining_x"] = _r1(sheet["remaining_x"] - needed)
-    return sheets
+            _place_lane_on_sheet(sheet, lane)
+            orphan_sheets.append(sheet)
+
+    return sheets + orphan_sheets
 
 
 def _sheet_signature(sheet: dict) -> tuple[str, ...]:

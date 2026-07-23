@@ -63,6 +63,59 @@ def test_equal_length_mixed_width_parts_form_identical_stackable_sheets():
     assert any(sheet["t0_sheet_stack"] == 2 for sheet in stacked)
 
 
+def test_orphan_mixed_lengths_share_one_sheet_instead_of_force_break():
+    # Two singleton length groups used to each open a board via _sheet_start,
+    # even when 722 + 573.6 fit on one landscape T0.
+    lanes, _ = build_vertical_lanes([
+        part("A", 722.0, 569.6),
+        part("B", 573.6, 285.8),
+    ], "WhiteBirch", trim_loss=5)
+    sheets = pack_vertical_t0_lanes(lanes, trim_loss=5)
+
+    assert len(sheets) == 1
+    assert len(sheets[0]["lanes"]) == 2
+
+
+def test_stack_residual_absorbs_matching_orphan_lanes():
+    # ×2 stack of one 1800 lane leaves ~628mm. Two identical 500 orphan lanes
+    # must fill both stacked copies (stack first) rather than open a 3rd board.
+    parts = [part(f"A{i}", 1800.0, 285.8) for i in range(8)] + [
+        part(f"B{i}", 500.0, 700.0) for i in range(2)
+    ]
+    stacked = _stack_equal_length(parts, trim_loss=5)
+
+    assert sum(sheet["t0_sheet_stack"] for sheet in stacked) == 2
+    assert [sheet["t0_sheet_stack"] for sheet in stacked] == [2]
+    assert all(len(sheet["lanes"]) == 2 for sheet in stacked)
+    assert {lane["lane_width"] for sheet in stacked for lane in sheet["lanes"]} == {1800.0, 500.0}
+
+
+def test_stack_first_extracts_identical_subset_from_uneven_count():
+    # 9 identical parts cannot form two equal LPT sheets. Stack-first spends
+    # one extra board to cut them as one ×3 pass (3+3+3) instead of two
+    # mismatched sheets.
+    stacked = _stack_equal_length([part(f"P{i}", 1064.8, 285.8) for i in range(9)])
+
+    assert [sheet["t0_sheet_stack"] for sheet in stacked] == [3]
+    assert sum(sheet["t0_sheet_stack"] for sheet in stacked) == 3
+
+
+def test_partial_residual_fill_absorbs_single_orphan_into_stack_group():
+    # ×2 residual can host a 500 lane, but only one orphan exists. Partial fill
+    # places it on one copy (stack demotes to ×1+×1) instead of a 3rd board.
+    parts = [part(f"A{i}", 1800.0, 285.8) for i in range(8)] + [
+        part("B0", 500.0, 700.0)
+    ]
+    lanes, _ = build_vertical_lanes(parts, "WhiteBirch", trim_loss=5)
+    sheets = pack_vertical_t0_lanes(lanes, trim_loss=5)
+
+    assert len(sheets) == 2
+    assert sorted(len(sheet["lanes"]) for sheet in sheets) == [1, 2]
+    assert sum(
+        1 for sheet in sheets for lane in sheet["lanes"] if lane["lane_width"] == 500.0
+    ) == 1
+
+
 def test_inventory_first_uses_exact_t1_and_t0_start_skips_it():
     lanes, _ = build_vertical_lanes([part("A", 722.0, 569.6)], "WhiteBirch", trim_loss=0)
     inventory = {"T1-722x1219.2": {"Width": 722.0, "Height": 1219.2, "qty": 1}}
@@ -191,8 +244,8 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     assert result["cut_algorithm"] == "vertical_rip_stack"
     assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
-    assert result["engine_fingerprint"] == "vertical-rip-stack/v1"
-    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v1"
+    assert result["engine_fingerprint"] == "vertical-rip-stack/v3"
+    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v3"
     assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
     assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
     assert all(
