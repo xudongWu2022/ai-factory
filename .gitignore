@@ -37,3 +37,6 @@ dump*.json
 parts_dump.json
 # 跑分台缓存（含订单数据，不入库）
 bench/
+
+# Pytest cache
+.pytest_cache/
