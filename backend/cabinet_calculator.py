@@ -52,7 +52,6 @@ EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
 DEFAULT_BOX_COLOR = "WhiteBirch"
 STANDALONE_BOARD_CAB_ID = "单独板子裁切"
 STANDALONE_BOARD_COMPONENT = "Standalone Board"
-DIRECT_PANEL_COMPONENT = "Direct Panel"
 DIRECT_PANEL_PREFIXES = (
     "FLOATING-SHELF",
     "TP1275", "TP1296", "TP2572", "TP2584", "TP2590", "TP2594", "TP2596", "TP25108", "TP3296",
@@ -806,7 +805,7 @@ def calculate_door_panels(
     }]
 
 
-def calculate_direct_panel(
+def calculate_dimensioned_door_panel(
     *,
     dimensions_mm: list[float],
     cab_type: str,
@@ -818,7 +817,7 @@ def calculate_direct_panel(
         return []
     length, width = usable[0], usable[1]
     return [{
-        "component": DIRECT_PANEL_COMPONENT,
+        "component": DOOR_PANEL_COMPONENT,
         "length": length,
         "width": width,
         "cut_length": length,
@@ -964,10 +963,10 @@ def process_order(
             "front filler": BCB_FRONT_FILLER_COMPONENT,
             "front panel": BCB_FRONT_FILLER_COMPONENT,
             "前封板": BCB_FRONT_FILLER_COMPONENT,
-            "direct panel": DIRECT_PANEL_COMPONENT,
-            "single panel": DIRECT_PANEL_COMPONENT,
-            "panel": DIRECT_PANEL_COMPONENT,
-            "单片板": DIRECT_PANEL_COMPONENT,
+            "direct panel": DOOR_PANEL_COMPONENT,
+            "single panel": DOOR_PANEL_COMPONENT,
+            "panel": DOOR_PANEL_COMPONENT,
+            "单片板": DOOR_PANEL_COMPONENT,
             "door panel": DOOR_PANEL_COMPONENT,
             "door": DOOR_PANEL_COMPONENT,
             "门板": DOOR_PANEL_COMPONENT,
@@ -1124,19 +1123,29 @@ def process_order(
                 inst_cab_id = f"C{cab_no}({q_idx + 1})" if qty > 1 else f"C{cab_no}"
 
             if is_direct_panel_item:
-                panels = calculate_direct_panel(
-                    dimensions_mm=[W_mm, H_mm, D_mm],
-                    cab_type=cab_type,
-                    cab_id=inst_cab_id,
-                    color=color_key,
-                )
-                if not panels:
+                if door_color_key:
+                    panels = calculate_dimensioned_door_panel(
+                        dimensions_mm=[W_mm, H_mm, D_mm],
+                        cab_type=cab_type,
+                        cab_id=inst_cab_id,
+                        color=door_color_key,
+                    )
+                    if not panels:
+                        skipped_items.append({
+                            "cab_id": inst_cab_id,
+                            "item": item,
+                            "type": cab_type,
+                            "row": int(idx) + 2,
+                            "reason": "Door panel skipped: fewer than two positive dimensions",
+                        })
+                else:
+                    panels = []
                     skipped_items.append({
                         "cab_id": inst_cab_id,
                         "item": item,
                         "type": cab_type,
                         "row": int(idx) + 2,
-                        "reason": "Direct panel skipped: fewer than two positive dimensions",
+                        "reason": "Door panel skipped: missing Door Panel Color",
                     })
             else:
                 panels = calculate_panels(
