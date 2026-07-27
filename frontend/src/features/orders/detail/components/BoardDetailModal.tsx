@@ -5,6 +5,7 @@ import { useLanguage } from "@/lib/i18n";
 import { colorLabel, useBoxColors } from "@/lib/box_colors";
 import type { Board, SizeColor } from "./types";
 import { formatWasteDimensions } from "./utils";
+import { WASTE_PATTERN } from "./constants";
 
 export function BoardDetailModal({ board, color, onClose }: {
   board: Board; color: SizeColor; onClose: () => void;
@@ -95,6 +96,9 @@ export function BoardDetailModal({ board, color, onClose }: {
               <div className="relative rounded-sm overflow-hidden" style={{
                 width: `${MODAL_W}px`, height: `${modalVisualH}px`,
                 backgroundColor: color.light, border: `2px solid ${color.border}`,
+                // Painted once on the board; the waste areas below are transparent
+                // so the hatch stays one continuous pattern.
+                backgroundImage: WASTE_PATTERN,
               }}>
                 {partLayout.map((p) => {
                   const partPxW = (p.width / 100) * MODAL_W;
@@ -121,8 +125,6 @@ export function BoardDetailModal({ board, color, onClose }: {
                       {p.height < 100 && (
                         <div className="absolute flex items-center justify-center overflow-hidden" style={{
                           left: `${lengthWasteWidth + p.left}%`, bottom: `${p.height}%`, width: `${p.width}%`, height: `${100 - p.height}%`,
-                          backgroundColor: "#ffffff",
-                          backgroundImage: "repeating-linear-gradient(45deg, #ffffff, #ffffff 4px, #f8fafc 4px, #f8fafc 8px)",
                           borderRight: `1.5px dashed #94a3b8`,
                           borderTop: `1px solid ${color.border}20`,
                         }}>
@@ -134,8 +136,6 @@ export function BoardDetailModal({ board, color, onClose }: {
                 {lengthWasteWidth > 0.5 && (
                   <div className="absolute top-0 h-full flex items-center justify-center" style={{
                     left: 0, width: `${lengthWasteWidth}%`,
-                    backgroundColor: "#ffffff",
-                    backgroundImage: "repeating-linear-gradient(45deg, #ffffff, #ffffff 4px, #f8fafc 4px, #f8fafc 8px)",
                     borderRight: `1.5px dashed #94a3b8`,
                   }}>
                     {lengthWasteWidth > 6 && <span className="text-[9px] font-bold text-slate-400">{t("orderDetail.modalWaste")} {wasteDims} mm</span>}

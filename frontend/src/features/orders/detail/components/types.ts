@@ -4,6 +4,16 @@ import { resolveCabinetStructureMetadata } from "@/lib/cabinet_structure_setting
 
 export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 
+export interface T0RipStackStage {
+  group_id: string;
+  stage_index: number;
+  stack_size: number;
+  stack_layer?: number;
+  sheet_ids: string[];
+  shared_rip_widths: number[];
+  parent_group_ids?: string[];
+}
+
 export interface Part {
   part_id: string;
   Height: number;
@@ -16,6 +26,7 @@ export interface Part {
   color?: string;
   rotated?: boolean;
   auto_swapped?: boolean;
+  dynamic_rotated?: boolean;
   is_pre_cut?: boolean;
   source_row?: number;
   reason?: string;
@@ -91,6 +102,13 @@ export interface Board {
   t0_all_strips?: { strip_width: number; strip_index: number }[];
   t0_remaining_width?: number;
   actual_strip_width?: number;
+  layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
+  t0_rip_stack_group_id?: string;
+  t0_rip_stack_size?: number;
+  t0_rip_stack_layer?: number;
+  t0_shared_rip_widths?: number[];
+  t0_individual_rip_widths?: number[];
+  t0_rip_stack_stages?: T0RipStackStage[];
   t0_source_strip_width?: number;
   t0_source_strip_label?: string;
   t0_source_strip_secondary?: boolean;
@@ -243,6 +261,14 @@ export interface CutResult {
       sheet_id: string;
       layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
       recovered_strips?: RecoveredStrip[];
+      rip_stack_group_id?: string;
+      rip_stack_size?: number;
+      rip_stack_layer?: number;
+      rip_stack_sheet_ids?: string[];
+      shared_rip_widths?: number[];
+      individual_rip_widths?: number[];
+      rip_stack_stages?: T0RipStackStage[];
+      fill_status?: string;
       [key: string]: unknown;
     }>;
     [key: string]: unknown;

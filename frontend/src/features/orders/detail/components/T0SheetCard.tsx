@@ -1,8 +1,8 @@
 "use client";
 import React, { useMemo } from "react";
 import { useLanguage } from "@/lib/i18n";
-import type { Board, PatternNumbering, RipStackInfo } from "./types";
-import { T0_STRIP_COLORS } from "./constants";
+import type { Board, PatternNumbering, RipStackInfo, T0RipStackStage } from "./types";
+import { T0_STRIP_COLORS, WASTE_PATTERN, WASTE_PATTERN_PRINT } from "./constants";
 import { clamp, getRipWidth, safeNum } from "./utils";
 
 const CUT_PLAN_PART_ABBREVIATIONS: Record<string, string> = {
@@ -27,7 +27,7 @@ function displayPartLabel(label: string, compact: boolean): string {
   return compact ? compactCutPlanPartLabel(label) : label;
 }
 
-export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis" }: {
+export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis", ripStackSize = 1, sharedRipWidths = [], ripStackStages = [], fillStatus }: {
   sheetId: string;
   strips: { board: Board; index: number }[];
   onBoardClick: (b: Board) => void;
@@ -46,6 +46,11 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   t0SheetStack?: number;
   /** Portrait is the normal T0 width-first plan; vertical rip uses long-axis lanes. */
   layoutOrientation?: "portrait_width_axis" | "landscape_long_axis";
+  /** Efficient common raw-sheet rip only; sheets separate afterward. */
+  ripStackSize?: number;
+  sharedRipWidths?: number[];
+  ripStackStages?: T0RipStackStage[];
+  fillStatus?: string;
 }) {
   const { t } = useLanguage();
   const T0_FULL_WIDTH = 1219.2;
@@ -63,10 +68,9 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   // inside a lane. Vertical Rip swaps the two.
   const laneAxisMm = isHorizontalRip ? verticalAxisMm : horizontalAxisMm;
   const partAxisMm = isHorizontalRip ? horizontalAxisMm : verticalAxisMm;
-  const sheetWastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 5px, #cbd5e1 5px, #cbd5e1 6.5px)";
-  const wastePattern = textCutPlan
-    ? "repeating-linear-gradient(45deg, #ffffff, #ffffff 5px, #9ca3af 5px, #9ca3af 6px)"
-    : sheetWastePattern;
+  // Painted once on the sheet; every waste area below is transparent so the
+  // hatch stays one continuous pattern across the whole sheet.
+  const wastePattern = textCutPlan ? WASTE_PATTERN_PRINT : WASTE_PATTERN;
   const monochromeStripColors = [
     { bg: "#ffffff", border: "#6b7280", text: "#374151" },
     { bg: "#ffffff", border: "#6b7280", text: "#374151" },
@@ -112,17 +116,26 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   }, [placedEdge, recoveredStrips]);
 
   return (
-    <div className={bare ? "space-y-4" : "rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-sm"}>
+    <div className={bare ? "t0-sheet-card space-y-4" : "rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-sm"}>
 
 
       <div className="flex justify-center pt-1">
         <div className="w-full max-w-[340px]">
-          <div className="flex items-center justify-center gap-2 mb-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
             <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
             {cappedT0SheetStack > 1 && !textCutPlan && (
               <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${textCutPlan ? "bg-white text-black border border-black" : "bg-red-50 text-red-600 border border-red-200"}`}>
                 ×{cappedT0SheetStack} T0 Stacked
+              </span>
+            )}
+            {(ripStackStages.length > 0 || ripStackSize > 1) && !textCutPlan && (
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-700">
+                {t("orderDetail.sharedRipBadge")} {ripStackStages.length > 0
+                  ? ripStackStages.map((stage) => (
+                    `×${Math.min(4, stage.stack_size)} · ${stage.shared_rip_widths.map((width) => `${width}mm`).join("+")}`
+                  )).join(" → ")
+                  : `×${Math.min(4, ripStackSize)}${sharedRipWidths.length > 0 ? ` · ${sharedRipWidths.map((width) => `${width}mm`).join("+")}` : ""}`}
               </span>
             )}
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
@@ -176,10 +189,8 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                         borderLeft: `1px solid ${stripColor.border}`,
                         borderRight: `1px solid ${stripColor.border}`,
                       }),
-                      backgroundColor: stripColor.bg,
                     }}
                   >
-                    <div className="absolute inset-x-0 top-0 h-full opacity-20" style={{ backgroundColor: stripColor.bg }} />
                     {board.parts.map((part, partIdx) => {
                       const partLen = safeNum(part.cut_length) || safeNum(part.Height);
                       const partWidth = safeNum(part.cut_width) || safeNum(part.Width);
@@ -247,7 +258,6 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                                   width: `${100 - fillPct}%`,
                                   borderTop: `1px solid ${stripColor.border}55`,
                                 }),
-                                backgroundImage: wastePattern,
                               }}
                             />
                           )}
@@ -271,7 +281,6 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                             right: 0,
                             borderTop: `1px solid ${stripColor.border}`,
                           }),
-                          backgroundImage: wastePattern,
                         }}
                       />
                     )}
@@ -331,7 +340,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
               })}
             </div>
             <div className={`flex items-center gap-1 text-[10px] font-mono whitespace-nowrap ${textCutPlan ? "text-gray-700 rotate-90" : "text-slate-500 -rotate-90"} w-6`}>
-              <span>{verticalAxisMm} mm</span>
+              {!textCutPlan && <span>{verticalAxisMm} mm</span>}
               {textCutPlan && cappedT0SheetStack > 1 && (
                 <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-600 border-2 border-red-500">×{cappedT0SheetStack}</span>
               )}
@@ -353,6 +362,11 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
               <span className="inline-flex items-center gap-1 rounded bg-apple-green/10 px-1.5 py-0.5 text-apple-green">
                 <span className="h-2 w-2 rounded-sm bg-apple-green/50 border border-apple-green" />
                 {t("orderDetail.modalThRecovered")} · {recoveredStrips.map((r) => `${r.width}mm`).join(", ")}
+              </span>
+            )}
+            {fillStatus === "all_demand_placed" && placedEdge < laneAxisMm - 0.5 && (
+              <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
+                {t("orderDetail.allDemandPlaced")}
               </span>
             )}
             <span className="inline-flex items-center gap-1 rounded bg-black/[0.03] px-1.5 py-0.5 text-slate-500">

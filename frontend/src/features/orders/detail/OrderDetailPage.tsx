@@ -868,6 +868,10 @@ export default function OrderDetail() {
                         ripStackLookup={isStackAlgorithm(cutAlgorithm) ? t0RipStackGroups.lookup : undefined}
                         layoutOrientation={sheetPlan?.layout_orientation}
                         t0SheetStack={Math.min(4, (sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1)}
+                        ripStackSize={sheetPlan?.rip_stack_size || 1}
+                        sharedRipWidths={sheetPlan?.shared_rip_widths || []}
+                        ripStackStages={sheetPlan?.rip_stack_stages || []}
+                        fillStatus={sheetPlan?.fill_status}
                       />
                     );
                   })}

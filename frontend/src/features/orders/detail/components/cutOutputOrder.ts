@@ -1,5 +1,6 @@
 import type { Board, CutResult, Part, RecoveryCuttingBoard } from "./types";
 import { boardFingerprint, getRipWidth } from "./utils";
+import { getCutPlanT0SheetOrder } from "./CutPlanTable";
 
 const MACHINE_MAX_STACK = 4;
 
@@ -220,6 +221,9 @@ export function buildCutOutputOrder(
   const rows: CutOutputRow[] = [];
   const verticalRip = isVerticalRip(cutResult);
   const sheets = resolveSheets(boards, cutResult);
+  const cutPlanSheetOrder = new Map(
+    getCutPlanT0SheetOrder(boards, cutResult).map((sheetId, index) => [sheetId, index]),
+  );
 
   const withMeta = sheets.map((sheet) => {
     const sheetBoards = boards
@@ -236,6 +240,16 @@ export function buildCutOutputOrder(
 
   const sortSheets = (list: typeof withMeta) =>
     [...list].sort((a, b) => {
+      // Cut labels must refer to the same T0 sheet in both views. This is the
+      // exact order produced by Cut Plan, including its stackable T1→T2 work.
+      const cutPlanOrderA = cutPlanSheetOrder.get(a.key);
+      const cutPlanOrderB = cutPlanSheetOrder.get(b.key);
+      if (cutPlanOrderA != null || cutPlanOrderB != null) {
+        if (cutPlanOrderA == null) return 1;
+        if (cutPlanOrderB == null) return -1;
+        return cutPlanOrderA - cutPlanOrderB;
+      }
+      // Fallback for legacy/incomplete plan data which has no Cut Plan block.
       if (a.stack !== b.stack) return b.stack - a.stack;
       return a.key.localeCompare(b.key);
     });

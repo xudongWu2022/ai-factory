@@ -4,7 +4,7 @@ Cut-result integrity validation.
 Appends issues to output["issues"]["integrity"]; never raises.
 """
 
-from .constants import BOARD_HEIGHT
+from .constants import BOARD_HEIGHT, BOARD_WIDTH
 
 
 def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_required: int, oversized_parts: list):
@@ -28,6 +28,7 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
     integrity: list = []
 
     boards = output.get("boards", [])
+    axis_aware_layout = bool(output.get("axis_aware_layout"))
 
     # ── Part-level checks ──
     seen_ids: dict = {}
@@ -45,14 +46,20 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
                 "ref": {"board_id": bid},
             })
 
-        # T0 strip overflow
+        # T0 strip/lane overflow. Direction-aware Efficient plans may place
+        # lanes across the 2438.4 mm axis; legacy plans remain width-axis.
+        landscape = (
+            axis_aware_layout
+            and b.get("layout_orientation") == "landscape_long_axis"
+        )
         tsp = b.get("t0_strip_position")
         sw = b.get("strip_width", 0) or 0
-        if tsp is not None and (tsp + sw) > (1219.2 + 0.5):
+        lane_limit = BOARD_HEIGHT if landscape else BOARD_WIDTH
+        if tsp is not None and (tsp + sw) > (lane_limit + 0.5):
             integrity.append({
                 "code": "T0_STRIP_OVERFLOW",
                 "severity": "error",
-                "msg": f"{bid}: strip_position {tsp} + width {sw} exceeds T0 1219.2mm",
+                "msg": f"{bid}: strip_position {tsp} + width {sw} exceeds T0 axis {lane_limit}mm",
                 "ref": {"board_id": bid, "t0_strip_position": tsp, "strip_width": sw},
             })
 
@@ -61,7 +68,10 @@ def _validate_cut_result(output: dict, cabinet_breakdown: dict, total_parts_requ
         sk = b.get("saw_kerf", 0) or 0
         parts_sum = 0.0
         for p in b.get("parts", []):
-            parts_sum += (p.get("cut_length") or p.get("Height") or 0)
+            if landscape:
+                parts_sum += (p.get("cut_width") or p.get("Width") or 0)
+            else:
+                parts_sum += (p.get("cut_length") or p.get("Height") or 0)
         kerf_sum = max(0, (len(b.get("parts", [])) - 1)) * sk
         # tl is per-edge trim (5 or 0); both short edges are trimmed when tl > 0.
         usable_len = (b.get("usable_length") or 0) or (BOARD_HEIGHT - 2 * tl)

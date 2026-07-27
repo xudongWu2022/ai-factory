@@ -3,7 +3,7 @@
 import React, { useMemo, useRef } from "react";
 import { Printer } from "lucide-react";
 import { isStackAlgorithm } from "@/lib/order_actions";
-import type { Board, CutResult, RecoveryCuttingBoard, WasteBlock } from "./types";
+import type { Board, CutResult, RecoveryCuttingBoard, T0RipStackStage, WasteBlock } from "./types";
 import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, parseBoardDims } from "./utils";
 import { T0SheetCard } from "./T0SheetCard";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
@@ -57,8 +57,27 @@ interface CutPlanT0Sheet {
   waste_width?: number;
   /** Number of physical T0 raw sheets stacked together (叠切). Defaults to 1. */
   t0_sheet_stack?: number;
+  /** Efficient: common raw-sheet rip stack; sheets separate after these widths. */
+  rip_stack_group_id?: string;
+  rip_stack_size?: number;
+  rip_stack_layer?: number;
+  rip_stack_sheet_ids?: string[];
+  shared_rip_widths?: number[];
+  individual_rip_widths?: number[];
+  rip_stack_stages?: T0RipStackStage[];
+  fill_status?: string;
   /** Dedicated stretcher (拉条) board — shown as the final cut-plan steps. */
   stretcher_board?: boolean;
+}
+
+interface SharedT0RipGroup {
+  group_id: string;
+  stage_index?: number;
+  parent_group_ids?: string[];
+  sheet_ids: string[];
+  stack_size: number;
+  shared_rip_widths: number[];
+  layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
 }
 
 interface CutPlanPattern {
@@ -106,6 +125,10 @@ interface CutPlanBlock {
   stackUnit: string;
   trim: number;
   steps: CutPlanStep[];
+  ripStackGroupId?: string;
+  ripStackSize?: number;
+  ripStackLayer?: number;
+  sharedRipWidths?: number[];
   /** Dedicated stretcher T0 — keep after all other cutting steps. */
   stretcherBoard?: boolean;
 }
@@ -191,13 +214,13 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "Finished Parts",
 	    recoveredParts: "Recovered Parts",
 	    trimLabel: "Trim",
-	    legend: "Stack = boards stacked in one cut (max 4). Pieces = cuts on each board/strip.",
 	    stackHint: "Stack (max 4)",
 	    piecesHint: "Cuts per board/strip",
 	    stackPass: "Pass {n}/{total}",
-	    horizontalRip: "Horizontal rip",
 	    verticalRip: "Vertical rip",
 	    widthRipTitle: "Width rip",
+	    edge4ftIn: "4ft edge in",
+	    edge8ftIn: "8ft edge in",
 	    empty: "No cut plan data available.",
 	  },
   zh: {
@@ -253,13 +276,13 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "成品零件",
 	    recoveredParts: "回收零件",
 	    trimLabel: "Trim",
-	    legend: "叠切 = 一次叠在一起切的板数（最多 4）。片数 = 每张/每条上的裁切次数。",
 	    stackHint: "叠切（最多 4）",
 	    piecesHint: "每张/每条片数",
 	    stackPass: "第 {n}/{total} 趟",
-	    horizontalRip: "横切开料",
 	    verticalRip: "纵切开料",
 	    widthRipTitle: "开宽度",
+	    edge4ftIn: "4ft边入机",
+	    edge8ftIn: "8ft边入机",
 	    empty: "暂无裁切流程数据。",
 	  },
   es: {
@@ -315,13 +338,13 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    finishedParts: "Piezas Finales",
 	    recoveredParts: "Piezas Recuperadas",
 	    trimLabel: "Trim",
-	    legend: "Apilado = tableros apilados en un corte (máx. 4). Piezas = cortes por tablero/tira.",
 	    stackHint: "Apilado (máx. 4)",
 	    piecesHint: "Cortes por tablero/tira",
 	    stackPass: "Pasada {n}/{total}",
-	    horizontalRip: "Corte horizontal",
 	    verticalRip: "Corte vertical",
 	    widthRipTitle: "Corte de ancho",
+	    edge4ftIn: "Borde de 4ft hacia la máquina",
+	    edge8ftIn: "Borde de 8ft hacia la máquina",
 	    empty: "No hay datos de plan de corte.",
 	  },
 };
@@ -581,6 +604,22 @@ function t0WidthGroupsForSheet(sheet: CutPlanT0Sheet, boards: Board[]): WidthGro
   return Array.from(groupMap.values())
     .sort((a, b) => a.order - b.order)
     .map((group, index) => ({ rowNo: index + 1, width: group.width, pieces: group.pieces, boards: uniqueBoards(group.boards), note: group.note }));
+}
+
+function widthGroupsForRequestedWidths(widthGroups: WidthGroup[], requestedWidths?: number[]): WidthGroup[] {
+  if (!requestedWidths) return widthGroups;
+  const requested = new Map<string, number>();
+  requestedWidths.forEach((width) => {
+    const key = numericKey(width);
+    requested.set(key, (requested.get(key) || 0) + 1);
+  });
+  return widthGroups
+    .map((group) => ({
+      ...group,
+      pieces: Math.min(group.pieces, requested.get(numericKey(group.width)) || 0),
+    }))
+    .filter((group) => group.pieces > 0)
+    .map((group, index) => ({ ...group, rowNo: index + 1 }));
 }
 
 function isStackEfficiencyResult(cutResult?: CutResult | null) {
@@ -1218,22 +1257,27 @@ function buildPlanBlocks({
   t0Sheets.forEach((sheet, sheetIdx) => {
     const widthGroups = t0WidthGroupsForSheet(sheet, boards);
     if (widthGroups.length === 0) return;
-    // Vertical-rip orders may also contain the full stretcher sheets. Those
-    // sheets intentionally retain the original horizontal-rip process.
-    const sheetIsVerticalRip = isVerticalRip && sheet.layout_orientation === "landscape_long_axis";
+    const individualWidthGroups = widthGroupsForRequestedWidths(
+      widthGroups,
+      sheet.rip_stack_group_id ? (sheet.individual_rip_widths || []) : undefined,
+    );
+    // Direction-aware Efficient sheets and Vertical Rip sheets share the same
+    // explicit physical-axis metadata. Dedicated portrait sheets retain the
+    // original width-first process.
+    const sheetIsVerticalRip = sheet.layout_orientation === "landscape_long_axis";
     const sheetTrim = typeof sheet.trim_loss === "number" ? sheet.trim_loss : globalTrim;
     const sheetWidthWaste = t0SheetWidthWaste(sheet, widthGroups, sheetTrim);
 
     const steps: CutPlanStep[] = [{
       key: `raw-${sheetIdx}-width`,
       stepNo: 1,
-      take: lc.rawSheets,
-      stackQty: capStackQty(sheet.t0_sheet_stack || 1),
+      take: sheet.rip_stack_group_id ? sheet.sheet_id : lc.rawSheets,
+      stackQty: sheet.rip_stack_group_id ? 1 : capStackQty(sheet.t0_sheet_stack || 1),
       stackUnit: lc.sheets,
       cutLabel: sheetIsVerticalRip ? lc.lengthCut : lc.widthCut,
       inputLabel: sheetIsVerticalRip ? lc.cutLength : lc.cutWidth,
       rows: [
-        ...widthGroups.map((group) => ({
+        ...individualWidthGroups.map((group) => ({
           key: `raw-${sheetIdx}-width-${group.rowNo}`,
           rowNo: group.rowNo,
           value: group.width,
@@ -1323,6 +1367,10 @@ function buildPlanBlocks({
       stackUnit: lc.sheets,
       trim: sheetTrim,
       steps,
+      ripStackGroupId: sheet.rip_stack_group_id,
+      ripStackSize: sheet.rip_stack_size,
+      ripStackLayer: sheet.rip_stack_layer,
+      sharedRipWidths: sheet.shared_rip_widths,
       stretcherBoard: !!sheet.stretcher_board,
     });
   });
@@ -1416,6 +1464,13 @@ function buildPlanBlocks({
   rawBlocks.sort((a, b) => {
     // Stretcher dedicated boards always come last in the cut plan.
     if (!!a.stretcherBoard !== !!b.stretcherBoard) return a.stretcherBoard ? 1 : -1;
+    if (!!a.ripStackGroupId !== !!b.ripStackGroupId) return a.ripStackGroupId ? -1 : 1;
+    if (a.ripStackGroupId && b.ripStackGroupId) {
+      const groupDelta = a.ripStackGroupId.localeCompare(b.ripStackGroupId);
+      if (groupDelta !== 0) return groupDelta;
+      const layerDelta = (a.ripStackLayer || 0) - (b.ripStackLayer || 0);
+      if (layerDelta !== 0) return layerDelta;
+    }
     const maxStackDelta = maxStepStack(b) - maxStepStack(a);
     if (maxStackDelta !== 0) return maxStackDelta;
     if (a.stackQty !== b.stackQty) return b.stackQty - a.stackQty;
@@ -1434,6 +1489,34 @@ function buildPlanBlocks({
 
   return { rawBlocks, stockBlocks };
 
+}
+
+/**
+ * The canonical T0 sequence used for the numbered Cut sections.
+ *
+ * Keep machine-output views on this helper rather than reimplementing a
+ * sheet-level sort: the Cut Plan also considers stackable T1→T2 steps, not
+ * just the raw-sheet pile height.
+ */
+export function getCutPlanT0SheetOrder(
+  boards: Board[],
+  cutResult?: CutResult | null,
+): string[] {
+  const t0Sheets = resolveCutPlanT0Sheets(boards, cutResult);
+  const isVerticalRip = isVerticalRipResult(cutResult);
+  const { rawBlocks } = buildPlanBlocks({
+    boards,
+    cutResult,
+    localeKey: "en",
+    lc: copy.en,
+    isVerticalRip,
+    mergeStandardPool: isStackEfficiencyResult(cutResult),
+    t0Sheets,
+  });
+
+  return rawBlocks
+    .map((block) => block.sheetId)
+    .filter((sheetId): sheetId is string => !!sheetId);
 }
 
 export function CutPlanTable({
@@ -1479,15 +1562,16 @@ export function CutPlanTable({
   type T0Batch = {
     block: CutPlanBlock;
     blockIsVerticalRip: boolean;
-    widthStep: CutPlanStep;
+    widthStep?: CutPlanStep;
     secondaryWidthSteps: CutPlanStep[];
     cutGroups: T1CutPlanGroup[];
   };
 
-  const t0Batches = useMemo(() => planBlocks.rawBlocks.map((block) => {
+  const t0Batches = useMemo<T0Batch[]>(() => planBlocks.rawBlocks.map((block) => {
     const sheet = t0Sheets.find((entry) => entry.sheet_id === block.sheetId);
-    const blockIsVerticalRip = isVerticalRip
-      && (sheet?.layout_orientation ?? "landscape_long_axis") === "landscape_long_axis";
+    const blockIsVerticalRip = (
+      sheet?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
+    ) === "landscape_long_axis";
     return {
       block,
       blockIsVerticalRip,
@@ -1495,13 +1579,80 @@ export function CutPlanTable({
       secondaryWidthSteps: secondaryWidthRipSteps(block, lc, blockIsVerticalRip),
       cutGroups: buildT1CutPlanGroups([block], lc, blockIsVerticalRip),
     };
-  }).filter((batch): batch is T0Batch => !!batch.widthStep), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+  }), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+
+  const sharedT0RipGroups = useMemo(() => {
+    const fromPlan = (cutResult?.t0_plan as { rip_stack_groups?: SharedT0RipGroup[] } | undefined)
+      ?.rip_stack_groups;
+    if (Array.isArray(fromPlan) && fromPlan.length > 0) return fromPlan;
+
+    const byGroup = new Map<string, SharedT0RipGroup>();
+    t0Sheets.forEach((sheet) => {
+      if (sheet.rip_stack_stages?.length) {
+        sheet.rip_stack_stages.forEach((stage) => {
+          if (!byGroup.has(stage.group_id)) {
+            byGroup.set(stage.group_id, {
+              ...stage,
+              layout_orientation: sheet.layout_orientation,
+            });
+          }
+        });
+        return;
+      }
+      if (!sheet.rip_stack_group_id) return;
+      if (!byGroup.has(sheet.rip_stack_group_id)) {
+        byGroup.set(sheet.rip_stack_group_id, {
+          group_id: sheet.rip_stack_group_id,
+          sheet_ids: sheet.rip_stack_sheet_ids || [sheet.sheet_id],
+          stack_size: sheet.rip_stack_size || 1,
+          shared_rip_widths: sheet.shared_rip_widths || [],
+          layout_orientation: sheet.layout_orientation,
+        });
+      }
+    });
+    return Array.from(byGroup.values());
+  }, [cutResult?.t0_plan, t0Sheets]);
 
   // Dedicated stretcher boards are the final cutting steps (after T1 / recovery).
   const normalT0Batches = useMemo(
     () => t0Batches.filter((batch) => !batch.block.stretcherBoard),
     [t0Batches],
   );
+
+  const normalT0Workflow = useMemo(() => {
+    const batchBySheetId = new Map(
+      normalT0Batches
+        .filter((batch) => !!batch.block.sheetId)
+        .map((batch) => [batch.block.sheetId as string, batch]),
+    );
+    const lastStackGroupBySheetId = new Map<string, string>();
+    t0Sheets.forEach((sheet) => {
+      const stages = sheet.rip_stack_stages || [];
+      const lastGroupId = stages.length > 0
+        ? stages[stages.length - 1].group_id
+        : sheet.rip_stack_group_id;
+      if (lastGroupId) lastStackGroupBySheetId.set(sheet.sheet_id, lastGroupId);
+    });
+
+    const emitted = new Set<string>();
+    const grouped = sharedT0RipGroups.map((group) => {
+      const batches = group.sheet_ids.flatMap((sheetId) => {
+        if (emitted.has(sheetId) || lastStackGroupBySheetId.get(sheetId) !== group.group_id) {
+          return [];
+        }
+        const batch = batchBySheetId.get(sheetId);
+        if (!batch) return [];
+        emitted.add(sheetId);
+        return [batch];
+      });
+      return { group, batches };
+    });
+    const standalone = normalT0Batches.filter((batch) => (
+      !batch.block.sheetId || !emitted.has(batch.block.sheetId)
+    ));
+    return { grouped, standalone };
+  }, [normalT0Batches, sharedT0RipGroups, t0Sheets]);
+
   const stretcherT0Batches = useMemo(
     () => t0Batches.filter((batch) => !!batch.block.stretcherBoard),
     [t0Batches],
@@ -1587,13 +1738,22 @@ export function CutPlanTable({
         padding: 8mm 10mm;
         box-sizing: border-box;
       }
-      .cut-plan-page-number {
-        display: none;
-      }
 	      .cut-plan-print-root {
 	        box-shadow: none !important;
 	        border: 0 !important;
 	        font-size: 14px !important;
+	      }
+	      .cut-plan-print-info {
+	        display: flex !important;
+	        align-items: center !important;
+	        gap: 8mm !important;
+	      }
+	      .cut-plan-print-info h2 {
+	        font-size: 16px !important;
+	        white-space: nowrap !important;
+	      }
+	      .cut-plan-print-info > div {
+	        margin-top: 0 !important;
 	      }
 	      .cut-plan-print-root table {
 	        width: 100% !important;
@@ -1629,29 +1789,49 @@ export function CutPlanTable({
         break-before: page;
         page-break-before: always;
       }
+      .cut-plan-section-waste {
+        break-before: page;
+        page-break-before: always;
+      }
 	      .cut-plan-batch {
 	        break-inside: avoid;
 	        page-break-inside: avoid;
+	      }
+	      .cut-plan-batch-top {
+	        display: flex;
+	        align-items: flex-start;
+	        gap: 4mm;
 	      }
 	      .cut-plan-batch + .cut-plan-batch {
 	        break-before: page;
 	        page-break-before: always;
 	      }
 	      .cut-plan-batch-heading {
+	        flex: 0 0 24%;
 	        padding-top: 4mm !important;
 	        padding-bottom: 2mm !important;
 	      }
 	      .cut-plan-batch-heading h3 {
 	        font-size: 15px !important;
+	        white-space: nowrap !important;
 	      }
 	      .cut-plan-layout {
+	        flex: 1 1 auto;
+	        min-width: 0;
 	        padding-bottom: 5mm !important;
 	      }
 	      .cut-plan-layout-frame {
-	        height: 320px !important;
+	        height: 240px !important;
 	      }
 	      .cut-plan-layout-board {
-	        max-width: 500px !important;
+	        max-width: 400px !important;
+	      }
+	      .cut-plan-layout-board .t0-sheet-card [class~="max-w-[340px]"] {
+	        max-width: 240px !important;
+	      }
+	      .cut-plan-layout-board .t0-sheet-card [class~="min-h-[360px]"] {
+	        min-height: 240px !important;
+	        max-height: 360px !important;
 	      }
 	      .cut-plan-gap-row td {
 	        height: 5px !important;
@@ -1683,15 +1863,6 @@ export function CutPlanTable({
           overflow: visible !important;
         }
         .print-container { padding: 0; }
-        .cut-plan-page-number {
-          display: block;
-          position: fixed;
-          right: 12mm;
-          bottom: 5mm;
-          color: #6b7280;
-          font: 700 10px ${PRINT_FONT_STACK};
-        }
-        .cut-plan-page-number::after { content: ${pageNumberContent}; }
       }
     `;
     pw.document.head.appendChild(printStyle);
@@ -1700,11 +1871,6 @@ export function CutPlanTable({
     pageContainer.className = "print-container";
     pageContainer.appendChild(clone);
     pw.document.body.appendChild(pageContainer);
-
-    const pageNumber = pw.document.createElement("div");
-    pageNumber.className = "cut-plan-page-number";
-    pageNumber.setAttribute("aria-hidden", "true");
-    pw.document.body.appendChild(pageNumber);
 
     setTimeout(() => {
       try { pw.print(); } catch {}
@@ -1857,6 +2023,48 @@ export function CutPlanTable({
     </div>
   );
 
+  const formatCutHeading = (label: string, isVertical: boolean) => (
+    `${label}（${isVertical ? lc.edge8ftIn : lc.edge4ftIn}）`
+  );
+
+  const renderSharedT0RipGroup = (group: SharedT0RipGroup, groupIndex: number) => {
+    const counts = new Map<string, { width: number; pieces: number }>();
+    group.shared_rip_widths.forEach((width) => {
+      const key = numericKey(width);
+      const current = counts.get(key);
+      counts.set(key, { width, pieces: (current?.pieces || 0) + 1 });
+    });
+    const rows: CutPlanInputRow[] = Array.from(counts.values()).map((entry, index) => ({
+      key: `${group.group_id}-${index}`,
+      rowNo: index + 1,
+      value: entry.width,
+      pieces: entry.pieces,
+    }));
+    const groupIsVerticalRip = group.layout_orientation === "landscape_long_axis";
+    return (
+      <section
+        key={group.group_id}
+        className={`cut-plan-section border-amber-200 bg-amber-50/30 ${groupIndex > 0 ? "border-t-2" : ""}`}
+      >
+        <div className="px-4 pt-5 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[18px] font-bold text-foreground">
+              {formatCutHeading(`Cut ${groupIndex + 1}`, groupIsVerticalRip)}
+            </h3>
+            <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-1 text-[12px] font-bold text-amber-800">
+              {lc.stack} ×{capStackQty(group.stack_size)}
+            </span>
+          </div>
+        </div>
+        {renderCutRowsTable({
+          sizeHeader: primaryRipSizeHeader(lc, groupIsVerticalRip),
+          stackQty: capStackQty(group.stack_size),
+          rows,
+        })}
+      </section>
+    );
+  };
+
   const renderT0Batch = ({
     block,
     blockIsVerticalRip,
@@ -1866,10 +2074,10 @@ export function CutPlanTable({
   }: {
     block: CutPlanBlock;
     blockIsVerticalRip: boolean;
-    widthStep: CutPlanStep;
+    widthStep?: CutPlanStep;
     secondaryWidthSteps: CutPlanStep[];
     cutGroups: T1CutPlanGroup[];
-  }, batchIndex: number) => {
+  }, batchIndex: number, cutLabel?: string) => {
     const layoutOrientation = block.sheetId
       ? t0SheetLayoutById.get(block.sheetId)?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
       : "portrait_width_axis";
@@ -1883,20 +2091,17 @@ export function CutPlanTable({
       key={block.key}
       className={`cut-plan-batch cut-plan-section cut-plan-section-t0 ${batchIndex > 0 ? "mt-8 border-t-2 border-border/60" : ""}`}
     >
-      <div className="cut-plan-batch-heading px-4 pt-6 pb-3">
-        <h3 className="text-[18px] font-bold text-foreground">
-          {lc.cut} {batchIndex + 1}
-          <span className="ml-3 text-[13px] font-semibold text-apple-gray">
-            {blockIsVerticalRip ? lc.verticalRip : lc.horizontalRip}
-          </span>
-        </h3>
-        <p className="mt-1 text-[12px] text-apple-gray">{lc.legend}</p>
-      </div>
-      {block.sheetId && boards.some((board) => board.t0_sheet_id === block.sheetId) && (
-        <div className="cut-plan-layout px-4 pb-2">
-          <div className="p-0">
-            <div className="cut-plan-layout-frame flex h-[380px] w-full items-center justify-center overflow-visible">
-              <div className={`cut-plan-layout-board w-full max-w-[560px] ${layoutClass}`}>
+      <div className="cut-plan-batch-top">
+        <div className="cut-plan-batch-heading px-4 pt-6 pb-3">
+          <h3 className="text-[18px] font-bold text-foreground">
+            {formatCutHeading(cutLabel || `${lc.cut} ${batchIndex + 1}`, blockIsVerticalRip)}
+          </h3>
+        </div>
+        {block.sheetId && boards.some((board) => board.t0_sheet_id === block.sheetId) && (
+          <div className="cut-plan-layout px-4 pb-2">
+            <div className="p-0">
+              <div className="cut-plan-layout-frame flex h-[380px] w-full items-center justify-center overflow-visible">
+                <div className={`cut-plan-layout-board w-full max-w-[560px] ${layoutClass}`}>
                 <T0SheetCard
                   sheetId={block.sheetId}
                   strips={boards
@@ -1917,15 +2122,20 @@ export function CutPlanTable({
                   bare={true}
                   layoutOrientation={layoutOrientation}
                   t0SheetStack={cappedSheetStack}
-                />
+                  ripStackSize={t0SheetLayoutById.get(block.sheetId)?.rip_stack_size || 1}
+                  sharedRipWidths={t0SheetLayoutById.get(block.sheetId)?.shared_rip_widths || []}
+                  ripStackStages={t0SheetLayoutById.get(block.sheetId)?.rip_stack_stages || []}
+                  fillStatus={t0SheetLayoutById.get(block.sheetId)?.fill_status}
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-      {renderCutRowsTable({
+        )}
+      </div>
+      {widthStep && widthStep.rows.some((row) => !row.isLeftover) && renderCutRowsTable({
         sizeHeader: primaryRipSizeHeader(lc, blockIsVerticalRip),
-        stackQty: cappedSheetStack,
+        stackQty: block.ripStackGroupId ? 1 : cappedSheetStack,
         rows: widthStep.rows,
       })}
       {secondaryWidthSteps.map((step) => (
@@ -1968,29 +2178,36 @@ export function CutPlanTable({
               let operationNo = 0;
               return [
                 groupIndex > 0 ? <tr key={`gap-${groupIndex}-${group.width}`} className="cut-plan-gap-row"><td colSpan={4} /></tr> : null,
-                <tr key={`take-${groupIndex}-${group.width}`} className="border-b border-border/20">
-                  <td colSpan={4} className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">take {fmt(group.width)}</td>
-                </tr>,
                 ...group.entries.flatMap((entry) => {
-                  const passHeader = entry.passCount > 1 ? (
-                    <tr key={`${entry.key}-pass`} className="border-b border-border/20 bg-black/[0.015]">
-                      <td colSpan={4} className="px-4 py-2 text-center text-[12px] font-semibold text-apple-red">
-                        {formatStackPass(lc, entry.passIndex, entry.passCount)} · ×{entry.stackQty}
+                  const takeRow = (
+                    <tr key={`${entry.key}-take`} className="border-b border-border/20 bg-black/[0.015]">
+                      <td />
+                      <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">
+                        take {fmt(group.width)}
+                        {entry.passCount > 1 && (
+                          <span className="ml-2 text-[12px] text-apple-gray">
+                            · {formatStackPass(lc, entry.passIndex, entry.passCount)}
+                          </span>
+                        )}
                       </td>
+                      <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">
+                        {entry.stackQty}
+                      </td>
+                      <td />
                     </tr>
-                  ) : null;
+                  );
                   const rows = entry.rows.map((row) => {
                     operationNo += 1;
                     return (
                       <tr key={`${entry.key}-${row.key}`} className="border-b border-border/20 last:border-0">
                         <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{operationNo}</td>
                         <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
-                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">{entry.stackQty}</td>
+                        <td />
                         <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
                       </tr>
                     );
                   });
-                  return passHeader ? [passHeader, ...rows] : rows;
+                  return [takeRow, ...rows];
                 }),
               ];
             })}
@@ -2007,7 +2224,7 @@ export function CutPlanTable({
   return (
     <div ref={printRef} className="cut-plan-print-root bg-card rounded-xl shadow-apple border border-border/30 overflow-hidden">
       <div className="p-4 border-b border-border/50 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
+        <div className="cut-plan-print-info">
           <h2 className="text-[22px] font-bold text-foreground leading-tight">{lc.orderNo}: {orderLabel}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-apple-gray">
             <span className="inline-flex items-center gap-1.5">
@@ -2015,7 +2232,6 @@ export function CutPlanTable({
               <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ backgroundColor: getColor(selectedColor).hex_color }} />
               <strong className="text-foreground font-semibold">{colorLabel(getColor(selectedColor), locale)}</strong>
             </span>
-            <span>{lc.legend}</span>
           </div>
         </div>
 
@@ -2028,13 +2244,25 @@ export function CutPlanTable({
       </div>
 
       <div className="divide-y divide-border/40">
-        {normalT0Batches.map((batch, index) => renderT0Batch(batch, index))}
+        {normalT0Workflow.grouped.map(({ group, batches }, groupIndex) => (
+          <React.Fragment key={group.group_id}>
+            {renderSharedT0RipGroup(group, groupIndex)}
+            {batches.map((batch, batchIndex) => renderT0Batch(
+              batch,
+              normalT0Batches.indexOf(batch),
+              `Cut ${groupIndex + 1}-${batchIndex + 1}`,
+            ))}
+          </React.Fragment>
+        ))}
+
+        {normalT0Workflow.standalone.map((batch) => (
+          renderT0Batch(batch, normalT0Batches.indexOf(batch))
+        ))}
 
         {(stockWidthSteps.length > 0 || stockT1CutGroups.length > 0) && (
           <section className="cut-plan-section cut-plan-section-t1">
             <div className="px-4 pt-4 pb-2">
               <h3 className="text-[16px] font-bold text-foreground">{lc.t1SectionTitle}</h3>
-              <p className="mt-1 text-[12px] text-apple-gray">{lc.legend}</p>
             </div>
             {stockWidthSteps.map((step) => (
               <div key={step.key} className="border-t border-border/40">
@@ -2065,7 +2293,7 @@ export function CutPlanTable({
           renderT0Batch(batch, normalT0Batches.length + index)
         )}
 
-        <section className="cut-plan-section">
+        <section className="cut-plan-section cut-plan-section-waste">
           <div className="px-4 py-3 bg-blue-50/50 border-b border-blue-100">
             <h3 className="text-[16px] font-bold text-slate-900">{lc.wasteSectionTitle}</h3>
           </div>

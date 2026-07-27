@@ -3,6 +3,7 @@
 import React from "react";
 import type { RecoveryCuttingBoard } from "./types";
 import { clamp, safeNum } from "./utils";
+import { WASTE_PATTERN } from "./constants";
 import { useLanguage } from "@/lib/i18n";
 
 /** Fixed orange-yellow color for all stretcher lanes */
@@ -26,7 +27,9 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
       || 1,
   );
   const isUsed = board.status === "used";
-  const wastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 5px, #cbd5e1 5px, #cbd5e1 6.5px)";
+  // Painted once on the board; every waste area below is transparent so the
+  // hatch stays one continuous pattern across the whole board.
+  const wastePattern = WASTE_PATTERN;
   const wasteWidth = safeNum(board.inline_waste_width);
   const laneUsedWidth = board.lanes.reduce((max, lane) => Math.max(max, safeNum(lane.x_position) + safeNum(lane.width)), 0);
   const wasteTopPct = width > 0 ? clamp((laneUsedWidth / width) * 100, 0, 100) : 100;
@@ -52,7 +55,11 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
           <div className="flex items-center gap-2">
             <div
               className="relative rounded-sm border-2 border-slate-300 overflow-visible bg-slate-100"
-              style={{ width: `${visualLength}px`, height: `${visualWidth}px` }}
+              style={{
+                width: `${visualLength}px`,
+                height: `${visualWidth}px`,
+                backgroundImage: isUsed || board.lanes.length > 0 ? wastePattern : undefined,
+              }}
             >
               <div className="absolute left-[-26px] top-1/2 -translate-y-1/2 z-10 pointer-events-none">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -72,7 +79,6 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
                     style={{
                       top: `${topPct}%`,
                       height: `${laneHeightPct}%`,
-                      backgroundColor: stripColor.bg,
                       borderTop: `1px solid ${stripColor.border}`,
                       borderBottom: `1px solid ${stripColor.border}`,
                     }}
@@ -112,7 +118,6 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
                         className="absolute top-0 h-full right-0"
                         style={{
                           left: `${clamp((x / length) * 100, 0, 100)}%`,
-                          backgroundImage: wastePattern,
                           borderLeft: `1px solid ${stripColor.border}`,
                         }}
                       />
@@ -128,11 +133,10 @@ export function RecoveryCuttingBoardCard({ board }: { board: RecoveryCuttingBoar
 
               {isUsed && wasteWidth > 0.5 && (
                 <div
-                  className="absolute left-0 w-full bg-slate-50"
+                  className="absolute left-0 w-full"
                   style={{
                     top: `${wasteTopPct}%`,
                     height: `${wasteHeightPct}%`,
-                    backgroundImage: wastePattern,
                     borderTop: "1px solid #94a3b8",
                   }}
                   title={`${t("orderDetail.modalWaste")} ${fmt(wasteWidth)}×${fmt(length)}`}

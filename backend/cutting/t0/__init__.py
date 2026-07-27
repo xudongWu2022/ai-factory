@@ -2,7 +2,7 @@
 T0 unified mixed-strip optimization.
 
 T0 raw sheet: 1219.2 × 2438.4 mm (48″ × 96″)
-裁切方向：沿 1219.2mm (48″) 宽度方向切条料
+默认沿 1219.2mm 宽度方向切条；方向感知调用方也可沿 2438.4mm 长轴排条。
 
 ⚠️ 命名规则:
   - T0 板统一叫 T0-RAW (不允许 CUSTOM-xxx-T0)

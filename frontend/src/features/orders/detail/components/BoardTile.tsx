@@ -3,6 +3,7 @@ import React, { useState, useMemo } from "react";
 import { useLanguage } from "@/lib/i18n";
 import type { Board, SizeColor } from "./types";
 import { parseBoardDims, safeNum, clamp, getRipWidth } from "./utils";
+import { WASTE_BG, WASTE_PATTERN } from "./constants";
 
 export function BoardTile({ board, color, stackInfo, onClick, disableHover = false, overrideUtilNum, hideWidthWaste = false, isRotated = false, hideUtilization = false, showDimensions = false, hideStackBadge = false, hidePreviousStripShade = false, hideBoardId = false }: {
   board: Board;
@@ -75,7 +76,9 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
   const utilPct = overrideUtilNum !== undefined ? (overrideUtilNum * 100).toFixed(1) : (board.utilization * 100).toFixed(1);
   const utilNum = parseFloat(utilPct);
   const utilColor = utilNum > 80 ? "#10b981" : utilNum > 60 ? "#f59e0b" : "#ef4444";
-  const wastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 4px, #cbd5e1 4px, #cbd5e1 5.5px)";
+  // Painted once on the board; every waste area below is transparent so the
+  // hatch stays one continuous pattern across the whole board.
+  const wastePattern = WASTE_PATTERN;
 
   const stackOf = stackInfo?.stackOf || 1;
   const displayStackOf = Math.min(4, stackOf);
@@ -173,7 +176,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 width: '100%', height: '100%',
                 left: 0, top: 0
             }),
-            backgroundColor: "#f8fafc",
+            backgroundColor: WASTE_BG,
             backgroundImage: wastePattern,
             border: `1.5px solid ${color.border}`,
           }}>
@@ -183,7 +186,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 left: 0, width: '100%',
                 bottom: `${sideLeftoverHeight}%`, height: `${bottomOffset}%`,
                 backgroundColor: "#e2e8f0",
-                backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px)",
+                backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 9px, rgba(0,0,0,0.10) 9px, rgba(0,0,0,0.10) 10px)",
                 borderTop: `1px dashed ${color.border}80`,
               }} />
             )}
@@ -208,8 +211,6 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 {p.height < stripHeight && (
                   <div className="absolute" style={{
                     left: `${p.left}%`, bottom: `${visualBottomOffset + p.height}%`, width: `${p.width}%`, height: `${stripHeight - p.height}%`,
-                    backgroundColor: "#f8fafc",
-                    backgroundImage: wastePattern,
                     borderRight: `1px dashed #94a3b8`,
                     borderTop: `1px solid ${color.border}20`,
                   }} />
@@ -222,8 +223,6 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
               <div className="absolute" style={{
                 left: `${wasteLeft}%`, width: `${lengthWasteWidth}%`,
                 bottom: `${visualBottomOffset}%`, height: `${stripHeight}%`,
-                backgroundColor: "#f8fafc",
-                backgroundImage: wastePattern,
                 borderLeft: `1px solid ${color.border}`,
                 borderBottom: visualBottomOffset > 0 ? `1px solid ${color.border}40` : undefined,
                 borderTop: `1px solid ${color.border}`,
@@ -246,8 +245,6 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                         ...(isRotated ? { borderTop: `1px solid #10b981` } : { borderBottom: `1px solid #10b981` }),
                       }
                     : {
-                        backgroundColor: "#f8fafc",
-                        backgroundImage: wastePattern,
                         ...(isRotated ? { borderTop: `1px solid #94a3b8` } : { borderBottom: `1px solid #94a3b8` }),
                       })
                 }} />

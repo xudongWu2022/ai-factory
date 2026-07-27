@@ -5,35 +5,33 @@ for the efficient (FFD + T0 mixed-pack) cutting strategy.
 Pipeline:
   STEP 1: parts → strip_demand
   STEP 2: apply_inventory
-  STEP 3: optimize_t0 (mixed-pack)
-  STEP 4: recover_leftover
-  STEP 5: ffd_strip_pack (parts inside each strip)
+  STEP 3: compare both T0 cutting directions and mixed-pack the denser plan
+  STEP 4: ffd_strip_pack (parts inside each strip; no board recovery)
 """
 
 import json
 import os
 from collections import defaultdict
 
-from cutting.t0 import optimize_t0_from_strips, recover_leftover
-
 from .constants import (
     BOARD_HEIGHT,
+    BOARD_WIDTH,
     DEFAULT_BOARD_T0,
     DEFAULT_BOX_COLOR,
     HEIGHT_TRIM_THRESHOLD,
-    MIN_RECOVERABLE_WIDTH,
     SAW_KERF,
     TRIM_LOSS,
 )
-from .demand import _count_strips_needed, apply_inventory, build_strip_demand
-from .loaders import (
-    load_inventory,
-    load_non_recoverable_board_types,
-    load_parts,
-    load_recovery_specs_from_supabase,
+from .demand import apply_inventory, build_strip_demand
+from .layout import (
+    PORTRAIT_ORIENTATION,
+    choose_t0_layout,
+    plan_t0_rip_stacks,
+    rebalance_t0_for_stack_patterns,
 )
+from .loaders import load_inventory, load_parts
 from .packing import ffd_strip_pack
-from .primitives import normalize_recovery_spec
+from .primitives import _cut_length, _cut_width
 from .validator import _validate_cut_result
 
 
@@ -43,8 +41,8 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
     """Run STEP 1-5 of the cutting pipeline for a single color partition.
 
     inventory is the single-color view {board_type: info}.
-    Returns a partial result dict with keys: boards, t0_plan, used_inventory,
-    recovered_inventory, t0_sheets_used, t0_recovered_strips.
+    Returns a partial result dict with boards, direction-aware T0 plan, and
+    inventory usage. Efficient deliberately emits no recovered boards.
     """
     print(f"\n{'─' * 60}")
     print(f"  🎨 Color partition: {color}  ({len(parts)} parts)")
@@ -67,64 +65,38 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
     t0_pool = inv_result["t0_pool"]
     inventory_strips = inv_result["inventory_strips"]
 
-    # ─── STEP 3: T0 unified mixed-strip optimization ───
-    t0_strip_items = []
-    t0_parts_by_width = {}
-
-    for pool_entry in t0_pool:
-        sw = pool_entry["strip_width"]
-        pool_parts = pool_entry["parts"]
-        if sw not in t0_parts_by_width:
-            t0_parts_by_width[sw] = []
-        t0_parts_by_width[sw].extend(pool_parts)
-        count = _count_strips_needed(pool_parts, sw)
-        for _ in range(count):
-            t0_strip_items.append({
-                "strip_width": sw,
-                "strip_label": t0_name,
-                "strip_type": "T0",
-            })
-
+    # ─── STEP 3: Compare width-axis and long-axis T0 layouts ───
     t0_plan = None
-    if t0_strip_items:
-        t0_plan = optimize_t0_from_strips(t0_strip_items)
+    t0_parts_by_width: dict[float, list[dict]] = {}
+    t0_layout_orientation = PORTRAIT_ORIENTATION
+    t0_part_axis = BOARD_HEIGHT
+    t0_rip_stack_groups: list[dict] = []
+    if t0_pool:
+        layout = choose_t0_layout(t0_pool, t0_name)
+        t0_plan = layout["plan"]
+        t0_parts_by_width = layout["parts_by_width"]
+        t0_layout_orientation = layout["orientation"]
+        t0_part_axis = layout["part_axis"]
+        if t0_plan:
+            t0_plan["direction_candidates"] = layout["candidates"]
+            t0_plan["layout_orientation"] = t0_layout_orientation
+            t0_plan["dimension_optimization"] = {
+                "enabled": True,
+                "rotation_allowed": True,
+                "matching": "unordered_length_width_family",
+                "rotated_parts": layout.get("rotated_parts", 0),
+                "repeat_pattern_savings": layout.get("repeat_pattern_savings", 0),
+            }
 
         # Re-key sheet_id with color + offset to ensure global uniqueness
         for s_idx, sheet in enumerate(t0_plan["t0_sheets"]):
             sheet["sheet_id"] = f"{t0_name}-{color}-{t0_id_offset + s_idx + 1:03d}"
             sheet["color"] = color
-
-        # ─── STEP 4: Recover leftover from T0 sheets ───
-        recovery_by_width: dict[float, dict] = {}
-        for spec in load_recovery_specs_from_supabase():
-            recovery_by_width[round(float(spec["width"]), 1)] = {
-                "board_type": spec["board_type"],
-                "width": float(spec["width"]),
-            }
-        # Also consider inventory rows, but exclude board types explicitly
-        # marked as non-recoverable in board_specs (e.g. T1-101.6x2438.4).
-        non_recoverable_bts = load_non_recoverable_board_types()
-        for bt, info in inventory.items():
-            if bt.startswith("T0"):
-                continue
-            if bt in non_recoverable_bts:
-                continue
-            if info.get("Height", 0) + 1e-3 < BOARD_HEIGHT:
-                continue
-            w = float(info.get("Width", 0))
-            if w < MIN_RECOVERABLE_WIDTH:
-                continue
-            spec = normalize_recovery_spec(bt, w)
-            recovery_by_width.setdefault(round(spec["width"], 1), spec)
-        recovery_candidates = sorted(recovery_by_width.values(), key=lambda c: -c["width"])
-        if recovery_candidates:
-            cand_desc = ", ".join(f"{c['board_type']}={c['width']}mm" for c in recovery_candidates)
-            print(f"  ♻️  Recovery candidates ({color}): {cand_desc}")
-
-        for sheet in t0_plan["t0_sheets"]:
-            recover_leftover(sheet, recovery_candidates)
-            for r in sheet.get("recovered_strips", []):
-                r["color"] = color
+        t0_plan["stack_pattern_rebalances"] = rebalance_t0_for_stack_patterns(
+            t0_plan["t0_sheets"]
+        )
+        t0_rip_stack_groups = plan_t0_rip_stacks(t0_plan["t0_sheets"], color)
+        t0_plan["rip_stack_groups"] = t0_rip_stack_groups
 
     # ─── STEP 4b: Build T0 sheet → strip mapping for frontend ───
     t0_width_assignments = defaultdict(list)
@@ -145,6 +117,12 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
                     "sheet_utilization": sheet["utilization"],
                     "all_strips": all_strips_info,
                     "remaining_width": round(sheet.get("remaining_width", 0), 1),
+                    "rip_stack_group_id": sheet.get("rip_stack_group_id"),
+                    "rip_stack_size": sheet.get("rip_stack_size", 1),
+                    "rip_stack_layer": sheet.get("rip_stack_layer", 0),
+                    "shared_rip_widths": sheet.get("shared_rip_widths", []),
+                    "individual_rip_widths": sheet.get("individual_rip_widths", sheet.get("strip_widths", [])),
+                    "rip_stack_stages": sheet.get("rip_stack_stages", []),
                 })
                 x_pos += sw + SAW_KERF
 
@@ -167,8 +145,10 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
             t0_parts,
             sw,
             t0_name,
+            board_height=t0_part_axis,
             color=color,
             id_prefix=f"{t0_name}-{color}-{sw}",
+            layout_orientation=t0_layout_orientation,
         )
         assignments = t0_width_assignments.get(sw, [])
         for i, r in enumerate(results):
@@ -183,34 +163,63 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
                 r["t0_sheet_utilization"] = a["sheet_utilization"]
                 r["t0_all_strips"] = a["all_strips"]
                 r["t0_remaining_width"] = a["remaining_width"]
+                r["t0_rip_stack_group_id"] = a["rip_stack_group_id"]
+                r["t0_rip_stack_size"] = a["rip_stack_size"]
+                r["t0_rip_stack_layer"] = a["rip_stack_layer"]
+                r["t0_shared_rip_widths"] = a["shared_rip_widths"]
+                r["t0_individual_rip_widths"] = a["individual_rip_widths"]
+                r["t0_rip_stack_stages"] = a["rip_stack_stages"]
         all_board_results.extend(results)
 
     t0_sheets_used = t0_plan["t0_sheets_needed"] if t0_plan else 0
+    # Efficient consumes only demanded parts. Remaining sheet area is waste and
+    # is never converted into recovered inventory.
     t0_total_recovery = 0
-    recovered_inventory = []
-    if t0_plan:
-        for sheet in t0_plan["t0_sheets"]:
-            for r in sheet.get("recovered_strips", []):
-                t0_total_recovery += 1
-                recovered_inventory.append(r)
+    recovered_inventory: list[dict] = []
 
-    # Fix t0_sheet_utilization for each strip based on parts area + recovered area
+    # Report physical part-area utilization, not allocated strip-envelope area.
     sheet_to_parts_area = defaultdict(float)
-    sheet_to_recovered_area = defaultdict(float)
-    if t0_plan:
-        for sheet in t0_plan["t0_sheets"]:
-            sheet_to_recovered_area[sheet["sheet_id"]] = sum(
-                r["width"] * 2438.4 for r in sheet.get("recovered_strips", [])
-            )
     for b in all_board_results:
         if "t0_sheet_id" in b:
             sheet_to_parts_area[b["t0_sheet_id"]] += b["parts_total_area"]
+    t0_area = BOARD_WIDTH * BOARD_HEIGHT
+    expected_t0_parts = [part for pool in t0_pool for part in pool.get("parts", [])]
+    placed_t0_ids = {
+        part.get("part_id")
+        for board in all_board_results if board.get("source") == "T0"
+        for part in board.get("parts", [])
+    }
+    unplaced_t0_parts = [
+        part for part in expected_t0_parts
+        if part.get("part_id") not in placed_t0_ids
+    ]
+    if t0_plan:
+        for sheet in t0_plan["t0_sheets"]:
+            sheet["strip_envelope_utilization"] = sheet.get("utilization", 0)
+            sheet["utilization"] = round(sheet_to_parts_area[sheet["sheet_id"]] / t0_area, 4)
+            sheet["recovered_strips"] = []
+            landscape = sheet.get("layout_orientation") == "landscape_long_axis"
+            lane_width = _cut_length if landscape else _cut_width
+            cross_length = _cut_width if landscape else _cut_length
+            remaining_width = float(sheet.get("remaining_width", 0))
+            part_axis = float(sheet.get("part_axis_mm", t0_part_axis))
+            fillable = sum(
+                1 for part in unplaced_t0_parts
+                if lane_width(part) + SAW_KERF <= remaining_width + 1e-6
+                and cross_length(part) <= part_axis + 1e-6
+            )
+            sheet["fillable_unplaced_parts"] = fillable
+            sheet["fill_status"] = (
+                "all_demand_placed"
+                if not unplaced_t0_parts
+                else "unplaced_parts_fit_remaining_width"
+                if fillable
+                else "remaining_parts_do_not_fit"
+            )
+            sheet["recovery_disabled"] = True
     for b in all_board_results:
         if "t0_sheet_id" in b:
-            t0_area = 1219.2 * 2438.4
-            b["t0_sheet_utilization"] = round(
-                (sheet_to_parts_area[b["t0_sheet_id"]] + sheet_to_recovered_area[b["t0_sheet_id"]]) / t0_area, 4
-            )
+            b["t0_sheet_utilization"] = round(sheet_to_parts_area[b["t0_sheet_id"]] / t0_area, 4)
 
     return {
         "boards": all_board_results,
@@ -219,6 +228,10 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
         "recovered_inventory": recovered_inventory,
         "t0_sheets_used": t0_sheets_used,
         "t0_recovered_strips": t0_total_recovery,
+        "layout_orientation": t0_layout_orientation if t0_plan else None,
+        "direction_candidates": t0_plan.get("direction_candidates", {}) if t0_plan else {},
+        "dimension_optimization": t0_plan.get("dimension_optimization", {}) if t0_plan else {},
+        "t0_rip_stack_groups": t0_rip_stack_groups,
         "color": color,
     }
 
@@ -229,7 +242,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     Full engine run — v5 unified naming + real factory flow + per-color partition:
 
       parts → split by color → (per color: strip_demand → apply_inventory →
-        T0 mixed optimize → recover leftover → strip-level part packing)
+        compare both T0 directions → mixed optimize → strip-level part packing)
         → merge results
 
     Cutting is strictly partitioned by box color. T0 sheets and inventory
@@ -252,7 +265,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     # 物理上限 = BOARD_HEIGHT (2438.4); 超过 HEIGHT_TRIM_THRESHOLD (2428.4) 但
     # 在物理上限内的件,会跑在不扫短边的独占 strip 上 → 标记 skip_trim.
     max_board_height = float(BOARD_HEIGHT)
-    max_board_width = 1219.2
+    max_board_width = float(BOARD_WIDTH)
     for color, boards in inventory_per_color.items():
         for bt, info in boards.items():
             if bt.startswith("T0"):
@@ -307,7 +320,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
 
     all_board_results = []
     aggregated_t0_sheets = []
-    aggregated_recovered = []
+    aggregated_t0_rip_stack_groups = []
     unmatched_parts = []
     used_inventory: dict = {}
     inventory_used_by_color: dict = {}
@@ -342,8 +355,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         if partial["t0_plan"]:
             aggregated_t0_sheets.extend(partial["t0_plan"]["t0_sheets"])
             t0_id_offset += partial["t0_plan"]["t0_sheets_needed"]
-        aggregated_recovered.extend(partial["recovered_inventory"])
-
+        aggregated_t0_rip_stack_groups.extend(partial["t0_rip_stack_groups"])
         # Used inventory: namespace by color to avoid collisions when same
         # board_type exists for multiple colors.
         for bt, cnt in partial["used_inventory"].items():
@@ -359,7 +371,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         c_parts_area = sum(b["parts_total_area"] for b in c_boards)
         c_t0_used = partial["t0_sheets_used"]
         c_t1_area = sum(b["board_area"] for b in c_boards if b.get("source") == "inventory")
-        c_total_area = c_t0_used * (1219.2 * 2438.4) + c_t1_area
+        c_total_area = c_t0_used * (BOARD_WIDTH * BOARD_HEIGHT) + c_t1_area
         c_util = c_parts_area / c_total_area if c_total_area > 0 else 0
         by_color[color] = {
             "parts_total": len(color_parts),
@@ -368,6 +380,13 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
             "boards_used": len(c_boards),
             "t0_sheets_used": c_t0_used,
             "t0_recovered_strips": partial["t0_recovered_strips"],
+            "layout_orientation": partial["layout_orientation"],
+            "direction_candidates": partial["direction_candidates"],
+            "dimension_optimization": partial["dimension_optimization"],
+            "t0_rip_stack_groups": len(partial["t0_rip_stack_groups"]),
+            "t0_shared_rip_passes_saved": sum(
+                group.get("saved_rip_passes", 0) for group in partial["t0_rip_stack_groups"]
+            ),
             "overall_utilization": round(c_util, 4),
         }
 
@@ -380,21 +399,25 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     all_parts_cut = (total_parts_placed == total_parts_required) and total_oversized == 0
 
     t0_sheets_used = len(aggregated_t0_sheets)
-    t0_total_area = t0_sheets_used * (1219.2 * 2438.4)
+    t0_total_area = t0_sheets_used * (BOARD_WIDTH * BOARD_HEIGHT)
     t1_inv_area = sum(b["board_area"] for b in all_board_results if b.get("source") == "inventory")
     total_board_area = t0_total_area + t1_inv_area
     total_parts_area = sum(b["parts_total_area"] for b in all_board_results)
 
-    total_recovered_area = sum(r["width"] * 2438.4 for r in aggregated_recovered)
-    t0_total_recovery = len(aggregated_recovered)
-
-    overall_useful_area = total_parts_area + total_recovered_area
+    # Efficient does not recover remainder boards; only placed parts count as
+    # useful area.
+    t0_total_recovery = 0
+    overall_useful_area = total_parts_area
     overall_util = overall_useful_area / total_board_area if total_board_area > 0 else 0
-    total_kerf_area = sum(
-        (b["cuts"] * SAW_KERF) * b.get("actual_strip_width", b.get("strip_width", 1219.2))
+    cross_kerf_area = sum(
+        b.get("kerf_total", 0) * b.get("actual_strip_width", b.get("strip_width", BOARD_WIDTH))
         for b in all_board_results
     )
-    total_waste_area = total_board_area - overall_useful_area - total_kerf_area
+    rip_kerf_area = sum(
+        float(sheet.get("kerf_loss", 0)) * float(sheet.get("part_axis_mm", BOARD_HEIGHT))
+        for sheet in aggregated_t0_sheets
+    )
+    total_waste_area = max(0.0, total_board_area - overall_useful_area - cross_kerf_area - rip_kerf_area)
 
     # Board type breakdown (by board_type only, not color)
     board_type_counts = defaultdict(int)
@@ -441,9 +464,18 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         "config_trim_loss_mm": TRIM_LOSS,
         "config_saw_kerf_mm": SAW_KERF,
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
+        "layout_strategy": "best_of_width_and_long_axis",
+        "dimension_matching": "dynamic_length_width_with_rotation",
+        "dynamic_rotated_parts": sum(
+            int(data.get("dimension_optimization", {}).get("rotated_parts", 0))
+            for data in by_color.values()
+        ),
+        "recovery_policy": "disabled",
+        "t0_rip_stack_groups": len(aggregated_t0_rip_stack_groups),
+        "t0_shared_rip_passes_saved": sum(
+            group.get("saved_rip_passes", 0) for group in aggregated_t0_rip_stack_groups
+        ),
     }
-    recovered_inventory = aggregated_recovered
-
     if total_parts_unmatched > 0:
         summary["warning"] = f"{total_parts_unmatched} parts could not be placed"
 
@@ -493,6 +525,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         "summary": summary,
         "issues": issues,
         "boards": all_board_results,
+        "axis_aware_layout": True,
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
     }
 
@@ -501,6 +534,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         output["t0_plan"] = {
             "t0_sheets_needed": len(aggregated_t0_sheets),
             "t0_sheets": aggregated_t0_sheets,
+            "rip_stack_groups": aggregated_t0_rip_stack_groups,
             "total_utilization": round(
                 sum(float(s.get("utilization", 0)) for s in aggregated_t0_sheets) / len(aggregated_t0_sheets),
                 4,
@@ -509,15 +543,13 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
                 color: {
                     "t0_sheets_needed": data.get("t0_sheets_used", 0),
                     "t0_recovered_strips": data.get("t0_recovered_strips", 0),
+                    "layout_orientation": data.get("layout_orientation"),
+                    "direction_candidates": data.get("direction_candidates", {}),
                 }
                 for color, data in by_color.items()
                 if data.get("t0_sheets_used", 0) > 0
             },
         }
-
-    # Add recovered inventory
-    if recovered_inventory:
-        output["recovered_inventory"] = recovered_inventory
 
     # Attach cabinet breakdown for downstream reconciliation
     if cabinet_breakdown:
@@ -550,9 +582,6 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         t0_util = output["t0_plan"].get("total_utilization", 0)
         print(f"  T0 utilization:  {t0_util*100:.1f}%")
     print(f"  T0 recovered:    {t0_total_recovery} strips")
-    if recovered_inventory:
-        for r in recovered_inventory:
-            print(f"    ♻️ {r['label']} ({r['width']}mm) → {r['board_type']}")
     print(f"  Inventory used:  {used_inventory}")
     print(f"  Total strips:    {total_boards}")
     print(f"  Utilization:     {overall_util*100:.1f}%")

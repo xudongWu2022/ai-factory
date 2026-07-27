@@ -15,10 +15,14 @@ from .constants import (
     DEFAULT_BOARD_T1_NARROW,
     DEFAULT_BOARD_T1_WIDE,
     SAW_KERF,
+    TRIM_LOSS,
     STRIP_WIDTH_NARROW,
     STRIP_WIDTH_WIDE,
 )
 from .primitives import _cut_length, _cut_width, strip_usable_height
+
+PORTRAIT_ORIENTATION = "portrait_width_axis"
+LANDSCAPE_ORIENTATION = "landscape_long_axis"
 
 
 def build_strip_demand(parts: list, inventory: dict = None, force_t0_start: bool = False) -> list:
@@ -259,33 +263,45 @@ def apply_inventory(strip_demand: list, inventory: dict, force_t0_start: bool = 
     }
 
 
-def _count_strips_needed(parts: list, strip_width: float) -> int:
-    """Quick FFD to count how many strips are needed for these parts."""
-    sorted_parts = sorted(parts, key=_cut_length, reverse=True)
+def _count_strips_needed(
+    parts: list,
+    strip_width: float,
+    *,
+    board_length: float = BOARD_HEIGHT,
+    layout_orientation: str = PORTRAIT_ORIENTATION,
+) -> int:
+    """Quick best-fit-decreasing count on the active cross-cut axis."""
+    is_landscape = layout_orientation == LANDSCAPE_ORIENTATION
+    axis_length = _cut_width if is_landscape else _cut_length
+    sorted_parts = sorted(parts, key=axis_length, reverse=True)
 
-    strips = []  # each is remaining length
+    strips = []  # each is {remaining, sealed}
 
     for p in sorted_parts:
-        cl = _cut_length(p)
-        placed = False
-        for i, remaining in enumerate(strips):
-            needed = cl + SAW_KERF
-            if remaining >= needed:
-                strips[i] -= needed
-                placed = True
-                break
-        if not placed:
-            # New strip: first part no kerf; usable depends on whether this
-            # part forces skipping short-edge trim.
-            usable = strip_usable_height([p])
-            strips.append(usable - cl)
+        cl = axis_length(p)
+        needed = cl + SAW_KERF
+        candidates = [
+            (strip["remaining"] - needed, index)
+            for index, strip in enumerate(strips)
+            if not strip["sealed"] and strip["remaining"] + 1e-6 >= needed
+        ]
+        if candidates:
+            _, index = min(candidates)
+            strips[index]["remaining"] -= needed
+        else:
+            full_axis = (
+                (not is_landscape and bool(p.get("skip_trim")))
+                or cl > board_length - 2 * TRIM_LOSS
+            )
+            usable = board_length if full_axis else board_length - 2 * TRIM_LOSS
+            strips.append({"remaining": 0 if full_axis else usable - cl, "sealed": full_axis})
 
     return len(strips)
 
 
 def _split_parts_for_strips(parts: list, strip_width: float, max_strips: int):
     """
-    Pack parts into max_strips strips using FFD.
+    Pack parts into max_strips using the same best-fit policy as final packing.
     Returns (parts_in_strips, parts_remaining).
     """
     sorted_parts = sorted(parts, key=_cut_length, reverse=True)
@@ -295,20 +311,25 @@ def _split_parts_for_strips(parts: list, strip_width: float, max_strips: int):
 
     for p in sorted_parts:
         cl = _cut_length(p)
-        placed = False
-
-        for strip in strips:
-            needed = cl + SAW_KERF
-            if strip["remaining"] >= needed:
-                strip["parts"].append(p)
-                strip["remaining"] -= needed
-                placed = True
-                break
-
-        if not placed:
+        needed = cl + SAW_KERF
+        candidates = [
+            (strip["remaining"] - needed, index)
+            for index, strip in enumerate(strips)
+            if not strip["sealed"] and strip["remaining"] + 1e-6 >= needed
+        ]
+        if candidates:
+            _, index = min(candidates)
+            strips[index]["parts"].append(p)
+            strips[index]["remaining"] -= needed
+        else:
             if len(strips) < max_strips:
+                full_axis = bool(p.get("skip_trim")) or cl > BOARD_HEIGHT - 2 * TRIM_LOSS
                 usable = strip_usable_height([p])
-                strips.append({"remaining": usable - cl, "parts": [p]})
+                strips.append({
+                    "remaining": 0 if full_axis else usable - cl,
+                    "parts": [p],
+                    "sealed": full_axis,
+                })
             else:
                 overflow.append(p)
 

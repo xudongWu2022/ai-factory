@@ -9,6 +9,16 @@ export const SIZE_COLORS: SizeColor[] = [
   { bg: "#fbcfe8", border: "#ec4899", text: "#be185d", light: "#ffffff" },
 ];
 
+/* Waste hatching.
+   Every waste area in the app draws from these two definitions (screen / print),
+   so a printed cut plan shows one hatch instead of a mix of spacings.
+   Waste blocks themselves stay transparent and let the board or sheet background
+   show through: a gradient painted per block restarts its own phase, which makes
+   the hatch jog at every block edge. */
+export const WASTE_BG = "#fafbfc";
+export const WASTE_PATTERN = "repeating-linear-gradient(45deg, #fafbfc, #fafbfc 9px, #cbd5e1 9px, #cbd5e1 10px)";
+export const WASTE_PATTERN_PRINT = "repeating-linear-gradient(45deg, #ffffff, #ffffff 9px, #9ca3af 9px, #9ca3af 10px)";
+
 /* Colors for T0 strips within a single T0 sheet */
 export const T0_STRIP_COLORS = [
   { bg: "#bfdbfe", border: "#3b82f6", text: "#1d4ed8" },   // blue
