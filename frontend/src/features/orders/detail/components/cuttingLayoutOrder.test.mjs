@@ -74,3 +74,18 @@ test("preserves each board occurrence in the exact take-pass order", () => {
     ["B-4", "B-3", "B-2", "B-1"],
   );
 });
+
+test("keeps row-major render input in canonical order without changing item shape", () => {
+  const cards = [
+    { sheetId: "CUT-3", strips: [3] },
+    { sheetId: "CUT-1", strips: [1] },
+    { sheetId: "CUT-2", strips: [2] },
+  ];
+  const ordered = sortByCutPlanOrder(
+    cards,
+    ["CUT-1", "CUT-2", "CUT-3"],
+    (card) => [card.sheetId],
+  );
+  assert.deepEqual(ordered, [cards[1], cards[2], cards[0]]);
+  assert.deepEqual(ordered.map((card) => card.strips), [[1], [2], [3]]);
+});

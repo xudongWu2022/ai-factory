@@ -20,7 +20,8 @@ import { T0SheetCard } from "./components/T0SheetCard";
 import { BoardDetailModal } from "./components/BoardDetailModal";
 import { ConfirmCutModal } from "./components/ConfirmCutModal";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
-import { CutPlanTable } from "./components/CutPlanTable";
+import { CutPlanTable, getCutPlanLayoutOrder } from "./components/CutPlanTable";
+import { sortByCutPlanOrder } from "./components/cuttingLayoutOrder";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
 import { BoardDataView } from "./components/BoardDataView";
 import { CutOutputOrderView } from "./components/CutOutputOrderView";
@@ -146,6 +147,10 @@ export default function OrderDetail() {
       } : undefined,
     };
   }, [cutResult, boards, selectedColor]);
+  const cuttingLayoutOrder = useMemo(
+    () => getCutPlanLayoutOrder(boards, selectedCutResult),
+    [boards, selectedCutResult],
+  );
   const selectedColorStats = colorOptions.find((option) => option.colorKey === selectedColor);
   const selectedExpectedParts = selectedColorStats?.parts || 0;
   const selectedHasLegacyMissingCutData = boards.length === 0 && selectedExpectedParts > 0;
@@ -650,6 +655,11 @@ export default function OrderDetail() {
         const getTypeFromKey = (key: string) => key.split("|||")[1] || key;
         const getColorFromKey = (key: string) => key.split("|||")[0] || DEFAULT_BOX_COLOR;
         const t1Entries = Object.entries(typeGroups).filter(([key]) => getTypeFromKey(key).toUpperCase().includes("T1")).sort(([a], [b]) => a.localeCompare(b));
+        const orderedT1Entries = sortByCutPlanOrder(
+          t1Entries,
+          cuttingLayoutOrder.t1BoardIds,
+          ([, indices]) => indices.map((index) => boards[index].board_id),
+        );
         const t0Entries = Object.entries(typeGroups).filter(([key]) => getTypeFromKey(key).toUpperCase().includes("T0")).sort(([a], [b]) => a.localeCompare(b));
         const recoveryCuttingBoards = selectedCutResult?.recovery_cutting_boards || [];
         const wasteCategories = [
@@ -777,24 +787,28 @@ export default function OrderDetail() {
         for (const strips of Object.values(t0SheetGroups)) {
           strips.sort((a, b) => (a.board.t0_sheet_index ?? 0) - (b.board.t0_sheet_index ?? 0));
         }
+        const stretcherSheetIds = new Set(
+          (selectedCutResult?.t0_plan?.t0_sheets || [])
+            .filter((sheet) => sheet.stretcher_board === true)
+            .map((sheet) => sheet.sheet_id),
+        );
+        const orderedT0SheetGroups = sortByCutPlanOrder(
+          Object.entries(t0SheetGroups),
+          cuttingLayoutOrder.t0SheetIds,
+          ([sheetId]) => [sheetId],
+          ([sheetId]) => stretcherSheetIds.has(sheetId),
+        );
 
         const renderGroup = ([typeKey, indices]: [string, number[]]) => {
           const type = getTypeFromKey(typeKey);
           const colorKey = getColorFromKey(typeKey);
           const boxColor = getColor(colorKey);
-          const leaders = indices.filter((idx) => stackGroups.lookup[idx]?.isLeader);
+          const leaders = sortByCutPlanOrder(
+            indices.filter((idx) => stackGroups.lookup[idx]?.isLeader),
+            cuttingLayoutOrder.t1BoardIds,
+            (idx) => [boards[idx].board_id],
+          );
           if (leaders.length === 0) return null;
-
-          // Sort leaders by stack quantity (descending) so stacks appear top-left first, then by pattern number
-          leaders.sort((a, b) => {
-            const aStack = stackGroups.lookup[a]?.stackOf ?? 1;
-            const bStack = stackGroups.lookup[b]?.stackOf ?? 1;
-            if (aStack !== bStack) return bStack - aStack;
-            
-            const aPNo = patternNumbering.byIndex[a] ?? 999;
-            const bPNo = patternNumbering.byIndex[b] ?? 999;
-            return aPNo - bPNo;
-          });
 
           return (
             <div key={typeKey} className="flex flex-col gap-y-5 w-full">
@@ -838,7 +852,7 @@ export default function OrderDetail() {
               <div className="px-2">
                 <h2 className="text-[18px] font-bold text-foreground">{t("orderDetail.sectionT1")}</h2>
               </div>
-              {t1Entries.length > 0 ? t1Entries.map(renderGroup) : (
+              {orderedT1Entries.length > 0 ? orderedT1Entries.map(renderGroup) : (
                 <div className="w-full h-32 flex items-center justify-center text-apple-gray/50 text-[14px]">
                   T1 {t("orderDetail.notFound")}
                 </div>
@@ -853,7 +867,7 @@ export default function OrderDetail() {
               {t0SheetCount > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 items-start">
                   {/* T0 Sheet Groups */}
-                  {Object.entries(t0SheetGroups).map(([sheetId, strips]) => {
+                  {orderedT0SheetGroups.map(([sheetId, strips]) => {
                     const sheetPlan = selectedCutResult?.t0_plan?.t0_sheets?.find((s) => s.sheet_id === sheetId);
                     const recoveredStrips = sheetPlan?.recovered_strips || [];
                     return (
