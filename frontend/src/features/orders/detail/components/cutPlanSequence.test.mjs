@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compareT0RipOrder, compareT1StackOrder } from "./cutPlanSequence.mts";
+import {
+  compareT0RipOrder,
+  compareT1StackOrder,
+  strongestStackQty,
+} from "./cutPlanSequence.ts";
 
 const sortT1 = (items) => [...items].sort(compareT1StackOrder).map((item) => item.width);
 const sortT0 = (items) => [...items].sort(compareT0RipOrder).map((item) => item.width);
@@ -34,4 +38,21 @@ test("rips recovery and unmatched lanes before production without reordering the
   ];
 
   assert.deepEqual(sortT0(items), [101.6, 608.6, 302.8]);
+});
+
+test("uses the strongest capped pass when a layout needs multiple stack passes", () => {
+  const layouts = [
+    { width: 200, entries: [{ stackQty: 3 }], originalOrder: 0 },
+    { width: 300, entries: [{ stackQty: 4 }, { stackQty: 2 }], originalOrder: 1 },
+    { width: 400, entries: [{ stackQty: 1 }], originalOrder: 2 },
+  ];
+  const items = layouts.map((layout) => ({
+    width: layout.width,
+    stackQty: strongestStackQty(layout.entries),
+    originalOrder: layout.originalOrder,
+    hasWork: true,
+  }));
+
+  assert.deepEqual(sortT1(items), [300, 200, 400]);
+  assert.deepEqual(sortT0(items), [400, 200, 300]);
 });

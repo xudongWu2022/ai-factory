@@ -8,6 +8,7 @@ import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, parseBoardDim
 import { T0SheetCard } from "./T0SheetCard";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
 import { useLanguage } from "@/lib/i18n";
+import { compareT0RipOrder, compareT1StackOrder, strongestStackQty } from "./cutPlanSequence";
 
 const PRINT_FONT_STACK = [
   '"PingFang SC"',
@@ -1198,7 +1199,7 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
       layout.boards += Math.max(1, step.stackQty);
     }
   }
-  return Array.from(layoutMap.values())
+  const groups = Array.from(layoutMap.values())
     .sort((a, b) => a.width - b.width || (b.rows[0]?.value || 0) - (a.rows[0]?.value || 0) || a.order - b.order)
     .map((layout) => {
       // Split the strips sharing this layout into stacking passes of at most 4.
@@ -1220,6 +1221,18 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
       }
       return { width: layout.width, entries };
     });
+
+  return groups
+    .map((group, originalOrder) => ({
+      group,
+      order: {
+        width: group.width,
+        stackQty: strongestStackQty(group.entries),
+        originalOrder,
+      },
+    }))
+    .sort((a, b) => compareT1StackOrder(a.order, b.order))
+    .map(({ group }) => group);
 }
 
 function resolveCutPlanT0Sheets(boards: Board[], cutResult: CutResult | null | undefined): CutPlanT0Sheet[] {
@@ -1255,7 +1268,23 @@ function buildPlanBlocks({
   const globalTrim = cutResult?.summary?.config_trim_loss_mm ?? 5;
 
   t0Sheets.forEach((sheet, sheetIdx) => {
-    const widthGroups = t0WidthGroupsForSheet(sheet, boards);
+    const widthGroups = t0WidthGroupsForSheet(sheet, boards)
+      .map((group, originalOrder) => {
+        const stackEntries = buildCutSections(group.boards, mergeStandardPool)
+          .flatMap((section) => section.patterns)
+          .map((pattern) => ({ stackQty: capStackQty(pattern.boardCount) }));
+        return {
+          group,
+          order: {
+            width: group.width,
+            stackQty: strongestStackQty(stackEntries),
+            originalOrder,
+            hasWork: group.boards.length > 0,
+          },
+        };
+      })
+      .sort((a, b) => compareT0RipOrder(a.order, b.order))
+      .map(({ group }, index) => ({ ...group, rowNo: index + 1 }));
     if (widthGroups.length === 0) return;
     const individualWidthGroups = widthGroupsForRequestedWidths(
       widthGroups,

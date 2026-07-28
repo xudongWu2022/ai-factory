@@ -20,3 +20,7 @@ export function compareT0RipOrder(a: StackOrderKey, b: StackOrderKey): number {
     || b.width - a.width
     || b.originalOrder - a.originalOrder;
 }
+
+export function strongestStackQty(entries: Array<{ stackQty: number }>): number {
+  return Math.max(0, ...entries.map((entry) => entry.stackQty));
+}
