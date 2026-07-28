@@ -1,6 +1,7 @@
 import type { Board, CutResult, Part, RecoveryCuttingBoard } from "./types";
 import { boardFingerprint, getRipWidth } from "./utils";
 import { getCutPlanT0SheetOrder } from "./CutPlanTable";
+import { compareT1StackOrder } from "./cutPlanSequence";
 
 const MACHINE_MAX_STACK = 4;
 
@@ -116,9 +117,18 @@ function appendTakesFromBoards(
     layout.boards.push(board);
   }
 
-  const layouts = Array.from(layoutMap.values()).sort(
-    (a, b) => a.width - b.width || b.firstLen - a.firstLen || a.order - b.order,
-  );
+  const layouts = Array.from(layoutMap.values())
+    .sort((a, b) => a.width - b.width || b.firstLen - a.firstLen || a.order - b.order)
+    .map((layout, originalOrder) => ({
+      layout,
+      order: {
+        width: layout.width,
+        stackQty: Math.min(MACHINE_MAX_STACK, layout.boards.length),
+        originalOrder,
+      },
+    }))
+    .sort((a, b) => compareT1StackOrder(a.order, b.order))
+    .map(({ layout }) => layout);
 
   for (const layout of layouts) {
     const takeLabel = `W-${layout.width.toFixed(1)}`;
