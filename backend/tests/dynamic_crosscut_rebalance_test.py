@@ -10,8 +10,10 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from cutting.stack.constants import BOARD_HEIGHT
 from cutting.stack.crosscut_rebalance import rebalance_crosscut_strips_in_place
+from cutting.stack.engine import _rebalance_stack_cut_sources
 from cutting.stack.primitives import _cut_length, _cut_width
 from cutting.stack.strips import _refresh_strip_pattern
+from cutting.stack.t0_packer import _bundle_into_stacks
 
 
 def part(part_id, length, width, color="WhiteBirch"):
@@ -105,6 +107,23 @@ class DynamicCrosscutRebalanceTests(unittest.TestCase):
             before,
             [[p["part_id"] for p in row["parts"]] for row in strips],
         )
+
+    def test_rebalanced_stack_strips_bundle_as_one_three_member_take(self):
+        strips = [
+            strip("A", [760.0, 760.0, 760.0]),
+            strip("B", [715.5, 715.5, 715.5]),
+            strip("C", [715.5, 715.5, 715.5]),
+        ]
+        for index, row in enumerate(strips):
+            row["t0_sheet_id"] = "T0-001"
+            row["t0_strip_position"] = index * 79.2
+
+        _rebalance_stack_cut_sources([], strips, trim_loss=5)
+        _bundle_into_stacks(strips, pattern_prefix="TEST-")
+
+        self.assertEqual(1, len({row["stack_group_id"] for row in strips}))
+        self.assertTrue(all(row["stack_size"] == 3 for row in strips))
+        self.assertTrue(all(1 <= row["stack_layers"] <= 4 for row in strips))
 
 
 if __name__ == "__main__":
