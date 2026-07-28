@@ -3,11 +3,11 @@
 ## Goal
 
 Create an in-conversation interactive HTML comparison of `efficient`,
-`stack_efficiency`, and `vertical_rip_stack`. All three panels must be generated
-from the same fixed part list by running the repository's real backend engines.
-The visual should make the differences in T0 direction, stack construction,
-part rotation, stretcher handling, and recovered T1 stock visible without
-requiring the reader to understand the JSON result contract.
+`stack_efficiency`, and `vertical_rip_stack`. All three panels use the same
+fixed part list and a compact deterministic simulation derived from the current
+algorithms' production rules. The visual should make the differences in T0
+direction, stack construction, part rotation, stretcher handling, and recovered
+T1 stock visible without requiring the reader to understand backend code.
 
 This is an explanatory visualization, not a production application page. It
 must not modify frontend or backend business code.
@@ -28,18 +28,17 @@ The fixed dataset contains 26 expanded parts:
 | Stretcher | 12 | 600.0 × 101.6 mm | Exposes ordinary-lane versus dedicated-board handling |
 
 Every part receives a unique `part_id`, cabinet/component metadata, and the same
-color. The inventory fixture contains ample T0 stock only. No T1 stock is
-available or consumed.
+color. The scenario assumes ample T0 stock, with no T1 stock available or
+consumed.
 
-If a current engine rejects a part, the visualization must show that real
-result rather than silently changing the dataset. The dataset may only be
+The simulation must place every part exactly once. The dataset may only be
 adjusted before implementation if it fails to produce at least three of the
 five intended differentiators below; any adjustment must preserve the four
 families and their stated purpose.
 
 ## Intended Differentiators
 
-The real outputs should visibly demonstrate at least three of these differences:
+The simulated outputs should visibly demonstrate at least three of these differences:
 
 1. `efficient` compares portrait and landscape T0 candidates and selects the
    denser orientation.
@@ -47,31 +46,40 @@ The real outputs should visibly demonstrate at least three of these differences:
    sheet density.
 3. `vertical_rip_stack` fixes normal T0 work to `landscape_long_axis` lanes.
 4. `stack_efficiency` may emit recovered 608.6/303.8 mm T1 strips while the
-   other two engines emit no recovered inventory.
+   other two models emit no recovered inventory.
 5. Vertical Rip sends 101.6 mm stretchers to dedicated portrait sheets, while
-   the other engines treat them through their normal strip flows.
+   the other models treat them through their normal strip flows.
 
-## Engine Execution and Data Integrity
+## Simulation Model and Data Integrity
 
-Generate a temporary parts workbook and T0-only inventory workbook. Run all
-three engines with identical inputs and settings:
+Implement a small browser-side simulation with shared board constants and one
+normalized result shape. It is an explanatory model, not a copy of the Python
+engines and not a production estimator.
 
-- `cutting.efficient.run_engine(..., force_t0_start=True)`;
-- `cutting.stack.run_engine(..., force_t0_start=True, trim_loss_mm=5)`;
-- `cutting.stack.vertical_rip.run_engine(..., force_t0_start=True,
-  trim_loss_mm=5)`.
+The model applies these algorithm identities:
 
-Before rendering, verify for each result:
+- **Efficient:** evaluate portrait and landscape placement candidates, allow
+  family rotation when it reduces physical sheets, choose the denser candidate,
+  and form stack groups only when repeated patterns happen to match.
+- **Stack Efficiency:** use portrait strip flow, construct repeated groups in
+  4/3/2/1 order before residual filling, and convert qualifying residual width
+  into simulated 608.6/303.8 mm recovered T1 strips.
+- **Vertical Rip Stack:** use fixed landscape long-axis lanes for normal parts,
+  balance repeated lane patterns into stacks of at most four, and route every
+  101.6 mm stretcher to a dedicated portrait sheet.
 
-- every required part ID is accounted for exactly once across placed and
-  explicitly unmatched/oversized output;
-- placed plus explicitly unmatched parts totals 26;
+The implementation may use deterministic scenario-specific packing helpers to
+keep the diagrams legible. Before rendering, verify for each simulated result:
+
+- every required part ID appears exactly once;
+- placed parts total 26;
 - every physical T0 stack count is between one and four;
-- every T0 sheet and strip references valid dimensions and positions;
-- the displayed counts are derived from the result rather than hand-entered.
+- every sheet, lane, and part rectangle stays inside its declared dimensions;
+- displayed counts are calculated from the simulated geometry rather than
+  typed separately.
 
-Store only the reduced fields needed by the visual. Do not expose environment
-variables, Supabase settings, local paths, or unrelated result metadata.
+The visual must clearly label the results as an algorithm simulation so they
+cannot be mistaken for an exact production quote.
 
 ## Visual Composition
 
@@ -91,10 +99,10 @@ as aligned small multiples. Each facet contains:
 
 - a compact metric line showing physical T0 sheets, rendered templates,
   strongest stack, part-only utilization, and recovered T1 count;
-- proportional T0 diagrams derived from `t0_plan.t0_sheets`;
+- proportional T0 diagrams derived from the normalized simulation result;
 - stack multiplicity (`×2`, `×3`, or `×4`) attached to the corresponding sheet;
 - visible part-family fills and neutral waste/remainder regions;
-- orientation and dedicated-stretcher labels taken from output metadata.
+- orientation and dedicated-stretcher labels taken from the simulated geometry.
 
 Do not hide algorithms behind tabs. At narrow widths the facets stack vertically
 in the same order.
@@ -114,8 +122,7 @@ search, reset, or unrelated controls are included.
 
 ## Metric Definitions
 
-Use comparable metrics, not the engines' potentially different
-`overall_utilization` conventions:
+Use one comparable metric definition across all three models:
 
 - **Physical T0 sheets:** sum of `t0_sheet_stack`, defaulting to one.
 - **Templates:** number of emitted T0 sheet entries.
@@ -125,8 +132,8 @@ Use comparable metrics, not the engines' potentially different
   T0 sheet area. Recovered strips are excluded.
 - **Recovered T1:** count and total area from `recovered_inventory`.
 
-The same definitions apply to every engine. Engine-native utilization may be
-retained only as accessible detail, never as the main comparison value.
+The same definitions apply to every algorithm model. No engine-native
+utilization is shown.
 
 ## Rendering Rules
 
@@ -142,27 +149,27 @@ retained only as accessible detail, never as the main comparison value.
 
 ## Failure Handling
 
-If an engine crashes or violates the accounting checks, stop generation and
-report the engine and invariant that failed. A valid explicit unmatched result
-is rendered as an algorithm outcome. Do not substitute manually drawn output.
-If the fragment has a JavaScript or layout failure, fix it before showing the
-visualization.
+If a simulation violates the accounting or geometry checks, stop generation
+and report the model and invariant that failed. Do not patch over missing parts
+with decorative rectangles. If the fragment has a JavaScript or layout failure,
+fix it before showing the visualization.
 
 ## Verification
 
-1. Compile the backend modules used by all three engines.
-2. Run the three engines against the fixed temporary workbooks.
-3. Validate part identity, counts, stack caps, orientations, and metric math.
-4. Read the completed fragment back and scan for escaped literal markup,
+1. Validate the shared input and all three normalized simulation results.
+2. Validate part identity, counts, stack caps, orientations, rectangle bounds,
+   and metric math.
+3. Read the completed fragment back and scan for escaped literal markup,
    undefined identifiers, or missing queried elements.
-5. Render it with the bundled visualization renderer.
-6. Inspect the rendered result at desktop and narrow widths, exercising all
+4. Render it with the bundled visualization renderer.
+5. Inspect the rendered result at desktop and narrow widths, exercising all
    three interaction states.
 
 ## Out of Scope
 
 - Editing the production upload modal or changing the default algorithm.
 - Querying Supabase or using customer orders.
-- Reimplementing the cutting algorithms in JavaScript.
+- Calling the Python engines or claiming bit-for-bit parity with production.
+- Building a general-purpose optimizer or editable nesting simulator.
 - Claiming one algorithm is universally superior.
 - Turning the visualization into a hosted website or production simulator.
