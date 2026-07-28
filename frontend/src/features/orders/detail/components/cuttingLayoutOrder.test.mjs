@@ -63,3 +63,14 @@ test("flattens Cut Plan take passes without inventing a second priority rule", (
     ["B-3", "B-4", "B-5", "B-1", "B-2"],
   );
 });
+
+test("preserves each board occurrence in the exact take-pass order", () => {
+  const groups = [
+    { entries: [{ boardIds: ["B-4", "B-3"] }, { boardIds: ["B-2"] }] },
+    { entries: [{ boardIds: ["B-1"] }] },
+  ];
+  assert.deepEqual(
+    flattenCutPlanT1BoardOrder(groups),
+    ["B-4", "B-3", "B-2", "B-1"],
+  );
+});

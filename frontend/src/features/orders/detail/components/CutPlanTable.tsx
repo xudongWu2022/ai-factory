@@ -9,6 +9,10 @@ import { T0SheetCard } from "./T0SheetCard";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
 import { useLanguage } from "@/lib/i18n";
 import { compareT0RipOrder, compareT1StackOrder, strongestStackQty } from "./cutPlanSequence";
+import {
+  flattenCutPlanT1BoardOrder,
+  type CuttingLayoutOrder,
+} from "./cuttingLayoutOrder";
 
 const PRINT_FONT_STACK = [
   '"PingFang SC"',
@@ -83,6 +87,7 @@ interface SharedT0RipGroup {
 
 interface CutPlanPattern {
   sampleBoard: Board;
+  boards: Board[];
   boardCount: number;
   cutRows: { cutLength: number; pieces: number; stackOf?: number }[];
 }
@@ -116,6 +121,7 @@ interface CutPlanStep {
   stackUnit: string;
   cutLabel: string;
   rows: CutPlanInputRow[];
+  sourceBoardIds?: string[];
 }
 
 interface CutPlanBlock {
@@ -158,6 +164,7 @@ interface T1CutPlanGroup {
     passIndex: number;
     passCount: number;
     rows: CutPlanInputRow[];
+    boardIds: string[];
   }>;
 }
 
@@ -1097,9 +1104,11 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
 
         const chunks: CutPlanPattern[] = [];
         for (let i = 0; i < boardsOfPattern.length; i += MACHINE_MAX_STACK_QTY) {
+          const boards = boardsOfPattern.slice(i, i + MACHINE_MAX_STACK_QTY);
           chunks.push({
             sampleBoard,
-            boardCount: boardsOfPattern.slice(i, i + MACHINE_MAX_STACK_QTY).length,
+            boards,
+            boardCount: boards.length,
             cutRows,
           });
         }
@@ -1179,7 +1188,13 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
   // different layouts (the old behaviour) summed their pieces, so a take could look
   // like it packed far more than a 2438.4 mm strip can hold. Strips that share one
   // layout are stacked in machine passes of at most 4.
-  const layoutMap = new Map<string, { width: number; order: number; rows: CutPlanInputRow[]; boards: number }>();
+  const layoutMap = new Map<string, {
+    width: number;
+    order: number;
+    rows: CutPlanInputRow[];
+    boards: number;
+    boardIds: string[];
+  }>();
   for (const block of blocks) {
     for (const step of block.steps) {
       if (isPrimaryRipStep(step, lc, isVerticalRip)) continue;
@@ -1192,11 +1207,12 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
       if (!layout) {
         // Longest cut first within each strip.
         const strippedRows = rows.map((row) => ({ ...row })).sort((x, y) => y.value - x.value);
-        layout = { width, order: layoutMap.size, rows: strippedRows, boards: 0 };
+        layout = { width, order: layoutMap.size, rows: strippedRows, boards: 0, boardIds: [] };
         layoutMap.set(key, layout);
       }
       // step.stackQty strips in this block share this exact layout.
       layout.boards += Math.max(1, step.stackQty);
+      layout.boardIds.push(...(step.sourceBoardIds || []));
     }
   }
   const groups = Array.from(layoutMap.values())
@@ -1215,6 +1231,10 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
           passIndex: passIdx,
           passCount,
           rows: layout.rows.map((row, ri) => ({ ...row, key: `${row.key}-p${passIdx}-${ri}` })),
+          boardIds: layout.boardIds.slice(
+            passIdx * MACHINE_MAX_STACK_QTY,
+            (passIdx + 1) * MACHINE_MAX_STACK_QTY,
+          ),
         });
         remaining -= stackQty;
         passIdx += 1;
@@ -1379,6 +1399,7 @@ function buildPlanBlocks({
               stackUnit: lc.strips,
               cutLabel: sheetIsVerticalRip ? lc.widthCut : lc.lengthCut,
               inputLabel: sheetIsVerticalRip ? lc.cutWidth : lc.cutLength,
+              sourceBoardIds: pattern.boards.map((board) => board.board_id),
               rows: sheetIsVerticalRip
                 ? rowsForCutWidths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey)
                 : rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
@@ -1475,6 +1496,7 @@ function buildPlanBlocks({
       stackUnit: item.needsWidthRip ? lc.strips : lc.sheets,
       cutLabel: isVerticalRip ? lc.widthCut : lc.lengthCut,
       inputLabel: isVerticalRip ? lc.cutWidth : lc.cutLength,
+      sourceBoardIds: item.pattern.boards.map((board) => board.board_id),
       rows: isVerticalRip
         ? rowsForCutWidths(item.pattern, `${item.key}-${item.sectionIdx}-${item.patternIdx}`, item.targetWidth, localeKey)
         : rowsForCutLengths(item.pattern, `${item.key}-${item.sectionIdx}-${item.patternIdx}`, item.targetWidth, localeKey),
@@ -1520,20 +1542,14 @@ function buildPlanBlocks({
 
 }
 
-/**
- * The canonical T0 sequence used for the numbered Cut sections.
- *
- * Keep machine-output views on this helper rather than reimplementing a
- * sheet-level sort: the Cut Plan also considers stackable T1→T2 steps, not
- * just the raw-sheet pile height.
- */
-export function getCutPlanT0SheetOrder(
+/** Canonical T0 sheet and T1 take membership emitted by the Cut Plan. */
+export function getCutPlanLayoutOrder(
   boards: Board[],
   cutResult?: CutResult | null,
-): string[] {
+): CuttingLayoutOrder {
   const t0Sheets = resolveCutPlanT0Sheets(boards, cutResult);
   const isVerticalRip = isVerticalRipResult(cutResult);
-  const { rawBlocks } = buildPlanBlocks({
+  const { rawBlocks, stockBlocks } = buildPlanBlocks({
     boards,
     cutResult,
     localeKey: "en",
@@ -1542,10 +1558,22 @@ export function getCutPlanT0SheetOrder(
     mergeStandardPool: isStackEfficiencyResult(cutResult),
     t0Sheets,
   });
+  const t1Groups = buildT1CutPlanGroups(stockBlocks, copy.en, isVerticalRip);
 
-  return rawBlocks
-    .map((block) => block.sheetId)
-    .filter((sheetId): sheetId is string => !!sheetId);
+  return {
+    t0SheetIds: rawBlocks
+      .map((block) => block.sheetId)
+      .filter((sheetId): sheetId is string => !!sheetId),
+    t1BoardIds: flattenCutPlanT1BoardOrder(t1Groups),
+  };
+}
+
+/** Canonical T0 sequence used by numbered Cut sections and output views. */
+export function getCutPlanT0SheetOrder(
+  boards: Board[],
+  cutResult?: CutResult | null,
+): string[] {
+  return getCutPlanLayoutOrder(boards, cutResult).t0SheetIds;
 }
 
 export function CutPlanTable({
