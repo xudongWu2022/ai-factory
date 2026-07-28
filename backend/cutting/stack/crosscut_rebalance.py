@@ -5,7 +5,7 @@ from collections.abc import Callable, Hashable
 
 from cutting.efficient.packing import rebalance_for_cross_cut_stacks
 
-from .constants import SAW_KERF
+from .constants import MAX_STACK, SAW_KERF
 
 
 def _part_ids(strips: list[dict]) -> Counter:
@@ -27,6 +27,30 @@ def _fits(
     used = sum(float(axis_length(part)) for part in parts)
     used += max(0, len(parts) - 1) * SAW_KERF
     return used <= usable + 1e-6
+
+
+def _machine_take_count(
+    strips: list[dict],
+    axis_length: Callable[[dict], float],
+    lane_fill_width: Callable[[dict], float],
+) -> int:
+    patterns = Counter(
+        (
+            bool(strip.get("no_trim")),
+            tuple(sorted(
+                (
+                    round(float(axis_length(part)), 3),
+                    round(float(lane_fill_width(part)), 3),
+                )
+                for part in strip.get("parts", [])
+            )),
+        )
+        for strip in strips
+    )
+    return sum(
+        (quantity + MAX_STACK - 1) // MAX_STACK
+        for quantity in patterns.values()
+    )
 
 
 def rebalance_crosscut_strips_in_place(
@@ -65,6 +89,12 @@ def rebalance_crosscut_strips_in_place(
             trim_loss=trim_loss,
         )
         if len(layouts) != len(pool):
+            continue
+        if _machine_take_count(layouts, axis_length, lane_fill_width) >= _machine_take_count(
+            pool,
+            axis_length,
+            lane_fill_width,
+        ):
             continue
 
         for strip, layout in zip(pool, layouts):

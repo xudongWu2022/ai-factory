@@ -112,6 +112,32 @@ class DynamicCrosscutRebalanceTests(unittest.TestCase):
             [[p["part_id"] for p in row["parts"]] for row in strips],
         )
 
+    def test_non_divisible_pool_keeps_original_part_assignments(self):
+        strips = [
+            strip("A", [760.0, 760.0]),
+            strip("B", [715.5, 715.5, 715.5]),
+        ]
+        before = [[p["part_id"] for p in row["parts"]] for row in strips]
+
+        rebalance_crosscut_strips_in_place(
+            strips,
+            axis_length=_cut_length,
+            lane_fill_width=_cut_width,
+            board_length=BOARD_HEIGHT,
+            trim_loss=5,
+            pool_key=lambda row: (
+                row["stack_context_key"],
+                row["strip_width"],
+                row["color"],
+            ),
+            refresh_strip=_refresh_strip_pattern,
+        )
+
+        self.assertEqual(
+            before,
+            [[p["part_id"] for p in row["parts"]] for row in strips],
+        )
+
     def test_rebalanced_stack_strips_bundle_as_one_three_member_take(self):
         strips = [
             strip("A", [760.0, 760.0, 760.0]),
