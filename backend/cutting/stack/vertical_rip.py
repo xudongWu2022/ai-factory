@@ -16,11 +16,12 @@ from cutting.efficient import (
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
 from .crosscut_rebalance import rebalance_crosscut_strips_in_place
-from .primitives import _is_stretcher_width, _normalize_part, _r1, _stamp_stack_meta, _t0_board_type, _assert_stack_caps
+from .primitives import _assert_stack_caps, _cut_length, _cut_width, _is_stretcher_width, _normalize_part, _r1, _stamp_stack_meta, _t0_board_type
 from .stretcher_board import plan_sequential_stretcher_boards
-from .strips import _board_from_strip
+from .strips import _board_from_strip, _refresh_strip_pattern
 from .t0_packer import (
     _build_color_inventory,
+    _bundle_into_stacks,
     _finalize_t0_sheets,
 )
 
@@ -47,17 +48,30 @@ def _unplaced_stretcher_issue(part: dict) -> dict:
     }
 
 
-def _stamp_unstacked_stretcher_strips(strips: list[dict], color: str) -> None:
-    """Mark each stretcher lane as an independent, non-stacked cut group."""
-    for index, strip in enumerate(strips, 1):
-        _stamp_stack_meta(
-            strip,
-            stack_group_id=f"VRS-STRETCHER-{color}-{index:03d}",
-            layers=1,
-            gang=1,
-            layer_index=0,
-            pattern_key=str(strip.get("pattern_key", "")),
-        )
+def _rebalance_vertical_stretcher_strips(
+    strips: list[dict],
+    color: str,
+    trim_loss: float,
+) -> list[dict]:
+    """Build dynamic portrait cross-cut takes after dedicated T0 ripping."""
+    rebalance_crosscut_strips_in_place(
+        strips,
+        axis_length=_cut_length,
+        lane_fill_width=_cut_width,
+        board_length=BOARD_HEIGHT,
+        trim_loss=trim_loss,
+        pool_key=lambda strip: (
+            str(strip.get("t0_sheet_id", "")),
+            _r1(strip.get("strip_width", 0)),
+            str(strip.get("color", color)),
+            bool(strip.get("no_trim")),
+            _r1(strip.get("usable_length", BOARD_HEIGHT)),
+        ),
+        refresh_strip=_refresh_strip_pattern,
+    )
+    _bundle_into_stacks(strips, pattern_prefix=f"VRS-STRETCHER-{color}-")
+    return strips
+
 
 def _vertical_lane(
     lane_width: float,
@@ -1063,7 +1077,11 @@ def run_engine(
                 trim_loss,
                 sheet_index - 1,
             )
-            _stamp_unstacked_stretcher_strips(dedicated_pack["t0_strips"], color)
+            _rebalance_vertical_stretcher_strips(
+                dedicated_pack["t0_strips"],
+                color,
+                trim_loss,
+            )
             for sheet_entry in dedicated_pack["t0_sheets"]:
                 sheet_entry["layout_orientation"] = PORTRAIT_ORIENTATION
                 t0_plan_sheets.append(sheet_entry)

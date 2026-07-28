@@ -14,7 +14,10 @@ from cutting.stack.engine import _rebalance_stack_cut_sources
 from cutting.stack.primitives import _cut_length, _cut_width
 from cutting.stack.strips import _refresh_strip_pattern
 from cutting.stack.t0_packer import _bundle_into_stacks
-from cutting.stack.vertical_rip import _rebalance_vertical_t0_sheet_lanes
+from cutting.stack.vertical_rip import (
+    _rebalance_vertical_stretcher_strips,
+    _rebalance_vertical_t0_sheet_lanes,
+)
 
 
 def part(part_id, length, width, color="WhiteBirch"):
@@ -171,6 +174,42 @@ class DynamicCrosscutRebalanceTests(unittest.TestCase):
             [490.0, 200.0, 200.0, 200.0],
             [p["cut_width"] for p in result[0]["lanes"][0]["parts"]],
         )
+
+    def test_vertical_stretchers_rebalance_after_dedicated_t0_rip(self):
+        strips = [
+            strip("ST-A", [760.0, 760.0, 760.0], width=101.6, context="unused"),
+            strip("ST-B", [715.5, 715.5, 715.5], width=101.6, context="unused"),
+            strip("ST-C", [715.5, 715.5, 715.5], width=101.6, context="unused"),
+        ]
+        for index, row in enumerate(strips):
+            row.update({
+                "t0_sheet_id": "T0-STRETCHER-001",
+                "t0_strip_position": index * 106.6,
+                "stretcher_phase": True,
+                "stretcher_stack_ignored": True,
+            })
+        original_objects = [id(row) for row in strips]
+        original_positions = [row["t0_strip_position"] for row in strips]
+
+        result = _rebalance_vertical_stretcher_strips(
+            strips,
+            "WhiteBirch",
+            trim_loss=5,
+        )
+
+        self.assertEqual(original_objects, [id(row) for row in result])
+        self.assertEqual(
+            original_positions,
+            [row["t0_strip_position"] for row in result],
+        )
+        self.assertEqual(1, len({row["pattern_key"] for row in result}))
+        self.assertEqual(1, len({row["stack_group_id"] for row in result}))
+        self.assertTrue(all(row["stack_size"] == 3 for row in result))
+        self.assertTrue(all(1 <= row["stack_layers"] <= 4 for row in result))
+        self.assertTrue(all(
+            not row["stack_group_id"].startswith("VRS-STRETCHER-")
+            for row in result
+        ))
 
 
 if __name__ == "__main__":
