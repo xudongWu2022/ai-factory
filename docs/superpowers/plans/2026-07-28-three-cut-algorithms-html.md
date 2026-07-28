@@ -2,183 +2,217 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Generate and verify an interactive in-conversation HTML fragment that compares real `efficient`, `stack_efficiency`, and `vertical_rip_stack` outputs for one fixed 26-part dataset.
+**Goal:** Build an interactive in-conversation HTML fragment that applies three deterministic cutting-strategy simulations to one 26-part dataset and displays their geometric and operational differences side by side.
 
-**Architecture:** A temporary Python harness writes identical parts/inventory workbooks, runs all three production engines, validates part accounting, and reduces their JSON results into one visualization payload. A self-contained HTML fragment embeds that payload, normalizes the three result contracts into proportional SVG T0 diagrams, and synchronizes one Overall/T0→T1/T1→T2 control across all three facets.
+**Architecture:** Keep the artifact self-contained in one thread-scoped HTML fragment. Inline JavaScript creates the shared parts, runs three small scenario-focused simulation functions into one normalized geometry schema, validates all geometry and part accounting, and renders aligned SVG small multiples. One shared phase control changes emphasis across all three facets without changing the simulated results.
 
-**Tech Stack:** Python 3, pandas/openpyxl, production cutting engines, HTML/CSS/JavaScript, inline SVG, bundled visualization renderer.
+**Tech Stack:** HTML fragment, CSS using Codex theme variables, vanilla JavaScript, inline SVG, bundled visualization renderer.
 
 ## Global Constraints
 
-- Do not modify frontend or backend business code.
-- Use one color, `force_t0_start=true`, 5 mm trim, 5 mm saw kerf, and T0-only inventory.
-- Use the fixed four-family, 26-part dataset from the approved design.
-- Display real engine output; never substitute manually invented layouts or metrics.
-- Use one comparable part-only utilization formula for all algorithms.
-- Write only an HTML fragment to the thread-scoped visualization directory.
-- Use inline data and theme variables; make no network requests.
-- Support both 736 px and 320 px widths.
+- Write only an HTML fragment to `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/cutting-algorithm-comparison.html`.
+- Do not modify production frontend or backend code and do not call Python cutting engines.
+- Use the fixed 26-part, one-color, T0-only scenario with 5 mm trim and 5 mm kerf.
+- Label the result as an algorithm simulation, not an exact production quote.
+- Render all three algorithms simultaneously; at narrow widths stack the facets vertically.
+- Use one three-state control only: Overall, T0 → T1, and T1 → T2.
+- Derive all metrics from normalized simulated geometry.
+- Use theme variables for all colors and no network requests.
 
 ---
 
-## File Structure
-
-- Create temporarily: `/private/tmp/three_cut_comparison_harness.py` — build fixtures, run engines, validate accounting, and emit reduced JSON.
-- Create temporarily: `/private/tmp/three-cut-comparison-results.json` — reduced real-engine payload consumed while authoring the fragment.
-- Create: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/three-cut-algorithm-comparison.html` — final inline visualization fragment.
-
-### Task 1: Generate and validate real engine outputs
+### Task 1: Shared data, simulation schema, and integrity checks
 
 **Files:**
-- Create temporarily: `/private/tmp/three_cut_comparison_harness.py`
-- Create temporarily: `/private/tmp/three-cut-comparison-results.json`
+- Create: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/cutting-algorithm-comparison.html`
 
 **Interfaces:**
-- Consumes: production `run_engine` functions and the approved 26-part fixture.
-- Produces: one JSON object with `dataset` and ordered `algorithms` entries. Each algorithm entry contains `key`, `label`, `summary`, `boards`, `sheets`, and `recovered`.
+- Produces: `createParts(): Part[]` where `Part` has `id`, `family`, `label`, `length`, and `width`.
+- Produces: `simulateEfficient(parts): SimulationResult`.
+- Produces: `simulateStackEfficiency(parts): SimulationResult`.
+- Produces: `simulateVerticalRip(parts): SimulationResult`.
+- Produces: `validateSimulation(parts, result): void`, throwing on duplicate/missing parts, invalid stack counts, or out-of-bounds rectangles.
+- `SimulationResult` contains `key`, `label`, `subtitle`, `decision`, `sheets`, and `recovered`; each sheet contains physical dimensions, orientation, `stack`, `dedicated`, and lane/part rectangles.
 
-- [ ] **Step 1: Write the harness with the exact fixture**
+- [ ] **Step 1: Write the fragment skeleton and shared constants**
 
-Create 4 parts named `SIDE-01..04` at 1800.0×569.6, 8 parts named
-`SHELF-01..08` at 1064.8×285.8, 2 parts named `BACK-01..02` at
-531.4×990.6, and 12 parts named `STRETCHER-01..12` at 600.0×101.6. Set
-`qty=1`, `color="WhiteBirch"`, and matching component names. Write them to
-`parts.xlsx`; write one T0 inventory row with quantity 999 to `inventory.xlsx`.
+Add a unique root, inline styles, and a script that declares:
 
-- [ ] **Step 2: Run all three production engines**
-
-Run these calls inside one temporary directory while capturing their console
-output:
-
-```python
-efficient.run_engine(parts_path, inventory_path, efficient_output,
-                     force_t0_start=True)
-stack.run_engine(parts_path, inventory_path, stack_output,
-                 force_t0_start=True, trim_loss_mm=5)
-vertical.run_engine(parts_path, inventory_path, vertical_output,
-                    force_t0_start=True, trim_loss_mm=5)
+```js
+const BOARD = { short: 1219.2, long: 2438.4, trim: 5, kerf: 5 };
+const FAMILY_ORDER = ["side", "shelf", "back", "stretcher"];
+const FAMILY_META = {
+  side: { label: "Tall side", length: 1800, width: 569.6, qty: 4 },
+  shelf: { label: "Shelf", length: 1064.8, width: 285.8, qty: 8 },
+  back: { label: "Wide-short back", length: 531.4, width: 990.6, qty: 2 },
+  stretcher: { label: "Stretcher", length: 600, width: 101.6, qty: 12 }
+};
 ```
 
-- [ ] **Step 3: Assert complete accounting and stack caps**
+`createParts()` must generate IDs `SIDE-01` through `STRETCHER-12`, totaling 26.
 
-For each result, construct the placed-ID multiset from `boards[*].parts` and
-explicit issue-ID multiset from `issues.unmatched_parts` plus
-`issues.oversized_parts`. Assert their union equals the 26 required unique IDs,
-with no duplicate. Assert every board `stack_layers` and sheet
-`t0_sheet_stack` is within 1..4.
+- [ ] **Step 2: Add deterministic lane and sheet helpers**
 
-- [ ] **Step 4: Compute comparable metrics and reduce the payload**
+Implement these exact helpers:
 
-Compute physical T0 sheets as `sum(sheet.get("t0_sheet_stack", 1))`. Compute
-part-only utilization as the sum of unique placed `cut_length * cut_width`
-divided by `physical_t0 * 1219.2 * 2438.4`. Compute strongest stack from sheet
-and board metadata. Keep only geometry, placement, family, stack, orientation,
-recovery, and metric fields needed by the fragment.
-
-- [ ] **Step 5: Run the harness and inspect differentiators**
-
-Run:
-
-```bash
-PYTHONPATH=backend python3 /private/tmp/three_cut_comparison_harness.py
+```js
+function makeLane({ id, width, axisLength, parts, x = 0, source = "T0" })
+function placePartsInLane(lane, direction)
+function packLanesFFD(lanes, sheetWidth, sheetLength, orientation)
+function sheetSignature(sheet)
+function groupIdentical(items, maxStack = 4)
+function recoverResidual(width, layerCount)
 ```
 
-Expected: exit 0, three valid result entries, 26 accounted parts per engine,
-and at least three approved differentiators present. If fewer than three appear,
-adjust only family quantities while preserving all four families and rerun.
+`placePartsInLane` lays parts sequentially with 5 mm kerf. `packLanesFFD`
+places widest lanes first onto the first sheet with enough remaining primary-rip
+width. `recoverResidual` greedily chooses 608.6 then 303.8 mm widths while
+including kerf, emitting one recovered strip per physical layer.
 
-### Task 2: Build the interactive comparison fragment
+- [ ] **Step 3: Implement the Efficient simulation**
+
+Build portrait and landscape lane candidates from the same parts. In portrait,
+use part width as lane width and part length as the cross-cut dimension. In
+landscape, use part length as lane width and part width as the cross-cut
+dimension. Rotate the two wide-short backs in the portrait candidate. Select
+the candidate with fewer physical sheets, then fewer lanes. Stamp only
+opportunistic identical lane groups as cross-cut stacks; emit no recovered T1.
+
+- [ ] **Step 4: Implement the Stack Efficiency simulation**
+
+Use portrait lanes. Group exact family cut patterns into 4/3/2/1 repeated lane
+bundles before packing. Place bundles with the same layer count together,
+preserving their layer count as the T0 template stack. Rotate the two wide-short
+backs when that lowers consumed lane width. Apply `recoverResidual` after all
+production lanes are placed. Emit stack metadata for both raw-sheet templates
+and identical cross-cut lanes.
+
+- [ ] **Step 5: Implement the Vertical Rip Stack simulation**
+
+Remove stretchers from the normal pool. Build normal landscape lanes using
+`part.length` as lane width and sequential `part.width` cross-cuts. Balance
+identical families across lanes, pack them along the 2438.4 mm primary axis,
+and merge identical sheet signatures into stacks capped at four. Put all 12
+stretchers on a separate portrait sheet with dedicated 101.6 mm lanes. Emit no
+recovered T1.
+
+- [ ] **Step 6: Add and run integrity assertions**
+
+Add startup checks equivalent to:
+
+```js
+const expectedIds = new Set(parts.map(part => part.id));
+for (const result of results) {
+  validateSimulation(parts, result);
+  if (result.sheets.reduce((n, sheet) => n + sheet.parts.length, 0) !== 26) {
+    throw new Error(`${result.key}: expected 26 placed parts`);
+  }
+  if ([...expectedIds].some(id => !result.sheets.some(sheet =>
+      sheet.parts.some(part => part.id === id)))) {
+    throw new Error(`${result.key}: missing part`);
+  }
+}
+```
+
+Run the fragment through the renderer after Task 2 is complete. Expected at
+this intermediate checkpoint: no JavaScript exception and all three simulation
+results pass validation, even though presentation is minimal.
+
+---
+
+### Task 2: Comparative SVG rendering and phase interaction
 
 **Files:**
-- Create: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/three-cut-algorithm-comparison.html`
+- Modify: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/cutting-algorithm-comparison.html`
 
 **Interfaces:**
-- Consumes: the reduced JSON produced by Task 1.
-- Produces: an HTML fragment rooted at `#three-cut-algorithm-comparison` with a synchronized `data-phase` state of `overall`, `rip`, or `crosscut`.
+- Consumes: the `Part[]` and three validated `SimulationResult` objects from Task 1.
+- Produces: `render(mode: "overall" | "rip" | "crosscut"): void`.
+- Produces: `renderFacet(result, mode): HTMLElement` and `renderSheetSvg(sheet, mode): SVGElement`.
+- Produces: `metricsFor(result)` returning `physicalSheets`, `templates`, `strongestStack`, `partUtilization`, `recoveredCount`, and `recoveredArea`.
 
-- [ ] **Step 1: Add the shared input and synchronized phase control**
+- [ ] **Step 1: Render the shared 26-part input strip**
 
-Render the four family swatches with quantity and dimensions, followed by three
-native buttons labelled `总览`, `T0 → T1`, and `T1 → T2`. Each click sets
-`aria-pressed`, updates the root `data-phase`, changes the selected-state line,
-and rerenders all facets.
+Render one compact row with the four family labels, quantities, dimensions, and
+stable family swatches. Add a visible “算法规则模拟 · 非生产报价” label.
 
-- [ ] **Step 2: Render three simultaneous algorithm facets**
+- [ ] **Step 2: Render computed metric lines**
 
-Render facets in this fixed order: Efficient, Stack Efficiency, Vertical Rip
-Stack. Each facet shows one compact metric line with physical T0, templates,
-strongest stack, part-only utilization, and recovered T1 count. Do not put
-algorithms behind tabs.
+Calculate physical T0 sheets as `sum(sheet.stack)`, templates as
+`result.sheets.length`, strongest stack from sheet and lane stack metadata,
+part-only utilization as unique part area divided by physical T0 area, and
+recovery from `result.recovered`. Render these values once per algorithm facet.
 
-- [ ] **Step 3: Normalize and draw proportional SVG sheet diagrams**
+- [ ] **Step 3: Render proportional sheet SVGs**
 
-For each emitted T0 sheet, derive the axes from `layout_orientation`; draw a
-proportional sheet outline, strip/lane boundaries, representative part
-rectangles, waste/remainder, recovered strips, and `×N` stack label. Match
-boards to sheets by `t0_sheet_id` and to lanes by `t0_strip_position`; use the
-representative layer when several stacked boards share a position.
+For each sheet, set the SVG viewBox to its physical axes, render trim/remainder
+as neutral structure, lane boundaries as 1–2 px neutral paths, and part
+rectangles with family series variables. Render `×N`, landscape/portrait, and
+dedicated-stretcher labels from sheet data. Provide an accessible label with
+sheet number, orientation, physical layers, part count, and recovery count.
 
-- [ ] **Step 4: Implement phase emphasis**
+- [ ] **Step 4: Implement the shared phase control**
 
-In `overall`, show all geometry at normal opacity. In `rip`, emphasize lane
-boundaries, orientation labels, stack multiplicity, and recovery while muting
-part fills. In `crosscut`, emphasize part boundaries and board stack groups
-while muting waste/recovery regions. Keep the geometry unchanged across phases.
+Use three native buttons with `aria-pressed`. `render("rip")` reduces part-fill
+opacity and emphasizes lane/rip paths, while `render("crosscut")` reduces lane
+emphasis and emphasizes part boundaries and stack groups. `render("overall")`
+shows both at normal emphasis. All three facets update together.
 
-- [ ] **Step 5: Add responsive and accessible behavior**
+- [ ] **Step 5: Add responsive behavior**
 
-Use a three-column grid above 700 px and one column below it. Use semantic
-buttons, visible focus behavior supplied by the host, SVG `role="img"`, and a
-concise `aria-label` for each sheet containing orientation, stack, lane, part,
-remainder, and recovery information. Use only host theme variables and
-`--viz-series-1` through `--viz-series-4` for the four part families.
+Use a three-column grid above 900 px, two columns where space permits, and one
+column below 620 px. Avoid fixed outer widths, horizontal scrolling, nested
+cards, and viewport-height sizing. Confirm labels wrap without covering SVGs.
 
-### Task 3: Verify runtime, layout, and fidelity
+---
+
+### Task 3: Render and visual verification
 
 **Files:**
-- Verify: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/three-cut-algorithm-comparison.html`
+- Verify: `/Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/cutting-algorithm-comparison.html`
 
 **Interfaces:**
-- Consumes: final fragment and Task 1 validation output.
-- Produces: a runtime-clean, visually inspected inline comparison.
+- Consumes: completed fragment from Tasks 1–2.
+- Produces: a verified inline visualization referenced by `cutting-algorithm-comparison.html`.
 
-- [ ] **Step 1: Run backend compilation**
+- [ ] **Step 1: Perform source checks**
 
-Run:
+Run searches for literal escaped markup (`\\"`, `\\n`), forbidden document
+wrappers (`<!doctype>`, `<html>`, `<head>`, `<body>`), network calls (`fetch`,
+`XMLHttpRequest`, `WebSocket`), undefined query selectors, and hard-coded light
+or dark colors. Expected: no violations.
 
-```bash
-python3 -m compileall -q backend
-```
-
-Expected: exit 0 with no compiler errors.
-
-- [ ] **Step 2: Read the fragment back and perform static checks**
-
-Search for literal escaped markup (`\\"`, `\\n`), `fetch`, XHR, WebSocket,
-`document.currentScript`, missing root selectors, and hardcoded light/dark
-colors. Expected: none present.
-
-- [ ] **Step 3: Render the fragment**
+- [ ] **Step 2: Render the fragment**
 
 Run:
 
 ```bash
 python3 /Users/abcabinet/.codex/plugins/cache/openai-bundled/visualize/1.0.15/skills/visualize/scripts/render.py \
-  /Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/three-cut-algorithm-comparison.html \
-  /private/tmp/three-cut-algorithm-comparison-preview.html
+  /Users/abcabinet/.codex/visualizations/2026/07/28/019faa08-615a-7ac0-a0ad-30cdee4f38c1/cutting-algorithm-comparison.html \
+  /tmp/cutting-algorithm-comparison-preview.html
 ```
 
-Expected: a standalone preview document is produced without renderer errors.
+Expected: renderer exits successfully and creates the standalone preview.
 
-- [ ] **Step 4: Inspect desktop and narrow layouts**
+- [ ] **Step 3: Inspect desktop and narrow layouts**
 
-Open the rendered preview, exercise all three phase buttons, inspect at roughly
-736 px and 320 px, and verify that no labels overlap, no horizontal scrollbar
-appears, all three algorithms remain visible, and the primary interaction
-updates every facet.
+Open the rendered preview using the available local browser/testing surface.
+At desktop width confirm three aligned facets; at 320 px confirm a one-column
+layout with no clipping. Activate all three phase buttons and confirm every SVG
+updates its emphasis while metrics and geometry remain unchanged.
 
-- [ ] **Step 5: Cross-check visible values against reduced JSON**
+- [ ] **Step 4: Final invariant check**
 
-Confirm physical sheet counts, template counts, strongest stacks, comparable
-utilization, recovered quantities, orientation labels, and dedicated stretcher
-sheets match the Task 1 payload exactly.
+Confirm the visual simultaneously shows: Efficient choosing its simulated best
+direction, Stack Efficiency reaching a stronger deliberate stack and showing
+recovered T1, and Vertical Rip using fixed landscape normal lanes plus a
+dedicated portrait stretcher sheet. Confirm the same 26 IDs appear exactly once
+in every algorithm result.
+
+- [ ] **Step 5: Deliver inline**
+
+Return only a concise explanation followed by:
+
+```text
+::codex-inline-vis{file="cutting-algorithm-comparison.html"}
+```
