@@ -11,6 +11,12 @@ interface CutOutputOrderViewProps {
   cutResult?: CutResult | null;
 }
 
+interface CutGroup {
+  cutLabel: string;
+  rows: CutOutputRow[];
+  startIndex: number;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -19,14 +25,14 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function groupByCut(rows: CutOutputRow[]): Array<{ cutLabel: string; rows: CutOutputRow[] }> {
-  const groups: Array<{ cutLabel: string; rows: CutOutputRow[] }> = [];
-  for (const row of rows) {
+function groupByCut(rows: CutOutputRow[]): CutGroup[] {
+  const groups: CutGroup[] = [];
+  for (const [index, row] of rows.entries()) {
     const last = groups[groups.length - 1];
     if (last && last.cutLabel === row.cutLabel) {
       last.rows.push(row);
     } else {
-      groups.push({ cutLabel: row.cutLabel, rows: [row] });
+      groups.push({ cutLabel: row.cutLabel, rows: [row], startIndex: index });
     }
   }
   return groups;
@@ -199,39 +205,33 @@ ${html}
             </p>
           </div>
 
-          {(() => {
-            let seq = 0;
-            return cutGroups.map((group) => (
-              <div key={group.cutLabel} className="cut-block">
-                <h2>{group.cutLabel}</h2>
-                <table>
-                  <thead>
-                    <tr>
-                      <th className="center">#</th>
-                      <th>{t("cutOutputOrder.colTake")}</th>
-                      <th>{t("boardData.colSize")}</th>
-                      <th>{t("boardData.colComponent")}</th>
-                      <th className="right">{t("boardData.colQty")}</th>
+          {cutGroups.map((group) => (
+            <div key={group.cutLabel} className="cut-block">
+              <h2>{group.cutLabel}</h2>
+              <table>
+                <thead>
+                  <tr>
+                    <th className="center">#</th>
+                    <th>{t("cutOutputOrder.colTake")}</th>
+                    <th>{t("boardData.colSize")}</th>
+                    <th>{t("boardData.colComponent")}</th>
+                    <th className="right">{t("boardData.colQty")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.rows.map((row, rowIndex) => (
+                    <tr key={row.key}>
+                      <td className="center">{group.startIndex + rowIndex + 1}</td>
+                      <td className="mono">{row.takeLabel}</td>
+                      <td className="mono">{row.width.toFixed(1)} × {row.height.toFixed(1)}</td>
+                      <td>{row.component}</td>
+                      <td className="right" style={{ fontWeight: 700 }}>{row.qty}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {group.rows.map((row) => {
-                      seq += 1;
-                      return (
-                        <tr key={row.key}>
-                          <td className="center">{seq}</td>
-                          <td className="mono">{row.takeLabel}</td>
-                          <td className="mono">{row.width.toFixed(1)} × {row.height.toFixed(1)}</td>
-                          <td>{row.component}</td>
-                          <td className="right" style={{ fontWeight: 700 }}>{row.qty}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ));
-          })()}
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
 
           <table>
             <tbody>

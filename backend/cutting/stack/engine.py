@@ -38,6 +38,7 @@ from .constants import (
     SAW_KERF,
     T0_WIDTH,
 )
+from .crosscut_rebalance import rebalance_crosscut_strips_in_place
 from .primitives import _assert_stack_caps, _cut_width, _r1, _t0_stock
 from .stretcher_board import plan_stretcher_boards, split_stretchers
 from .strips import (
@@ -45,6 +46,7 @@ from .strips import (
     _build_stack_first_strips,
     _orient_parts_for_packing,
     _parts_fit_or_rotate,
+    _refresh_strip_pattern,
     _repack_t0_strips_by_width,
 )
 from .t0_packer import (
@@ -135,6 +137,52 @@ def _collect_board_waste_candidates(boards: list[dict], color: str) -> list[dict
     return candidates
 
 
+def _rebalance_stack_cut_sources(
+    inventory_strips: list[tuple[dict, str]],
+    t0_strips: list[dict],
+    trim_loss: float,
+) -> None:
+    """Dynamically average T1 cross-cut layouts within compatible sources."""
+    rebalance_crosscut_strips_in_place(
+        t0_strips,
+        axis_length=lambda part: float(part.get("cut_length") or part.get("Height") or 0),
+        lane_fill_width=lambda part: float(part.get("cut_width") or part.get("Width") or 0),
+        board_length=BOARD_HEIGHT,
+        trim_loss=trim_loss,
+        pool_key=lambda strip: (
+            strip.get("stack_context_key"),
+            _r1(strip.get("strip_width", 0)),
+            str(strip.get("color", "")),
+            bool(strip.get("no_trim")),
+            _r1(strip.get("usable_length", BOARD_HEIGHT)),
+        ),
+        refresh_strip=_refresh_strip_pattern,
+    )
+
+    by_board_type: dict[str, list[dict]] = defaultdict(list)
+    for strip, board_type in inventory_strips:
+        by_board_type[str(board_type)].append(strip)
+    for board_type in sorted(by_board_type):
+        rebalance_crosscut_strips_in_place(
+            by_board_type[board_type],
+            axis_length=lambda part: float(part.get("cut_length") or part.get("Height") or 0),
+            lane_fill_width=lambda part: float(part.get("cut_width") or part.get("Width") or 0),
+            board_length=BOARD_HEIGHT,
+            trim_loss=trim_loss,
+            pool_key=lambda strip: (
+                board_type,
+                _r1(strip.get("strip_width", 0)),
+                str(strip.get("color", "")),
+                bool(strip.get("no_trim")),
+                _r1(strip.get("usable_length", BOARD_HEIGHT)),
+                strip.get("rip_from"),
+                strip.get("source_stock_width"),
+                strip.get("source_stock_board_type"),
+            ),
+            refresh_strip=_refresh_strip_pattern,
+        )
+
+
 def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = False) -> dict:
     # stretcher_board=False（默认）：拉条是普通 101.6 车道，和其他宽度一样进模板
     # 装板，所以叠起来的每一层都完全相同。事后往余量里注入会打散 sheet 签名、
@@ -207,6 +255,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
             for strip in layer_strips:
                 strip["stack_context_key"] = strip.get("stack_context_key") or sheet_context
                 t0_all_strips.append(strip)
+    _rebalance_stack_cut_sources(inventory_strips, t0_all_strips, trim_loss)
     t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
     recovery_cutting_boards: list[dict] = []
     recovered_inventory: list[dict] = list(t0_pack.get("recovered_inventory", []))
