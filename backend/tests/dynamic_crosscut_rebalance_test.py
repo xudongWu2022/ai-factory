@@ -14,6 +14,7 @@ from cutting.stack.engine import _rebalance_stack_cut_sources
 from cutting.stack.primitives import _cut_length, _cut_width
 from cutting.stack.strips import _refresh_strip_pattern
 from cutting.stack.t0_packer import _bundle_into_stacks
+from cutting.stack.vertical_rip import _rebalance_vertical_t0_sheet_lanes
 
 
 def part(part_id, length, width, color="WhiteBirch"):
@@ -124,6 +125,52 @@ class DynamicCrosscutRebalanceTests(unittest.TestCase):
         self.assertEqual(1, len({row["stack_group_id"] for row in strips}))
         self.assertTrue(all(row["stack_size"] == 3 for row in strips))
         self.assertTrue(all(1 <= row["stack_layers"] <= 4 for row in strips))
+
+    def test_vertical_rip_rebalances_lanes_inside_one_t0_sheet(self):
+        lane_a = {
+            "lane_width": 1300.0,
+            "strip_width": 1300.0,
+            "parts": [
+                part("A490-1", 1300, 490),
+                part("A490-2", 1300, 490),
+                part("A200", 1300, 200),
+            ],
+            "color": "WhiteBirch",
+            "pattern_key": "1300|490+490+200",
+        }
+        lane_b = {
+            "lane_width": 1300.0,
+            "strip_width": 1300.0,
+            "parts": [
+                part(f"B200-{index}", 1300, 200)
+                for index in range(5)
+            ],
+            "color": "WhiteBirch",
+            "pattern_key": "1300|200+200+200+200+200",
+        }
+        sheet = {
+            "lanes": [lane_a, lane_b],
+            "remaining_x": 0.0,
+            "layout_orientation": "landscape_long_axis",
+        }
+        lane_ids = [id(lane) for lane in sheet["lanes"]]
+
+        result = _rebalance_vertical_t0_sheet_lanes(
+            [sheet],
+            "WhiteBirch",
+            trim_loss=5,
+        )
+
+        self.assertIs(result[0], sheet)
+        self.assertEqual(lane_ids, [id(lane) for lane in result[0]["lanes"]])
+        self.assertEqual(
+            result[0]["lanes"][0]["pattern_key"],
+            result[0]["lanes"][1]["pattern_key"],
+        )
+        self.assertEqual(
+            [490.0, 200.0, 200.0, 200.0],
+            [p["cut_width"] for p in result[0]["lanes"][0]["parts"]],
+        )
 
 
 if __name__ == "__main__":

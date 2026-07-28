@@ -15,6 +15,7 @@ from cutting.efficient import (
 )
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
+from .crosscut_rebalance import rebalance_crosscut_strips_in_place
 from .primitives import _is_stretcher_width, _normalize_part, _r1, _stamp_stack_meta, _t0_board_type, _assert_stack_caps
 from .stretcher_board import plan_sequential_stretcher_boards
 from .strips import _board_from_strip
@@ -384,6 +385,50 @@ def _vertical_cross_length(part: dict) -> float:
 
 def _vertical_lane_width(part: dict) -> float:
     return float(part.get("cut_length") or part.get("Height") or 0)
+
+
+def _refresh_vertical_lane(lane: dict, color: str, usable_cross: float) -> None:
+    refreshed = _vertical_lane(
+        lane["lane_width"],
+        lane.get("parts", []),
+        color,
+        usable_cross,
+    )
+    for key in (
+        "pattern_key",
+        "used_cross_length",
+        "usable_cross_length",
+        "color",
+    ):
+        lane[key] = refreshed[key]
+
+
+def _rebalance_vertical_t0_sheet_lanes(
+    sheets: list[dict],
+    color: str,
+    trim_loss: float,
+) -> list[dict]:
+    """Dynamically average compatible T1 lanes inside each packed T0."""
+    usable_cross = T0_WIDTH - 2 * trim_loss
+    for sheet in sheets:
+        rebalance_crosscut_strips_in_place(
+            sheet.get("lanes", []),
+            axis_length=_vertical_cross_length,
+            lane_fill_width=_vertical_lane_width,
+            board_length=T0_WIDTH,
+            trim_loss=trim_loss,
+            pool_key=lambda lane: (
+                _r1(lane.get("lane_width", 0)),
+                str(lane.get("color", color)),
+                LANDSCAPE_ORIENTATION,
+            ),
+            refresh_strip=lambda lane: _refresh_vertical_lane(
+                lane,
+                color,
+                usable_cross,
+            ),
+        )
+    return sheets
 
 
 def _rebalance_vertical_inventory_lanes(
@@ -942,6 +987,11 @@ def run_engine(
 
         t0_board_type = _t0_board_type(color_inventory)
         normal_t0_sheets = pack_vertical_t0_lanes(t0_lanes, trim_loss)
+        normal_t0_sheets = _rebalance_vertical_t0_sheet_lanes(
+            normal_t0_sheets,
+            color,
+            trim_loss,
+        )
         normal_t0_sheets = rebalance_vertical_sheets_for_stacks(
             normal_t0_sheets,
             trim_loss,
