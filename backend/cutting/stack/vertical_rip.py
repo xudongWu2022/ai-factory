@@ -13,6 +13,7 @@ from cutting.efficient import (
     load_parts,
     rebalance_for_cross_cut_stacks,
 )
+from cutting.t0 import plan_shared_rip_stacks
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
 from .crosscut_rebalance import rebalance_crosscut_strips_in_place
@@ -959,6 +960,7 @@ def run_engine(
 
     boards: list[dict] = []
     t0_plan_sheets: list[dict] = []
+    rip_stack_groups: list[dict] = []
     oversized_parts: list[dict] = []
     unplaced_stretchers: list[dict] = []
     inventory_used: dict[str, int] = {}
@@ -1016,6 +1018,7 @@ def run_engine(
         unplaced_stretchers.extend(color_unplaced_stretchers)
         stacked_sheets = stack_identical_vertical_sheets(normal_t0_sheets, max_stack=MAX_STACK)
         color_physical_t0 = 0
+        color_landscape_sheets: list[dict] = []
         for sheet in stacked_sheets:
             stack_count = int(sheet.get("t0_sheet_stack", 1))
             color_physical_t0 += stack_count
@@ -1065,6 +1068,16 @@ def run_engine(
                 "recovered_strips": [],
             }
             t0_plan_sheets.append(sheet_entry)
+            color_landscape_sheets.append(sheet_entry)
+
+        # ── 共同叠切 (shared rip): lane layouts that differ only in their
+        # cross-cut contents still rip identically along the long axis, so the
+        # raw sheets pile for that one pass and separate for the T1→T2 cuts.
+        rip_stack_groups.extend(plan_shared_rip_stacks(
+            color_landscape_sheets,
+            color,
+            group_prefix="VRS-T0-RIP",
+        ))
 
         # Every stretcher stays on a dedicated portrait sheet.  Sheets and
         # lanes are kept in sequential fill order, and this phase deliberately
@@ -1207,6 +1220,7 @@ def run_engine(
     t0_plan = {
         "t0_sheets_needed": total_physical_t0,
         "t0_sheets": t0_plan_sheets,
+        "rip_stack_groups": rip_stack_groups,
         "total_utilization": round(
             sum(sheet["utilization"] * int(sheet.get("t0_sheet_stack", 1)) for sheet in t0_plan_sheets)
             / total_physical_t0

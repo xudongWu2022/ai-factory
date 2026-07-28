@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 
 from cutting.t0 import optimize_t0_from_strips
+from cutting.t0.rip_stack import MAX_T0_RIP_STACK, plan_shared_rip_stacks
 
 from .constants import BOARD_HEIGHT, BOARD_WIDTH, SAW_KERF, TRIM_LOSS
 from .demand import _count_strips_needed
@@ -11,7 +12,6 @@ from .primitives import _cut_length, _cut_width
 
 PORTRAIT_ORIENTATION = "portrait_width_axis"
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
-MAX_T0_RIP_STACK = 4
 
 
 def _dimension_signature(part: dict) -> tuple[float, float]:
@@ -459,74 +459,12 @@ def rebalance_t0_for_stack_patterns(sheets: list[dict]) -> list[dict]:
 def plan_t0_rip_stacks(sheets: list[dict], color: str) -> list[dict]:
     """Stack only T0 sheets whose complete T0→T1 rip sequence is identical.
 
-    Partial-width matches are deliberately rejected. They force the operator
-    to separate, measure the remainder, and resume ripping each raw sheet.
-    Exact ordered patterns can instead finish every T1 lane while the T0 pile
-    remains stacked, then separate only for the T1→T2 cross-cuts.
+    Efficient's view of the shared planner: every sheet here is one raw board,
+    and lane geometry is part of the saw setup.
     """
-    groups: list[dict] = []
-    for sheet in sheets:
-        for key in (
-            "rip_stack_group_id", "rip_stack_size", "rip_stack_layer",
-            "rip_stack_sheet_ids", "shared_rip_widths",
-            "individual_rip_widths", "rip_stack_stages",
-        ):
-            sheet.pop(key, None)
-
-    patterns: dict[tuple, list[dict]] = defaultdict(list)
-    for sheet in sheets:
-        ordered_widths = tuple(round(float(width), 1) for width in sheet.get("strip_widths", []))
-        if ordered_widths:
-            patterns[(*_rip_stack_compatibility(sheet), ordered_widths)].append(sheet)
-
-    ordered_patterns = sorted(
-        patterns.items(),
-        key=lambda item: (
-            -min(len(item[1]), MAX_T0_RIP_STACK),
-            -len(item[0][-1]),
-            item[0][-1],
-            str(item[1][0].get("sheet_id", "")),
-        ),
+    return plan_shared_rip_stacks(
+        sheets,
+        color,
+        group_prefix="EFF-T0-RIP",
+        compatibility=_rip_stack_compatibility,
     )
-    for pattern_key, matching_sheets in ordered_patterns:
-        ordered_widths = list(pattern_key[-1])
-        for batch_start in range(0, len(matching_sheets), MAX_T0_RIP_STACK):
-            grouped = matching_sheets[batch_start:batch_start + MAX_T0_RIP_STACK]
-            if len(grouped) < 2:
-                continue
-            stage_index = len(groups) + 1
-            group_id = f"EFF-T0-RIP-{color}-{stage_index:03d}"
-            sheet_ids = [str(sheet.get("sheet_id", "")) for sheet in grouped]
-
-            for layer, sheet in enumerate(grouped):
-                stage = {
-                    "group_id": group_id,
-                    "stage_index": stage_index,
-                    "stack_size": len(grouped),
-                    "stack_layer": layer,
-                    "sheet_ids": sheet_ids,
-                    "shared_rip_widths": ordered_widths,
-                }
-                sheet.update({
-                    "rip_stack_group_id": group_id,
-                    "rip_stack_size": len(grouped),
-                    "rip_stack_layer": layer,
-                    "rip_stack_sheet_ids": sheet_ids,
-                    "shared_rip_widths": ordered_widths,
-                    "individual_rip_widths": [],
-                    "rip_stack_stages": [stage],
-                })
-
-            groups.append({
-                "group_id": group_id,
-                "stage_index": stage_index,
-                "color": color,
-                "layout_orientation": grouped[0].get("layout_orientation", PORTRAIT_ORIENTATION),
-                "sheet_ids": sheet_ids,
-                "stack_size": len(grouped),
-                "shared_rip_widths": ordered_widths,
-                "saved_rip_passes": (len(grouped) - 1) * len(ordered_widths),
-                "parent_group_ids": [],
-            })
-
-    return groups

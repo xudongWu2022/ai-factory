@@ -30,6 +30,7 @@ from cutting.efficient import (
     load_inventory,
     load_parts,
 )
+from cutting.t0 import plan_shared_rip_stacks
 
 from .allocation import _allocate_strip_sources
 from .constants import (
@@ -257,6 +258,15 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
                 t0_all_strips.append(strip)
     _rebalance_stack_cut_sources(inventory_strips, t0_all_strips, trim_loss)
     t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
+    # ── 共同叠切 (shared rip): sheets 叠切 could not merge because their
+    # cross-cut contents differ still share a rip sequence often enough to be
+    # worth one piled rip pass. 拉条专用板 are excluded: their rip is "one input
+    # value, N passes", a different machine instruction entirely.
+    rip_stack_groups = plan_shared_rip_stacks(
+        [sheet for sheet in t0_pack["t0_sheets"] if not sheet.get("stretcher_board")],
+        color,
+        group_prefix="SEF-T0-RIP",
+    )
     recovery_cutting_boards: list[dict] = []
     recovered_inventory: list[dict] = list(t0_pack.get("recovered_inventory", []))
     waste_blocks: list[dict] = []
@@ -292,6 +302,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
     return {
         "boards": board_results,
         "t0_sheets": t0_pack["t0_sheets"],
+        "rip_stack_groups": rip_stack_groups,
         "recovery_cutting_boards": recovery_cutting_boards,
         "recovered_inventory": recovered_inventory,
         "waste_blocks": waste_blocks,
@@ -330,6 +341,7 @@ def run_engine(
 
     all_boards: list[dict] = []
     all_t0_sheets: list[dict] = []
+    all_rip_stack_groups: list[dict] = []
     recovery_cutting_boards: list[dict] = []
     waste_blocks: list[dict] = []
     recovered_inventory: list[dict] = []
@@ -354,6 +366,7 @@ def run_engine(
         )
         all_boards.extend(partial["boards"])
         all_t0_sheets.extend(partial["t0_sheets"])
+        all_rip_stack_groups.extend(partial.get("rip_stack_groups", []))
         recovery_cutting_boards.extend(partial.get("recovery_cutting_boards", []))
         waste_blocks.extend(partial.get("waste_blocks", []))
         recovered_inventory.extend(partial["recovered_inventory"])
@@ -525,6 +538,7 @@ def run_engine(
         output["t0_plan"] = {
             "t0_sheets_needed": total_physical_t0,
             "t0_sheets": all_t0_sheets,
+            "rip_stack_groups": all_rip_stack_groups,
             "total_utilization": round(
                 sum(float(sheet.get("utilization", 0)) for sheet in all_t0_sheets) / len(all_t0_sheets),
                 4,

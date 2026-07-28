@@ -62,11 +62,11 @@ export function BoardDetailModal({ board, color, onClose }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-black/25 backdrop-blur-sm" />
-      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.15)] border border-black/5 overflow-hidden"
+      <div className="relative bg-white w-full max-w-3xl max-h-[90vh] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.15)] border border-black/5 overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()} style={{ animation: "modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1)" }}>
         <style>{`@keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }`}</style>
 
-        <div className="p-5 border-b border-border/40 flex items-center justify-between" style={{ backgroundColor: color.light }}>
+        <div className="p-5 border-b border-border/40 flex items-center justify-between shrink-0" style={{ backgroundColor: color.light }}>
           <div className="flex items-center gap-3">
             <span className="w-4 h-4 rounded" style={{ backgroundColor: color.bg, border: `2px solid ${color.border}` }} />
             <div>
@@ -82,7 +82,7 @@ export function BoardDetailModal({ board, color, onClose }: {
           </div>
         </div>
 
-        <div className="flex flex-col lg:flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col lg:flex-col">
           <div className="p-5 flex flex-col items-center justify-start lg:border-b border-border/30 bg-[#fafafa] shrink-0">
             <div className="flex items-center gap-1 mb-2">
               <div className="h-px bg-apple-gray/20" style={{ width: "16px" }} />

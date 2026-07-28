@@ -46,7 +46,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   t0SheetStack?: number;
   /** Portrait is the normal T0 width-first plan; vertical rip uses long-axis lanes. */
   layoutOrientation?: "portrait_width_axis" | "landscape_long_axis";
-  /** Efficient common raw-sheet rip only; sheets separate afterward. */
+  /** Common raw-sheet rip only (共同叠切); sheets separate afterward. */
   ripStackSize?: number;
   sharedRipWidths?: number[];
   ripStackStages?: T0RipStackStage[];

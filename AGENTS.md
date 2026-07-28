@@ -79,6 +79,7 @@ backend/
 │   └── t0/
 │       ├── packer.py
 │       ├── recovery.py
+│       ├── rip_stack.py           # shared-rip (共同叠切) planner, used by all strategies
 │       └── planner.py
 ├── config/
 │   ├── board_config.json
@@ -120,6 +121,21 @@ Stack algorithm:
 3. Allocates matching T1 inventory or T0-derived strips.
 4. Packs required T0 sheets and recovered strips.
 5. Emits machine-friendly stack metadata.
+
+Two independent stacking concepts, both capped at 4 physical raw sheets:
+
+- **整张叠切** (`t0_sheet_stack`): sheets whose rip widths *and* cross-cut
+  contents are identical stay piled for both stages. Red `×N T0 Stacked` badge.
+- **共同叠切 / shared rip** (`rip_stack_*`, `shared_rip_widths`): sheets that
+  agree only on the *complete ordered* rip-width sequence pile for the one rip
+  pass, then separate for their own T1→T2 cross-cuts. Amber
+  `Shared rip ×4 · 876.3mm+876.3mm+573.6mm` badge.
+
+All three strategies plan shared rips through `cutting.t0.plan_shared_rip_stacks`,
+so the badge means the same thing everywhere. Pile height is counted in physical
+raw sheets, so a `t0_sheet_stack=2` entry plus a single sheet reads `×3`, and an
+entry already at `×4` has no room left on the saw. Partial-width matches are
+rejected by design — they force the operator to separate and re-measure mid-rip.
 
 ## Import Policy
 

@@ -62,7 +62,7 @@ interface CutPlanT0Sheet {
   waste_width?: number;
   /** Number of physical T0 raw sheets stacked together (叠切). Defaults to 1. */
   t0_sheet_stack?: number;
-  /** Efficient: common raw-sheet rip stack; sheets separate after these widths. */
+  /** Common raw-sheet rip stack (共同叠切); sheets separate after these widths. */
   rip_stack_group_id?: string;
   rip_stack_size?: number;
   rip_stack_layer?: number;
@@ -2080,8 +2080,12 @@ export function CutPlanTable({
     </div>
   );
 
+  // Which edge the operator feeds into the saw for the rip. Vertical Rip runs
+  // its lanes along the 2438.4mm long axis, so the 1219.2mm (4ft) edge goes in
+  // first; the normal width-axis plan rips the full length and feeds the
+  // 2438.4mm (8ft) edge.
   const formatCutHeading = (label: string, isVertical: boolean) => (
-    `${label}（${isVertical ? lc.edge8ftIn : lc.edge4ftIn}）`
+    `${label}（${isVertical ? lc.edge4ftIn : lc.edge8ftIn}）`
   );
 
   const renderSharedT0RipGroup = (group: SharedT0RipGroup, groupIndex: number) => {
