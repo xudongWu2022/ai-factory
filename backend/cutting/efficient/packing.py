@@ -1,5 +1,7 @@
 """FFD packing of parts within a strip on the selected sheet axis."""
 
+from collections import Counter, defaultdict
+
 from .constants import (
     BOARD_HEIGHT,
     DEFAULT_BOX_COLOR,
@@ -10,6 +12,242 @@ from .primitives import _cut_length, _cut_width
 
 PORTRAIT_ORIENTATION = "portrait_width_axis"
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
+MAX_CROSS_CUT_STACK = 4
+
+
+def _part_cut_signature(part: dict, axis_length, lane_fill_width) -> tuple[float, float]:
+    """Physical 2D cut identity used when redistributing stackable strips."""
+    return round(axis_length(part), 3), round(lane_fill_width(part), 3)
+
+
+def _strip_cut_counter(strip: dict, axis_length, lane_fill_width) -> Counter:
+    return Counter(
+        _part_cut_signature(part, axis_length, lane_fill_width)
+        for part in strip["parts"]
+    )
+
+
+def _can_average_strips(strips: list[dict], axis_length, lane_fill_width) -> bool:
+    """Whether ``strips`` can be redistributed into one repeated cut pattern.
+
+    A stack is valid when the pooled quantity of every physical part size is
+    divisible by the number of layers.  The repeated per-layer pattern then
+    has exactly the average length usage of the original feasible strips, so
+    it cannot overflow their common stock length.
+    """
+    stack_size = len(strips)
+    if stack_size < 2 or stack_size > MAX_CROSS_CUT_STACK:
+        return False
+    if len({bool(strip.get("no_trim")) for strip in strips}) != 1:
+        return False
+
+    totals = Counter()
+    for strip in strips:
+        totals.update(_strip_cut_counter(strip, axis_length, lane_fill_width))
+    return all(quantity % stack_size == 0 for quantity in totals.values())
+
+
+def _find_average_group(remaining: list[dict], stack_size: int,
+                        axis_length, lane_fill_width) -> tuple[int, ...] | None:
+    """Find one divisible 2–4 layer group in O(n²) time or better."""
+    for no_trim in (False, True):
+        source_indices = [
+            index for index, strip in enumerate(remaining)
+            if bool(strip.get("no_trim")) is no_trim
+        ]
+        if len(source_indices) < stack_size:
+            continue
+
+        counters = [
+            _strip_cut_counter(remaining[index], axis_length, lane_fill_width)
+            for index in source_indices
+        ]
+        shapes = sorted({shape for counter in counters for shape in counter})
+        residues = [
+            tuple(counter.get(shape, 0) % stack_size for shape in shapes)
+            for counter in counters
+        ]
+
+        if stack_size == 2:
+            seen: dict[tuple[int, ...], int] = {}
+            for local_index, residue in enumerate(residues):
+                complement = tuple((-value) % 2 for value in residue)
+                if complement in seen:
+                    return (
+                        source_indices[seen[complement]],
+                        source_indices[local_index],
+                    )
+                seen.setdefault(residue, local_index)
+            continue
+
+        if stack_size == 3:
+            by_residue: dict[tuple[int, ...], list[int]] = defaultdict(list)
+            for local_index, residue in enumerate(residues):
+                by_residue[residue].append(local_index)
+            for left in range(len(residues)):
+                for right in range(left + 1, len(residues)):
+                    complement = tuple(
+                        (-(residues[left][axis] + residues[right][axis])) % 3
+                        for axis in range(len(shapes))
+                    )
+                    third = next(
+                        (
+                            candidate for candidate in by_residue.get(complement, [])
+                            if candidate != left and candidate != right
+                        ),
+                        None,
+                    )
+                    if third is not None:
+                        return tuple(sorted((
+                            source_indices[left],
+                            source_indices[right],
+                            source_indices[third],
+                        )))
+            continue
+
+        # Four layers: match two disjoint pairs whose residue sums complement
+        # each other modulo four.
+        pairs_by_sum: dict[tuple[int, ...], list[tuple[int, int]]] = defaultdict(list)
+        for left in range(len(residues)):
+            for right in range(left + 1, len(residues)):
+                pair_sum = tuple(
+                    (residues[left][axis] + residues[right][axis]) % 4
+                    for axis in range(len(shapes))
+                )
+                complement = tuple((-value) % 4 for value in pair_sum)
+                previous = next(
+                    (
+                        pair for pair in pairs_by_sum.get(complement, [])
+                        if left not in pair and right not in pair
+                    ),
+                    None,
+                )
+                if previous is not None:
+                    return tuple(sorted((
+                        source_indices[previous[0]],
+                        source_indices[previous[1]],
+                        source_indices[left],
+                        source_indices[right],
+                    )))
+                pairs_by_sum[pair_sum].append((left, right))
+    return None
+
+
+def _average_strip_group(strips: list[dict], axis_length, lane_fill_width,
+                         board_height: float, trim_loss: float) -> list[dict]:
+    """Redistribute a compatible group so every layer has one cut pattern."""
+    stack_size = len(strips)
+    by_size: dict[tuple[float, float], list[dict]] = defaultdict(list)
+    for strip in strips:
+        for part in strip["parts"]:
+            by_size[_part_cut_signature(part, axis_length, lane_fill_width)].append(part)
+
+    layers: list[list[dict]] = [[] for _ in range(stack_size)]
+    for signature in sorted(by_size, key=lambda item: (-item[0], -item[1])):
+        matching = sorted(by_size[signature], key=lambda part: str(part.get("part_id", "")))
+        per_layer = len(matching) // stack_size
+        for layer in range(stack_size):
+            start = layer * per_layer
+            layers[layer].extend(matching[start:start + per_layer])
+
+    no_trim = bool(strips[0].get("no_trim"))
+    effective_usable = board_height if no_trim else board_height - 2 * trim_loss
+    averaged = []
+    for parts in layers:
+        parts.sort(key=lambda part: (
+            -axis_length(part),
+            -lane_fill_width(part),
+            str(part.get("part_id", "")),
+        ))
+        used = sum(axis_length(part) for part in parts)
+        kerf = max(0, len(parts) - 1) * SAW_KERF
+        averaged.append({
+            "remaining": 0 if no_trim else effective_usable - used - kerf,
+            "parts": parts,
+            **({"no_trim": True} if no_trim else {}),
+        })
+    return averaged
+
+
+def rebalance_for_cross_cut_stacks(open_strips: list[dict], axis_length,
+                                   lane_fill_width, board_height: float,
+                                   trim_loss: float = TRIM_LOSS) -> list[dict]:
+    """Repack FFD strips into repeated machine-cut patterns, max stack four.
+
+    FFD minimizes the strip count, but it can concentrate equal lengths into
+    different layouts.  For example, two feasible strips may be
+    ``[760, 760, 715.5]`` and ``[715.5, 715.5, 715.5]``.  Pooling those parts
+    produces two identical ``[760, 715.5, 715.5]`` layers, saving one complete
+    machine take without consuming another strip.
+
+    The search keeps the FFD strip count fixed and only accepts groups whose
+    aggregate size counts divide evenly across 2–4 layers.  Existing repeated
+    patterns are taken first; the remaining small pattern set is searched for
+    mixed groups from four layers down to pairs.
+    """
+    if len(open_strips) < 2:
+        return open_strips
+
+    def layout_key(strip: dict) -> tuple:
+        counts = _strip_cut_counter(strip, axis_length, lane_fill_width)
+        return (
+            bool(strip.get("no_trim")),
+            tuple(sorted(counts.items())),
+        )
+
+    # Pull large, already-identical runs out cheaply before the mixed-layout
+    # combination search.  Leave at most three members of each signature.
+    buckets: dict[tuple, list[dict]] = defaultdict(list)
+    for strip in open_strips:
+        buckets[layout_key(strip)].append(strip)
+
+    grouped: list[list[dict]] = []
+    remaining: list[dict] = []
+    for key in sorted(buckets, key=str):
+        bucket = buckets[key]
+        while len(bucket) >= MAX_CROSS_CUT_STACK:
+            grouped.append(bucket[:MAX_CROSS_CUT_STACK])
+            del bucket[:MAX_CROSS_CUT_STACK]
+        remaining.extend(bucket)
+
+    # Prefer the largest valid pile.  This bounded (2–4) search is performed
+    # only on the signature remainders, not the full production quantity.
+    for stack_size in range(MAX_CROSS_CUT_STACK, 1, -1):
+        while len(remaining) >= stack_size:
+            match = _find_average_group(
+                remaining,
+                stack_size,
+                axis_length,
+                lane_fill_width,
+            )
+            if match is None:
+                break
+            assert _can_average_strips(
+                [remaining[index] for index in match],
+                axis_length,
+                lane_fill_width,
+            )
+            selected = set(match)
+            grouped.append([remaining[index] for index in match])
+            remaining = [
+                strip for index, strip in enumerate(remaining)
+                if index not in selected
+            ]
+
+    rebalanced: list[dict] = []
+    grouped.sort(key=lambda group: (-len(group), layout_key(group[0])))
+    for group in grouped:
+        rebalanced.extend(
+            _average_strip_group(
+                group,
+                axis_length,
+                lane_fill_width,
+                board_height,
+                trim_loss,
+            )
+        )
+    rebalanced.extend(sorted(remaining, key=layout_key))
+    return rebalanced
 
 
 def ffd_strip_pack(parts: list, strip_width: float, board_type: str,
@@ -95,6 +333,13 @@ def ffd_strip_pack(parts: list, strip_width: float, board_type: str,
                 "remaining": usable - cl,
                 "parts": [part],
             })
+
+    open_strips = rebalance_for_cross_cut_stacks(
+        open_strips,
+        axis_length,
+        lane_fill_width,
+        board_height,
+    )
 
     strip_area = strip_width * board_height
     results = []

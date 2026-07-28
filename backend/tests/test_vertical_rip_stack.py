@@ -1,7 +1,9 @@
 from cutting.stack.vertical_rip import (
+    _rebalance_vertical_inventory_lanes,
     allocate_vertical_lanes,
     build_vertical_lanes,
     pack_vertical_t0_lanes,
+    rebalance_vertical_sheets_for_stacks,
     stack_identical_vertical_sheets,
 )
 from cutting.stack.stretcher_board import plan_sequential_stretcher_boards
@@ -151,6 +153,73 @@ def test_inventory_first_uses_exact_t1_and_t0_start_skips_it():
     assert used == {}
 
 
+def test_inventory_t1_lanes_dynamically_average_into_one_x2_take():
+    lane_a_parts = [
+        part("A490-1", 1300.0, 490.0),
+        part("A490-2", 1300.0, 490.0),
+        part("A200", 1300.0, 200.0),
+    ]
+    lane_b_parts = [part(f"B200-{index}", 1300.0, 200.0) for index in range(5)]
+    lanes = [
+        {
+            "lane_width": 1300.0,
+            "parts": lane_parts,
+            "source": "inventory",
+            "source_board_type": "T1-1300x1219.2",
+        }
+        for lane_parts in (lane_a_parts, lane_b_parts)
+    ]
+
+    balanced = _rebalance_vertical_inventory_lanes(lanes, "WhiteBirch", trim_loss=5)
+
+    assert len(balanced) == 2
+    assert balanced[0]["pattern_key"] == balanced[1]["pattern_key"]
+    assert [part["cut_width"] for part in balanced[0]["parts"]] == [490.0, 200.0, 200.0, 200.0]
+    assert [part["cut_width"] for part in balanced[1]["parts"]] == [490.0, 200.0, 200.0, 200.0]
+    assert sorted(
+        item["part_id"] for lane in balanced for item in lane["parts"]
+    ) == sorted(item["part_id"] for item in lane_a_parts + lane_b_parts)
+
+
+def test_equal_rip_t0_sheets_dynamically_average_crosscuts_before_stack():
+    lane_a_parts = [
+        part("A490-1", 1300.0, 490.0),
+        part("A490-2", 1300.0, 490.0),
+        part("A200", 1300.0, 200.0),
+    ]
+    lane_b_parts = [part(f"B200-{index}", 1300.0, 200.0) for index in range(5)]
+
+    def sheet(parts):
+        widths = "+".join(str(item["cut_width"]) for item in parts)
+        return {
+            "lanes": [{
+                "lane_width": 1300.0,
+                "parts": parts,
+                "pattern_key": f"1300.0|{widths}",
+                "color": "WhiteBirch",
+            }],
+            "remaining_x": 1128.4,
+            "layout_orientation": "landscape_long_axis",
+            "t0_sheet_stack": 1,
+        }
+
+    original = [sheet(lane_a_parts), sheet(lane_b_parts)]
+    balanced = rebalance_vertical_sheets_for_stacks(original, trim_loss=5)
+    stacked = stack_identical_vertical_sheets(balanced, max_stack=4)
+
+    assert len(balanced) == 2
+    assert len(stacked) == 1
+    assert stacked[0]["t0_sheet_stack"] == 2
+    assert [item["cut_width"] for item in balanced[0]["lanes"][0]["parts"]] == [490.0, 200.0, 200.0, 200.0]
+    assert [item["cut_width"] for item in balanced[1]["lanes"][0]["parts"]] == [490.0, 200.0, 200.0, 200.0]
+    assert sorted(
+        item["part_id"]
+        for balanced_sheet in balanced
+        for lane in balanced_sheet["lanes"]
+        for item in lane["parts"]
+    ) == sorted(item["part_id"] for item in lane_a_parts + lane_b_parts)
+
+
 def test_identical_landscape_sheets_stack_in_passes_of_four():
     one_lane, _ = build_vertical_lanes([part("A", 1300.0, 569.6)], "WhiteBirch", trim_loss=0)
     sheets = pack_vertical_t0_lanes(one_lane * 5, trim_loss=0)
@@ -264,8 +333,8 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     assert result["cut_algorithm"] == "vertical_rip_stack"
     assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
-    assert result["engine_fingerprint"] == "vertical-rip-stack/v4"
-    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v4"
+    assert result["engine_fingerprint"] == "vertical-rip-stack/v5"
+    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v5"
     assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
     assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
     assert all(

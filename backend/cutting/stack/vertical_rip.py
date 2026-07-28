@@ -11,6 +11,7 @@ from cutting.efficient import (
     _validate_cut_result,
     load_inventory,
     load_parts,
+    rebalance_for_cross_cut_stacks,
 )
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
@@ -25,7 +26,7 @@ from .t0_packer import (
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
-ENGINE_FINGERPRINT = "vertical-rip-stack/v4"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v5"
 
 
 def _is_stretcher(part: dict) -> bool:
@@ -377,6 +378,60 @@ def allocate_vertical_lanes(
     return inventory_lanes, t0_lanes, used_inventory
 
 
+def _vertical_cross_length(part: dict) -> float:
+    return float(part.get("cut_width") or part.get("Width") or 0)
+
+
+def _vertical_lane_width(part: dict) -> float:
+    return float(part.get("cut_length") or part.get("Height") or 0)
+
+
+def _rebalance_vertical_inventory_lanes(
+    lanes: list[dict],
+    color: str,
+    trim_loss: float,
+) -> list[dict]:
+    """Dynamically equalize compatible T1 lanes after inventory allocation."""
+    by_context: dict[tuple, list[dict]] = defaultdict(list)
+    for lane in lanes:
+        context = (
+            _r1(lane["lane_width"]),
+            str(lane.get("source_board_type", "")),
+            lane.get("rip_from"),
+            lane.get("rip_leftover"),
+        )
+        by_context[context].append(lane)
+
+    rebalanced: list[dict] = []
+    usable_cross = T0_WIDTH - 2 * trim_loss
+    for context in sorted(by_context, key=str):
+        matching = by_context[context]
+        layouts = rebalance_for_cross_cut_stacks(
+            matching,
+            _vertical_cross_length,
+            _vertical_lane_width,
+            T0_WIDTH,
+            trim_loss=trim_loss,
+        )
+        sample = matching[0]
+        for layout in layouts:
+            lane = _vertical_lane(
+                sample["lane_width"],
+                layout["parts"],
+                color,
+                usable_cross,
+            )
+            lane.update({
+                "source": sample.get("source"),
+                "source_board_type": sample.get("source_board_type"),
+            })
+            for key in ("rip_from", "rip_leftover"):
+                if sample.get(key) is not None:
+                    lane[key] = sample[key]
+            rebalanced.append(lane)
+    return rebalanced
+
+
 def _new_t0_sheet(usable_x: float) -> dict:
     return {
         "layout_orientation": LANDSCAPE_ORIENTATION,
@@ -585,6 +640,104 @@ def _sheet_signature(sheet: dict) -> tuple[str, ...]:
     return tuple(str(lane["pattern_key"]) for lane in sheet["lanes"])
 
 
+def _sheet_rip_signature(sheet: dict) -> tuple[float, ...]:
+    """Canonical T0 rip widths; cross-cut patterns are optimized separately."""
+    return tuple(sorted((_r1(lane["lane_width"]) for lane in sheet["lanes"]), reverse=True))
+
+
+def _rebuild_vertical_sheet(
+    parts: list[dict],
+    rip_widths: tuple[float, ...],
+    color: str,
+    trim_loss: float,
+) -> dict | None:
+    """Repack one averaged part layer onto an unchanged T0 rip layout."""
+    usable_x = BOARD_HEIGHT - 2 * trim_loss
+    usable_cross = T0_WIDTH - 2 * trim_loss
+    width_counts = Counter(rip_widths)
+    lanes: list[dict] = []
+    for lane_width in sorted(width_counts, reverse=True):
+        matching_parts = [
+            part for part in parts
+            if _r1(_vertical_lane_width(part)) == lane_width
+        ]
+        split = _even_split_into_lanes(
+            matching_parts,
+            width_counts[lane_width],
+            usable_cross,
+        )
+        if split is None or len(split) != width_counts[lane_width]:
+            return None
+        lanes.extend(
+            _vertical_lane(lane_width, lane_parts, color, usable_cross)
+            for lane_parts in split
+        )
+
+    sheet = _new_t0_sheet(usable_x)
+    for lane in lanes:
+        _place_lane_on_sheet(sheet, lane)
+    return sheet
+
+
+def rebalance_vertical_sheets_for_stacks(
+    sheets: list[dict],
+    trim_loss: float,
+) -> list[dict]:
+    """Average cross-cut demand across equal T0 rip layouts before stacking.
+
+    Raw sheets are only candidates when their rip-width sequence is the same.
+    Within a 2–4 sheet candidate, every complete part-size quantity must divide
+    evenly.  Each averaged layer is then physically re-packed into the original
+    number of lanes; a failed fit falls back to the untouched sheets.
+    """
+    by_rip_layout: dict[tuple[float, ...], list[dict]] = defaultdict(list)
+    for sheet in sheets:
+        by_rip_layout[_sheet_rip_signature(sheet)].append(sheet)
+
+    optimized: list[dict] = []
+    for rip_widths in sorted(by_rip_layout, reverse=True):
+        matching = by_rip_layout[rip_widths]
+        if len(matching) < 2:
+            optimized.extend(matching)
+            continue
+
+        containers = [
+            {
+                "parts": [
+                    part
+                    for lane in sheet["lanes"]
+                    for part in lane["parts"]
+                ]
+            }
+            for sheet in matching
+        ]
+        layouts = rebalance_for_cross_cut_stacks(
+            containers,
+            _vertical_cross_length,
+            _vertical_lane_width,
+            T0_WIDTH,
+            trim_loss=trim_loss,
+        )
+        color = next(
+            (
+                str(lane.get("color"))
+                for sheet in matching
+                for lane in sheet["lanes"]
+                if lane.get("color")
+            ),
+            DEFAULT_BOX_COLOR,
+        )
+        rebuilt = [
+            _rebuild_vertical_sheet(layout["parts"], rip_widths, color, trim_loss)
+            for layout in layouts
+        ]
+        if any(sheet is None for sheet in rebuilt):
+            optimized.extend(matching)
+        else:
+            optimized.extend(sheet for sheet in rebuilt if sheet is not None)
+    return optimized
+
+
 def stack_identical_vertical_sheets(sheets: list[dict], max_stack: int = MAX_STACK) -> list[dict]:
     """Merge identical lane layouts into machine passes no larger than ``max_stack``."""
     by_signature: dict[tuple[str, ...], list[dict]] = defaultdict(list)
@@ -767,6 +920,11 @@ def run_engine(
             color_inventory,
             force_t0_start=force_t0_start,
         )
+        inventory_lanes = _rebalance_vertical_inventory_lanes(
+            inventory_lanes,
+            color,
+            trim_loss,
+        )
         _stack_inventory_lanes(inventory_lanes, color)
 
         color_boards: list[dict] = []
@@ -784,6 +942,10 @@ def run_engine(
 
         t0_board_type = _t0_board_type(color_inventory)
         normal_t0_sheets = pack_vertical_t0_lanes(t0_lanes, trim_loss)
+        normal_t0_sheets = rebalance_vertical_sheets_for_stacks(
+            normal_t0_sheets,
+            trim_loss,
+        )
         dedicated_stretcher_sheets, color_unplaced_stretchers = plan_sequential_stretcher_boards(
             stretcher_parts, color, trim_loss
         )

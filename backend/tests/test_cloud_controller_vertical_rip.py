@@ -61,14 +61,14 @@ def test_process_order_dispatches_vertical_rip_and_persists_settings(tmp_path, m
         seen["trim_loss_mm"] = kwargs["trim_loss_mm"]
         return {
             "boards": [],
-            "engine_fingerprint": "vertical-rip-stack/v1",
+            "engine_fingerprint": "vertical-rip-stack/v5",
             "t0_plan": {"t0_sheets": []},
             "summary": {
                 "boards_used": 0,
                 "overall_utilization": 0.0,
                 "total_parts_placed": 0,
                 "total_waste": 0,
-                "engine_fingerprint": "vertical-rip-stack/v1",
+                "engine_fingerprint": "vertical-rip-stack/v5",
             },
         }
 
