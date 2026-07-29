@@ -28,6 +28,11 @@ export interface Part {
   rotated?: boolean;
   auto_swapped?: boolean;
   dynamic_rotated?: boolean;
+  has_grain?: boolean;
+  grain_direction?: "LG" | "SG" | "NONE";
+  grain_axis?: "length" | "width" | "none";
+  grain_locked?: boolean;
+  grain_rotated?: boolean;
   is_pre_cut?: boolean;
   source_row?: number;
   reason?: string;
@@ -44,6 +49,8 @@ export interface CabinetBreakdownEntry {
   cab_type: string;
   color?: string;
   thickness?: number;
+  has_grain?: boolean;
+  sheet_grain_axis?: "long_edge" | "none";
   count: number;
   parts: {
     part_id: string;
@@ -84,6 +91,8 @@ export interface Board {
   rip_width?: number;
   color?: string;
   thickness?: number;
+  has_grain?: boolean;
+  sheet_grain_axis?: "long_edge" | "none";
   parts: Part[];
   trim_loss: number;
   saw_kerf: number;
@@ -281,6 +290,8 @@ export interface CutResult {
     t0_sheets?: Array<{
       sheet_id: string;
       thickness?: number;
+      has_grain?: boolean;
+      sheet_grain_axis?: "long_edge" | "none";
       layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
       recovered_strips?: RecoveredStrip[];
       rip_stack_group_id?: string;

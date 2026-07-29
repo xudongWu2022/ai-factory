@@ -21,8 +21,8 @@ MIGRATIONS_DIR = os.path.join(
 )
 
 SEED_BOX_COLORS = [
-    {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "sort_order": 1},
-    {"key": "WhiteMelamine", "name_en": "White Melamine Plywood", "name_zh": "白色三聚氰胺板",   "name_es": "Melamina Blanca",                 "hex_color": "#FAFAFA", "sort_order": 2},
+    {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "has_grain": False, "sort_order": 1},
+    {"key": "WhiteMelamine", "name_en": "White Melamine Plywood", "name_zh": "白色三聚氰胺板",   "name_es": "Melamina Blanca",                 "hex_color": "#FAFAFA", "has_grain": False, "sort_order": 2},
 ]
 
 SEED_MATERIAL_OPTIONS = [

@@ -209,6 +209,9 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                   style={{
                     left: `${p.left}%`, bottom: `${visualBottomOffset}%`, width: `${p.width}%`, height: `${p.height}%`,
                     backgroundColor: color.bg,
+                    backgroundImage: p.grain_locked
+                      ? "repeating-linear-gradient(0deg, rgba(120,78,40,.22) 0, rgba(120,78,40,.22) 1px, transparent 1px, transparent 10px)"
+                      : undefined,
                     borderRight: `1px solid ${color.border}`,
                     borderTop: p.height < 100 ? `1px solid ${color.border}` : undefined,
                   }}

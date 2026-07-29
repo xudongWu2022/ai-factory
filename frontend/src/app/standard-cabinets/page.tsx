@@ -39,6 +39,8 @@ interface ResolvedOrderRow {
   fixedShelfQty: number;
   drawerQty: number;
   boxColor: string;
+  grainDirection: string;
+  grainOverrides: string;
   cncParts: string;
   type: string;
   source: string;
@@ -323,6 +325,8 @@ function resolveOrderRows(
       const cabinetNo = asText(readCell(row, ["Cabinet No.", "Cabinet No", "No.", "No", "柜号"])) || String(index + 1);
       const qty = asQty(readCell(row, ["Qty", "Quantity", "Count", "数量"]));
       const boxColor = asText(readCell(row, ["Box Color", "BoxColor", "Color", "颜色", "箱体颜色"]));
+      const grainDirection = asText(readCell(row, ["Grain Direction", "GrainDirection", "纹路方向", "木纹方向"])).toUpperCase();
+      const grainOverrides = asText(readCell(row, ["Grain Overrides", "Grain Override", "纹路覆盖", "木纹覆盖"]));
       const inputWidth = asOptionalNumber(readCell(row, ["W", "W\"", "Width", "宽", "宽度"]));
       const inputHeight = asOptionalNumber(readCell(row, ["H", "H\"", "Height", "高", "高度"]));
       const inputDepth = asOptionalNumber(readCell(row, ["D", "D\"", "Depth", "深", "深度"]));
@@ -350,6 +354,8 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          grainDirection,
+          grainOverrides,
           cncParts,
           type: "skip",
           source: "input",
@@ -376,6 +382,8 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          grainDirection,
+          grainOverrides,
           cncParts,
           type: "",
           source: "",
@@ -402,6 +410,8 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          grainDirection,
+          grainOverrides,
           cncParts,
           type: "skip",
           source: "input",
@@ -429,6 +439,8 @@ function resolveOrderRows(
           fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? 0 : 0,
           drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? 0 : 0,
           boxColor,
+          grainDirection,
+          grainOverrides,
           cncParts,
           type: "",
           source: "",
@@ -465,6 +477,8 @@ function resolveOrderRows(
         fixedShelfQty: applyQuantityOverrides ? inputFixedShelfQty.value ?? standardFixedShelfQty : standardFixedShelfQty,
         drawerQty: applyQuantityOverrides ? inputDrawerQty.value ?? standardDrawerQty : standardDrawerQty,
         boxColor,
+        grainDirection,
+        grainOverrides,
         cncParts,
         type: resolution.type ?? "",
         source: resolution.source,
@@ -495,6 +509,8 @@ function toExportRows(rows: ResolvedOrderRow[]) {
     "Fixed Shelf Qty": row.fixedShelfQty,
     "Drawer Qty": row.drawerQty,
     "Box Color": row.boxColor,
+    "Grain Direction": row.grainDirection,
+    "Grain Overrides": row.grainOverrides,
     CNC: row.cncParts,
     Type: row.type,
   }));
@@ -533,6 +549,8 @@ function toDetailedExportRows(rows: ResolvedOrderRow[]) {
       "Edge finished": "",
       "Door Panel Color": "",
       "Box Color": row.boxColor,
+      "Grain Direction": row.grainDirection,
+      "Grain Overrides": row.grainOverrides,
       "Special Hardware": "",
     };
   });
@@ -550,6 +568,8 @@ const RESOLVED_SHEET_HEADERS = [
   "Fixed Shelf Qty",
   "Drawer Qty",
   "Box Color",
+  "Grain Direction",
+  "Grain Overrides",
   "CNC",
   "Type",
 ];
@@ -566,6 +586,8 @@ const RESOLVED_SHEET_COLUMNS = [
   { width: 18 },
   { width: 11 },
   { width: 16 },
+  { width: 16 },
+  { width: 32 },
   { width: 28 },
   { width: 10 },
 ];
@@ -580,6 +602,22 @@ const PRE_CUT_PARTS_COLUMNS = [
   { width: 18 },
   { width: 18 },
   { width: 8 },
+];
+
+const STANDALONE_BOARD_HEADERS = [
+  "Cut Length (mm)",
+  "Cut Width (mm)",
+  "Qty",
+  "Box Color",
+  "Grain Direction",
+];
+
+const STANDALONE_BOARD_COLUMNS = [
+  { width: 18 },
+  { width: 18 },
+  { width: 8 },
+  { width: 18 },
+  { width: 18 },
 ];
 
 const STANDALONE_BOARD_SHEET_NAME = "单独板子裁切";
@@ -612,6 +650,8 @@ const DETAILED_SHEET_HEADERS = [
   "Edge finished",
   "Door Panel Color",
   "Box Color",
+  "Grain Direction",
+  "Grain Overrides",
   "Special Hardware",
 ];
 
@@ -634,6 +674,8 @@ const DETAILED_SHEET_COLUMNS = [
   { width: 14 },
   { width: 18 },
   { width: 16 },
+  { width: 16 },
+  { width: 32 },
   { width: 18 },
 ];
 
@@ -652,19 +694,25 @@ function buildResolvedSheetData(rows: ResolvedOrderRow[]): SheetData {
       row["Fixed Shelf Qty"],
       row["Drawer Qty"],
       row["Box Color"],
+      row["Grain Direction"],
+      row["Grain Overrides"],
       row.CNC,
       row.Type,
     ]),
   ];
 }
 
-function buildCutDimensionSheetData(rows: Record<string, unknown>[]): SheetData {
+function buildCutDimensionSheetData(rows: Record<string, unknown>[], includeMaterial = false): SheetData {
   return [
-    PRE_CUT_PARTS_HEADERS,
+    includeMaterial ? STANDALONE_BOARD_HEADERS : PRE_CUT_PARTS_HEADERS,
     ...rows.map((row) => [
       asText(readCell(row, ["Cut Length (mm)", "Cut Length", "Cut_Length"])),
       asText(readCell(row, ["Cut Width (mm)", "Cut Width", "Cut_Width"])),
       asText(readCell(row, ["Qty", "Quantity"])),
+      ...(includeMaterial ? [
+        asText(readCell(row, ["Box Color", "BoxColor", "Color", "颜色"])),
+        asText(readCell(row, ["Grain Direction", "GrainDirection", "纹路方向", "木纹方向"])).toUpperCase(),
+      ] : []),
     ]),
   ];
 }
@@ -687,8 +735,8 @@ function buildPipelineSheets(
     },
     {
       sheet: STANDALONE_BOARD_SHEET_NAME,
-      data: buildCutDimensionSheetData(standaloneRows),
-      columns: PRE_CUT_PARTS_COLUMNS,
+      data: buildCutDimensionSheetData(standaloneRows, true),
+      columns: STANDALONE_BOARD_COLUMNS,
     },
   ];
 }
@@ -1264,6 +1312,8 @@ export default function StandardCabinetsPage() {
         "H",
         "D",
         "Box Color",
+        "Grain Direction",
+        "Grain Overrides",
         "Door Qty",
         "Hinge Qty",
         "Adjustable Shelf Qty",
@@ -1277,8 +1327,8 @@ export default function StandardCabinetsPage() {
       ["", "", ""],
     ];
     const standaloneData: SheetData = [
-      PRE_CUT_PARTS_HEADERS,
-      ["", "", ""],
+      STANDALONE_BOARD_HEADERS,
+      ["", "", "", "", ""],
     ];
     await writeXlsxFile([
       {
@@ -1292,6 +1342,8 @@ export default function StandardCabinetsPage() {
         { width: 8 },
         { width: 8 },
         { width: 16 },
+        { width: 16 },
+        { width: 32 },
         { width: 10 },
         { width: 10 },
         { width: 20 },
@@ -1308,7 +1360,7 @@ export default function StandardCabinetsPage() {
       {
         sheet: STANDALONE_BOARD_SHEET_NAME,
         data: standaloneData,
-        columns: PRE_CUT_PARTS_COLUMNS,
+        columns: STANDALONE_BOARD_COLUMNS,
       },
     ]).toFile("standard_cabinet_order_template.xlsx");
   };
@@ -1597,7 +1649,7 @@ export default function StandardCabinetsPage() {
                 )}
 
                 <div className="max-h-[65vh] overflow-auto border border-border rounded-lg">
-                  <table className="w-full min-w-[1510px] text-left">
+                  <table className="w-full min-w-[1740px] text-left">
                     <thead className="bg-black/[0.02] border-b border-border">
                       <tr>
                         <TableHeader sticky align="right">No.</TableHeader>
@@ -1613,6 +1665,8 @@ export default function StandardCabinetsPage() {
                         <TableHeader sticky align="right">Fixed Shelf</TableHeader>
                         <TableHeader sticky align="right">Drawer</TableHeader>
                         <TableHeader sticky>Box Color</TableHeader>
+                        <TableHeader sticky>Grain</TableHeader>
+                        <TableHeader sticky>Grain Overrides</TableHeader>
                         <TableHeader sticky>Type</TableHeader>
                         <TableHeader sticky>Status</TableHeader>
                         <TableHeader sticky align="right">Edit</TableHeader>
@@ -1700,6 +1754,8 @@ export default function StandardCabinetsPage() {
                               />
                             </td>
                             <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.boxColor}</td>
+                            <td className="py-3 px-4 text-[13px] font-semibold whitespace-nowrap">{row.grainDirection || "LG (default)"}</td>
+                            <td className="py-3 px-4 text-[12px] font-mono whitespace-nowrap">{row.grainOverrides || "--"}</td>
                             <td className="py-3 px-4 text-[13px] whitespace-nowrap">{row.type || "N/A"}</td>
                             <td className="py-3 px-4 text-[13px]">
                               <StatusBadge status={row.status} source={row.source} message={row.message} />

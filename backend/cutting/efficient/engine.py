@@ -34,6 +34,7 @@ from .loaders import load_inventory, load_parts, normalize_thickness
 from .packing import ffd_strip_pack
 from .primitives import _cut_length, _cut_width
 from .validator import _validate_cut_result
+from cutting.grain import annotate_grain_output, assert_grain_result, is_grain_locked
 
 
 def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
@@ -267,6 +268,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
 
     # ─── Load data ───
     parts, skipped_rows = load_parts(parts_path)
+    grain_expected_parts = list(parts)
     inventory_by_material = load_inventory(inventory_path)
     if not inventory_by_material:
         raise RuntimeError("Inventory is empty")
@@ -294,7 +296,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
             if needs_full_h:
                 p["skip_trim"] = True
             valid_parts.append(p)
-        elif fits_rotated:
+        elif fits_rotated and not is_grain_locked(p):
             cl_orig = p.get("cut_length", h)
             cw_orig = p.get("cut_width", w)
             p["Height"] = w
@@ -605,8 +607,12 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     if cabinet_breakdown:
         output["cabinet_breakdown"] = cabinet_breakdown
 
-    # Integrity validation — appends to issues, never raises
+    annotate_grain_output(output)
+
+    # Integrity validation — normal layout issues remain reportable, while a
+    # grain mismatch is a hard production failure and prevents JSON write-back.
     _validate_cut_result(output, cabinet_breakdown, total_parts_required, oversized_parts)
+    assert_grain_result(grain_expected_parts, output["boards"])
 
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2, ensure_ascii=False)

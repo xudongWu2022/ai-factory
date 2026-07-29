@@ -391,6 +391,12 @@ def ffd_strip_pack(parts: list, strip_width: float, board_type: str,
                     "rotated": p.get("rotated", False),
                     "auto_swapped": p.get("auto_swapped", False),
                     "dynamic_rotated": p.get("dynamic_rotated", False),
+                    "has_grain": p.get("has_grain", False),
+                    "grain_direction": p.get("grain_direction", "NONE"),
+                    "grain_axis": p.get("grain_axis", "none"),
+                    "grain_locked": p.get("grain_locked", False),
+                    "grain_rotated": p.get("grain_rotated", False),
+                    "grain_oriented": p.get("grain_oriented", False),
                 }
                 for p in strip["parts"]
             ],

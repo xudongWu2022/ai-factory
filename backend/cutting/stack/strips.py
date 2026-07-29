@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from cutting.efficient import DEFAULT_BOX_COLOR
+from cutting.grain import is_grain_locked
 
 from .constants import (
     BOARD_HEIGHT,
@@ -42,7 +43,11 @@ def _parts_fit_or_rotate(parts: list[dict], trim_loss: float) -> tuple[list[dict
 
         # Rotation is only a physical rescue path. Width matching for T1 still
         # uses the final cut_width after this step.
-        if length <= usable_width + 1e-6 and width <= BOARD_HEIGHT + 1e-6:
+        if (
+            length <= usable_width + 1e-6
+            and width <= BOARD_HEIGHT + 1e-6
+            and not is_grain_locked(part)
+        ):
             rotated = {
                 **part,
                 "Height": part["Width"],
@@ -91,7 +96,12 @@ def _orient_parts_for_packing(parts: list[dict], trim_loss: float) -> list[dict]
     oriented: list[dict] = []
     for (width, length), group in sorted(groups.items()):
         lonely = len(lengths_by_width[width]) == 1
-        if lonely and width > length + 0.05 and length <= usable + 1e-6:
+        if (
+            lonely
+            and width > length + 0.05
+            and length <= usable + 1e-6
+            and not any(is_grain_locked(part) for part in group)
+        ):
             n = len(group)
             if lanes_width(n, width, length) < lanes_width(n, length, width) - 0.05:
                 group = [{

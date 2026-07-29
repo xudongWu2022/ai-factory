@@ -169,4 +169,10 @@ def _normalize_part(part: dict, color: str) -> dict:
         "thickness": normalize_thickness(part.get("thickness")),
         "rotated": part.get("rotated", False),
         "auto_swapped": part.get("auto_swapped", False),
+        "has_grain": part.get("has_grain", False),
+        "grain_direction": part.get("grain_direction", "NONE"),
+        "grain_axis": part.get("grain_axis", "none"),
+        "grain_locked": part.get("grain_locked", False),
+        "grain_rotated": part.get("grain_rotated", False),
+        "grain_oriented": part.get("grain_oriented", False),
     }

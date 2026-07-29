@@ -20,6 +20,7 @@ from .constants import (
     STRIP_WIDTH_WIDE,
 )
 from .primitives import _cut_length, _cut_width, strip_usable_height
+from cutting.grain import is_grain_locked
 
 PORTRAIT_ORIENTATION = "portrait_width_axis"
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
@@ -103,7 +104,7 @@ def build_strip_demand(parts: list, inventory: dict = None, force_t0_start: bool
         # After rotation: new Width = original Height, new Height = original Width
         # Condition: original cut Width (new cut Height after rotation) must fit in usable length
         rot_w, rot_bt = find_exact_inv(part_height)
-        if rot_w is not None and part_width <= usable_length:
+        if rot_w is not None and part_width <= usable_length and not is_grain_locked(p):
             # Rotate: swap Height ↔ Width (cut dims rotate with them)
             rotated_part = {
                 **p,

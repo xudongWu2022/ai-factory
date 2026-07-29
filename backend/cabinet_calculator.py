@@ -49,6 +49,7 @@ INCHES_TO_MM = 25.4
 WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
 # Edge-banding allowance: loaded from config/board_config.json
 from config.board_config_loader import BOARD_CFG
+from cutting.grain import GRAIN_LG, GRAIN_NONE, GRAIN_SG
 EDGE_BAND_THICKNESS = BOARD_CFG.EDGE_BAND_THICKNESS
 
 # ─── Box Color (driven by Supabase box_colors table) ────
@@ -90,6 +91,95 @@ def load_box_colors() -> dict:
         return alias_map or fallback
     except Exception:
         return fallback
+
+
+def load_box_grain_flags() -> dict[str, bool]:
+    """Return ``box_color key -> has directional grain``.
+
+    Custom colours default to directional grain when an older deployment does
+    not expose the new column yet. This is the safe production behaviour: it
+    prevents an optimizer from rotating an unknown woodgrain sheet freely.
+    """
+    fallback = {"WhiteBirch": False, "WhiteMelamine": False}
+    try:
+        from config.supabase_client import supabase
+        result = (
+            supabase.table("box_colors")
+            .select("key,has_grain")
+            .eq("is_active", True)
+            .execute()
+        )
+        rows = result.data or []
+        if not rows:
+            return fallback
+        return {
+            str(row["key"]): bool(row.get("has_grain", True))
+            for row in rows
+            if row.get("key")
+        }
+    except Exception:
+        return fallback
+
+
+GRAIN_COMPONENT_ALIASES = {
+    "side panel": "Side Panel",
+    "side": "Side Panel",
+    "侧板": "Side Panel",
+    "back panel": "Back Panel",
+    "backboard": "Back Panel",
+    "back board": "Back Panel",
+    "背板": "Back Panel",
+    "top panel": "Top Panel",
+    "top": "Top Panel",
+    "顶板": "Top Panel",
+    "bottom panel": "Bottom Panel",
+    "bottom": "Bottom Panel",
+    "底板": "Bottom Panel",
+    "adjustable shelf": "Adjustable Shelf",
+    "活动层板": "Adjustable Shelf",
+    "fixed shelf": "Fixed Shelf",
+    "固定层板": "Fixed Shelf",
+    "shelf": "Adjustable Shelf",
+    "stretcher": "Stretcher",
+    "拉条": "Stretcher",
+}
+
+
+def parse_grain_direction(value, *, row: int, field: str, default: str | None = None) -> str:
+    raw = "" if value is None or pd.isna(value) else str(value).strip().upper()
+    if not raw or raw == "NAN":
+        if default is not None:
+            return default
+        raise ValueError(f"Excel row {row}: {field} is required for directional woodgrain")
+    if raw not in {GRAIN_LG, GRAIN_SG}:
+        raise ValueError(f"Excel row {row}: {field} must be LG or SG, got {value!r}")
+    return raw
+
+
+def parse_grain_overrides(value, *, row: int) -> dict[str, str]:
+    raw = "" if value is None or pd.isna(value) else str(value).strip()
+    if not raw:
+        return {}
+    overrides: dict[str, str] = {}
+    for entry in re.split(r"[;；,，]+", raw):
+        entry = entry.strip()
+        if not entry:
+            continue
+        pair = re.split(r"[=:：]", entry, maxsplit=1)
+        if len(pair) != 2:
+            raise ValueError(
+                f"Excel row {row}: invalid Grain Overrides entry {entry!r}; use Component=LG/SG"
+            )
+        component_raw, direction_raw = pair
+        component = GRAIN_COMPONENT_ALIASES.get(component_raw.strip().lower())
+        if not component:
+            raise ValueError(
+                f"Excel row {row}: unknown Grain Overrides component {component_raw.strip()!r}"
+            )
+        overrides[component] = parse_grain_direction(
+            direction_raw, row=row, field=f"Grain Overrides ({component})"
+        )
+    return overrides
 
 
 def normalize_box_color(value, alias_map: dict) -> tuple[str, bool]:
@@ -409,8 +499,10 @@ def _load_cut_dimension_rows(
             column_map["qty"] = column
         elif normalized in THICKNESS_COLUMN_ALIASES:
             column_map["thickness"] = column
-        elif include_match_columns and normalized in ("box color", "boxcolor", "color"):
+        elif normalized in ("box color", "boxcolor", "color", "颜色", "颜 色"):
             column_map["color"] = column
+        elif normalized in ("grain direction", "graindirection", "grain_direction", "纹路方向", "木纹方向"):
+            column_map["grain_direction"] = column
 
     specs: list[dict] = []
     rejected: list[dict] = []
@@ -449,6 +541,9 @@ def _load_cut_dimension_rows(
             "qty": qty,
             "thickness": thickness,
             "color": str(row.get(column_map.get("color", ""), "") or "").strip(),
+            "grain_direction": str(
+                row.get(column_map.get("grain_direction", ""), "") or ""
+            ).strip(),
         })
     return specs, rejected
 
@@ -564,6 +659,9 @@ def calculate_panels(
     structure: CabinetStructure = "v2",
     toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
     board_thickness_mm: float = DEFAULT_BOARD_THICKNESS,
+    has_grain: bool = False,
+    grain_direction: str = GRAIN_LG,
+    grain_overrides: dict[str, str] | None = None,
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
@@ -582,6 +680,7 @@ def calculate_panels(
     g = GROOVE_DEPTH
     structure = normalize_cabinet_structure(structure)
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
+    grain_overrides = grain_overrides or {}
 
     parts = []
     eb = EDGE_BAND_THICKNESS
@@ -671,6 +770,30 @@ def calculate_panels(
         p["cab_id"] = cab_id
         p["color"] = color
         p["thickness"] = t
+        if has_grain:
+            # Side/back follow the cabinet row. Horizontal carcass pieces use
+            # LG by default and can be overridden component by component.
+            base_direction = (
+                grain_direction
+                if p["component"] in {"Side Panel", "Back Panel"}
+                else GRAIN_LG
+            )
+            resolved_direction = grain_overrides.get(p["component"], base_direction)
+            p.update({
+                "has_grain": True,
+                "grain_direction": resolved_direction,
+                "grain_axis": "length" if resolved_direction == GRAIN_LG else "width",
+                "grain_locked": True,
+                "grain_rotated": False,
+            })
+        else:
+            p.update({
+                "has_grain": False,
+                "grain_direction": GRAIN_NONE,
+                "grain_axis": "none",
+                "grain_locked": False,
+                "grain_rotated": False,
+            })
 
     return parts
 
@@ -741,6 +864,10 @@ def process_order(
             col_map["Item"] = c
         elif ("box" in cl and "color" in cl) or cl in ("color", "颜色", "颜 色"):
             col_map["BoxColor"] = c
+        elif cl in ("grain direction", "graindirection", "grain_direction", "纹路方向", "木纹方向"):
+            col_map["GrainDirection"] = c
+        elif cl in ("grain overrides", "grain override", "grainoverrides", "grain_overrides", "纹路覆盖", "木纹覆盖"):
+            col_map["GrainOverrides"] = c
         elif cl in ("cnc", "cnc part", "cnc parts", "cnc component", "cnc components", "cnc部件", "cnc板件"):
             col_map["CNC"] = c
         elif cl in THICKNESS_COLUMN_ALIASES:
@@ -748,6 +875,7 @@ def process_order(
 
     has_type_col = "Type" in col_map
     color_alias_map = load_box_colors()
+    color_grain_flags = load_box_grain_flags()
     has_color_col = "BoxColor" in col_map
 
     all_parts = []
@@ -876,6 +1004,21 @@ def process_order(
         if is_default and has_color_col:
             print(f"  ℹ️  {report_cab_id}: Box Color 空 → 使用默认 {DEFAULT_BOX_COLOR}")
 
+        # Non-empty grain fields are strict even for non-directional colours,
+        # so spreadsheet typos never pass silently. Directional standard
+        # cabinet rows default to LG when the field is blank.
+        excel_row = int(idx) + 2
+        row_grain_direction = parse_grain_direction(
+            row.get(col_map.get("GrainDirection", ""), ""),
+            row=excel_row,
+            field="Grain Direction",
+            default=GRAIN_LG,
+        )
+        grain_overrides = parse_grain_overrides(
+            row.get(col_map.get("GrainOverrides", ""), ""), row=excel_row
+        )
+        has_grain = color_grain_flags.get(color_key, True)
+
         # ── Dimensions (inches → mm) ──
         W_in = parse_imperial(row.get(col_map.get("W", ""), 0))
         H_in = parse_imperial(row.get(col_map.get("H", ""), 0))
@@ -934,6 +1077,9 @@ def process_order(
                 structure=structure,
                 toe_kick_height_mm=toe_kick_height_mm,
                 board_thickness_mm=row_thickness,
+                has_grain=has_grain,
+                grain_direction=row_grain_direction,
+                grain_overrides=grain_overrides,
             )
             for panel in panels:
                 if panel["component"] in cnc_components:
@@ -949,6 +1095,11 @@ def process_order(
                             "cut_width": panel.get("cut_width", panel["width"]),
                             "color": panel.get("color", DEFAULT_BOX_COLOR),
                             "thickness": panel.get("thickness", default_thickness),
+                            "has_grain": panel.get("has_grain", False),
+                            "grain_direction": panel.get("grain_direction", GRAIN_NONE),
+                            "grain_axis": panel.get("grain_axis", "none"),
+                            "grain_locked": panel.get("grain_locked", False),
+                            "grain_rotated": panel.get("grain_rotated", False),
                             "reason": "CNC component excluded from saw-cut plan",
                         })
                 else:
@@ -973,6 +1124,11 @@ def process_order(
                 "qty": 1,
                 "color": p.get("color", DEFAULT_BOX_COLOR),
                 "thickness": p.get("thickness", default_thickness),
+                "has_grain": p.get("has_grain", False),
+                "grain_direction": p.get("grain_direction", GRAIN_NONE),
+                "grain_axis": p.get("grain_axis", "none"),
+                "grain_locked": p.get("grain_locked", False),
+                "grain_rotated": p.get("grain_rotated", False),
             }
             records.append(rec)
             cb = cabinet_breakdown.setdefault(p["cab_id"], {
@@ -992,6 +1148,11 @@ def process_order(
                 "cut_length": p.get("cut_length", p["length"]),
                 "cut_width": p.get("cut_width", p["width"]),
                 "thickness": p.get("thickness", default_thickness),
+                "has_grain": p.get("has_grain", False),
+                "grain_direction": p.get("grain_direction", GRAIN_NONE),
+                "grain_axis": p.get("grain_axis", "none"),
+                "grain_locked": p.get("grain_locked", False),
+                "grain_rotated": p.get("grain_rotated", False),
             })
             part_counter += 1
 
@@ -1015,17 +1176,53 @@ def process_order(
     standalone_counter = 1
     standalone_cabinet = None
     for spec in standalone_specs:
+        raw_color = spec.get("color", "")
+        color_key, _ = normalize_box_color(raw_color, color_alias_map)
+        if color_key not in set(color_alias_map.values()):
+            raise ValueError(
+                f"Excel row {spec['row']}: unknown Box Color {raw_color!r} in 单独板子裁切"
+            )
+        has_grain = color_grain_flags.get(color_key, True)
+        raw_grain = spec.get("grain_direction", "")
+        if has_grain:
+            standalone_direction = parse_grain_direction(
+                raw_grain,
+                row=spec["row"],
+                field="Grain Direction in 单独板子裁切",
+            )
+        else:
+            # A value is optional for non-directional sheets, but if present it
+            # must still be one of the two supported codes.
+            if str(raw_grain).strip() and str(raw_grain).strip().upper() != "NAN":
+                parse_grain_direction(
+                    raw_grain,
+                    row=spec["row"],
+                    field="Grain Direction in 单独板子裁切",
+                )
+            standalone_direction = GRAIN_NONE
+
         if standalone_cabinet is None:
             standalone_cabinet = cabinet_breakdown.setdefault(STANDALONE_BOARD_CAB_ID, {
                 "cab_type": "standalone",
-                "color": DEFAULT_BOX_COLOR,
+                "color": color_key,
                 "count": 0,
                 "parts": [],
                 "cnc_parts": [],
             })
+        elif standalone_cabinet["color"] != color_key:
+            standalone_cabinet["color"] = "Mixed"
+        classification_swapped_axes = (
+            is_stretcher_dimension(spec["cut_length"])
+            and not is_stretcher_dimension(spec["cut_width"])
+        )
         component, cut_length, cut_width = classify_standalone_board(
             spec["cut_length"], spec["cut_width"]
         )
+        grain_axis = "none"
+        if has_grain:
+            grain_axis = "length" if standalone_direction == GRAIN_LG else "width"
+            if classification_swapped_axes:
+                grain_axis = "width" if grain_axis == "length" else "length"
         # Drawer boards typically arrive through this sheet, so an explicit
         # per-row thickness here is the main way to mix 15mm into an 18mm order.
         spec_thickness = spec.get("thickness")
@@ -1042,9 +1239,14 @@ def process_order(
                 "cut_length": cut_length,
                 "cut_width": cut_width,
                 "qty": 1,
-                "color": DEFAULT_BOX_COLOR,
+                "color": color_key,
                 "thickness": board_thickness,
                 "source_row": spec["row"],
+                "has_grain": has_grain,
+                "grain_direction": standalone_direction,
+                "grain_axis": grain_axis,
+                "grain_locked": has_grain,
+                "grain_rotated": False,
             }
             records.append(record)
             standalone_parts.append(record)
@@ -1056,6 +1258,12 @@ def process_order(
                 "cut_length": cut_length,
                 "cut_width": cut_width,
                 "thickness": board_thickness,
+                "color": color_key,
+                "has_grain": has_grain,
+                "grain_direction": standalone_direction,
+                "grain_axis": grain_axis,
+                "grain_locked": has_grain,
+                "grain_rotated": False,
             })
             standalone_counter += 1
     if standalone_cabinet is not None:
@@ -1071,12 +1279,14 @@ def process_order(
             "cnc_parts": [],
         })
         cb["cnc_parts"].append({k: cnc_part[k] for k in (
-            "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color", "thickness"
+            "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color", "thickness",
+            "has_grain", "grain_direction", "grain_axis", "grain_locked", "grain_rotated"
         )})
 
     result_df = pd.DataFrame(records, columns=[
         "part_id", "cab_id", "cab_type", "component", "Height", "Width",
-        "cut_length", "cut_width", "qty", "color", "thickness",
+        "cut_length", "cut_width", "qty", "color", "thickness", "has_grain",
+        "grain_direction", "grain_axis", "grain_locked", "grain_rotated",
     ])
 
     # ── Save output ──

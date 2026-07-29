@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 from cutting.t0 import optimize_t0_from_strips
 from cutting.t0.rip_stack import MAX_T0_RIP_STACK, plan_shared_rip_stacks
+from cutting.grain import is_grain_locked
 
 from .constants import BOARD_HEIGHT, BOARD_WIDTH, SAW_KERF, TRIM_LOSS
 from .demand import _count_strips_needed
@@ -24,6 +25,8 @@ def _oriented_part(part: dict, target_dims: tuple[float, float]) -> dict:
     current_length = round(_cut_length(part), 1)
     current_width = round(_cut_width(part), 1)
     if abs(current_length - target_length) < 0.05 and abs(current_width - target_width) < 0.05:
+        return dict(part)
+    if is_grain_locked(part):
         return dict(part)
     return {
         **part,

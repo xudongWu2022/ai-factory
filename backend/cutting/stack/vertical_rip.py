@@ -15,6 +15,7 @@ from cutting.efficient import (
     rebalance_for_cross_cut_stacks,
 )
 from cutting.t0 import plan_shared_rip_stacks
+from cutting.grain import annotate_grain_output, assert_grain_result, is_grain_locked
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
 from .crosscut_rebalance import rebalance_crosscut_strips_in_place
@@ -389,7 +390,10 @@ def allocate_vertical_lanes(
 
     for lane in lanes:
         allocated = None
-        if not force_t0_start:
+        # T1 strips inherit grain along their 2438.4mm height. This landscape
+        # strategy maps lane_width to the stock's short width, so using T1 for
+        # a locked grain part would put its required cut_length across grain.
+        if not force_t0_start and not any(is_grain_locked(part) for part in lane.get("parts", [])):
             sources = _available_t1_sources(lane["lane_width"], inventory, remaining)
             if sources:
                 source_width, board_type = sources[0]
@@ -964,6 +968,7 @@ def run_engine(
     """Run the landscape long-axis vertical-rip strategy."""
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
+    grain_expected_parts = list(parts)
     inventory_by_material = load_inventory(inventory_path)
     if not inventory_by_material:
         raise RuntimeError("Inventory is empty")
@@ -1303,7 +1308,9 @@ def run_engine(
 
     valid_parts_required = total_parts_required - len(oversized_parts)
     _assert_stack_caps(boards, t0_plan_sheets)
+    annotate_grain_output(output)
     _validate_landscape_result(output, cabinet_breakdown, valid_parts_required, oversized_parts)
+    assert_grain_result(grain_expected_parts, output["boards"])
 
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as handle:

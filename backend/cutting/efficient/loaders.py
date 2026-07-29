@@ -7,6 +7,8 @@ board specs, and writes back inventory deductions after cutting.
 
 import pandas as pd
 
+from cutting.grain import GRAIN_NONE, orient_part_for_grain
+
 from .constants import (
     BOARD_HEIGHT,
     COMMON_RECOVERY_WIDTHS,
@@ -35,6 +37,23 @@ def normalize_thickness(value, default: float = DEFAULT_BOARD_THICKNESS) -> floa
     except (TypeError, ValueError):
         return default
     return round(thickness, 1) if thickness > 0 else default
+
+
+def _cell_bool(value, default: bool = False) -> bool:
+    if value is None:
+        return default
+    try:
+        if pd.isna(value):
+            return default
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "y"}:
+            return True
+        if normalized in {"false", "0", "no", "n", ""}:
+            return False
+    return bool(value)
 
 
 def load_recovery_specs_from_supabase() -> list:
@@ -117,12 +136,17 @@ def load_parts(path: str):
 
         # Carry over extra metadata if present
         extra = {}
-        for col in ("cab_id", "cab_type", "component", "color"):
+        for col in ("cab_id", "cab_type", "component", "color", "grain_direction", "grain_axis"):
             if col in row and pd.notna(row[col]):
                 extra[col] = str(row[col])
         if "color" not in extra:
             extra["color"] = DEFAULT_BOX_COLOR
         extra["thickness"] = normalize_thickness(row.get("thickness") if "thickness" in row else None)
+        extra["has_grain"] = _cell_bool(row.get("has_grain"), False)
+        extra["grain_locked"] = _cell_bool(row.get("grain_locked"), False)
+        extra["grain_rotated"] = _cell_bool(row.get("grain_rotated"), False)
+        extra.setdefault("grain_direction", GRAIN_NONE)
+        extra.setdefault("grain_axis", "none")
 
         # Carry over banding cut dimensions if present (default to nominal Height/Width)
         cl_val: float = h
@@ -139,14 +163,14 @@ def load_parts(path: str):
                 pass
 
         for _ in range(q):
-            parts.append({
+            parts.append(orient_part_for_grain({
                 "part_id": pid,
                 "Height": h,
                 "Width": d,
                 "cut_length": cl_val,
                 "cut_width": cw_val,
                 **extra,
-            })
+            }))
 
     if skipped:
         print(f"⚠️  Skipped {len(skipped)} rows:")

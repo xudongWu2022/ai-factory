@@ -97,6 +97,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
     },
     [prioritizeStacked, strips]
   );
+  const hasGrain = displayStrips.some(({ board }) => board.has_grain || board.parts.some((part) => part.grain_locked));
 
   const placedEdge = useMemo(() => {
     return displayStrips.reduce((max, { board }) => {
@@ -144,8 +145,22 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
           <div className="flex items-center gap-2">
             <div
               className={`relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
-              style={{ backgroundImage: wastePattern, aspectRatio: sheetAspect }}
+              style={{
+                backgroundImage: hasGrain
+                  ? `repeating-linear-gradient(90deg, rgba(146, 96, 51, 0.20) 0, rgba(146, 96, 51, 0.20) 1px, transparent 1px, transparent 13px), ${wastePattern}`
+                  : wastePattern,
+                aspectRatio: sheetAspect,
+              }}
             >
+              {hasGrain && !textCutPlan && (
+                <div className="absolute right-[-64px] top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-1 text-[9px] font-bold text-amber-800 pointer-events-none">
+                  <span>8ft grain</span>
+                  <svg width="18" height="96" viewBox="0 0 18 96" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 90V6M3 13l6-7 6 7M3 83l6 7 6-7" />
+                  </svg>
+                  <span>2438.4</span>
+                </div>
+              )}
               {!hideDirectionArrow && <div className="absolute left-[-26px] top-1/2 -translate-y-1/2 z-10 pointer-events-none">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -222,6 +237,9 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                                 borderRight: `1px solid ${stripColor.border}`,
                               }),
                               backgroundColor: stripColor.bg,
+                              backgroundImage: part.grain_locked
+                                ? "repeating-linear-gradient(90deg, rgba(120,78,40,.22) 0, rgba(120,78,40,.22) 1px, transparent 1px, transparent 11px)"
+                                : undefined,
                             }}
                           >
                             {showLabel && (
@@ -237,7 +255,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                                     transform: rotatePartLabels ? "rotate(90deg)" : undefined,
                                   }}
                               >
-                                {displayPartLabel(part.component || part.part_id, textCutPlan)}
+                                {displayPartLabel(part.component || part.part_id, textCutPlan)}{part.grain_locked ? ` · ${part.grain_direction}` : ""}
                               </span>
                             )}
                           </div>

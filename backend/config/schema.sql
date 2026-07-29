@@ -10,11 +10,20 @@ CREATE TABLE IF NOT EXISTS box_colors (
   name_zh text NOT NULL,
   name_es text NOT NULL,
   hex_color text NOT NULL DEFAULT '#FFFFFF',
+  has_grain boolean NOT NULL DEFAULT true,
   sort_order int NOT NULL DEFAULT 0,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
+
+-- Existing registries predate grain configuration. Unknown/custom colours use
+-- the safe directional default; the two white sheet goods are non-directional.
+ALTER TABLE box_colors ADD COLUMN IF NOT EXISTS has_grain boolean;
+UPDATE box_colors SET has_grain = false WHERE key IN ('WhiteBirch', 'WhiteMelamine');
+UPDATE box_colors SET has_grain = true WHERE has_grain IS NULL;
+ALTER TABLE box_colors ALTER COLUMN has_grain SET DEFAULT true;
+ALTER TABLE box_colors ALTER COLUMN has_grain SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS material_options (
   key text PRIMARY KEY,
@@ -257,11 +266,11 @@ END $$;
 -- ════════════════════════════════════════════════
 
 -- Box Colors
-INSERT INTO box_colors (key, name_en, name_zh, name_es, hex_color, sort_order)
+INSERT INTO box_colors (key, name_en, name_zh, name_es, hex_color, has_grain, sort_order)
 VALUES
-  ('WhiteBirch',    'White Birch Plywood',   '白桦木胶合板',   'Contrachapado de Abedul Blanco', '#F5DEB3', 1),
-  ('WhiteMelamine', 'White Melamine Plywood', '白色三聚氰胺板', 'Melamina Blanca',                '#FAFAFA', 2)
-ON CONFLICT (key) DO NOTHING;
+  ('WhiteBirch',    'White Birch Plywood',   '白桦木胶合板',   'Contrachapado de Abedul Blanco', '#F5DEB3', false, 1),
+  ('WhiteMelamine', 'White Melamine Plywood', '白色三聚氰胺板', 'Melamina Blanca',                '#FAFAFA', false, 2)
+ON CONFLICT (key) DO UPDATE SET has_grain = EXCLUDED.has_grain;
 
 -- Material Options
 INSERT INTO material_options (key, name_en, name_zh, name_es, sort_order)
