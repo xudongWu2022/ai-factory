@@ -319,6 +319,12 @@ def process_order(order: dict):
         normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 100.6)
         raw_toe_kick = _order_setting(order, upload_settings, "toe_kick_height_mm")
         toe_kick_height_mm = normalize_toe_kick(raw_toe_kick)
+        # Order-level default board thickness. Individual order rows may override
+        # it with a Thickness column, so one order can mix 18mm carcasses and
+        # 15mm drawer boxes; the cutting engines keep those on separate sheets.
+        normalize_thickness = getattr(cab_mod, "normalize_board_thickness", lambda value, default=18.0: 18.0)
+        raw_thickness = _order_setting(order, upload_settings, "board_thickness_mm")
+        board_thickness_mm = normalize_thickness(raw_thickness)
 
         parts_path = os.path.join(tempfile.gettempdir(), f"{job_id}_parts.xlsx")
         calc_kwargs = {}
@@ -328,6 +334,8 @@ def process_order(order: dict):
             calc_kwargs["structure"] = cabinet_structure
         if "toe_kick_height_mm" in inspect.signature(calc_order).parameters:
             calc_kwargs["toe_kick_height_mm"] = toe_kick_height_mm
+        if "board_thickness_mm" in inspect.signature(calc_order).parameters:
+            calc_kwargs["board_thickness_mm"] = board_thickness_mm
 
         calc_result = calc_order(order_path, parts_path, **calc_kwargs)
         cnc_parts = []
@@ -390,6 +398,7 @@ def process_order(order: dict):
         upload_settings = dict(_upload_settings(order))
         upload_settings["cabinet_structure"] = cabinet_structure
         upload_settings["toe_kick_height_mm"] = toe_kick_height_mm
+        upload_settings["board_thickness_mm"] = board_thickness_mm
         cut_mode = _order_setting(order, upload_settings, "cut_mode", "t0_start")
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
@@ -455,6 +464,7 @@ def process_order(order: dict):
         result["cut_algorithm"] = cut_algorithm
         result["cabinet_structure"] = cabinet_structure
         result["toe_kick_height_mm"] = toe_kick_height_mm
+        result["board_thickness_mm"] = board_thickness_mm
         result["upload_settings"] = upload_settings
         # CNC parts are intentionally excluded from parts.xlsx and the saw
         # cutting engine. Keep them in the result so the CNC workstation has
@@ -473,6 +483,7 @@ def process_order(order: dict):
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
         result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm
+        result["summary"]["board_thickness_mm"] = board_thickness_mm
         if is_stack:
             result["summary"]["config_trim_loss_mm"] = trim_loss_mm
 
@@ -530,6 +541,7 @@ def process_order(order: dict):
             "cut_algorithm": cut_algorithm,
             "cabinet_structure": cabinet_structure,
             "toe_kick_height_mm": toe_kick_height_mm,
+            "board_thickness_mm": board_thickness_mm,
             "trim_loss_mm": trim_loss_mm if is_stack else order.get("trim_loss_mm"),
             "completed_at": datetime.now().isoformat(),
         }
@@ -542,6 +554,7 @@ def process_order(order: dict):
             fallback_payload.pop("cut_algorithm", None)
             fallback_payload.pop("cabinet_structure", None)
             fallback_payload.pop("toe_kick_height_mm", None)
+            fallback_payload.pop("board_thickness_mm", None)
             fallback_payload.pop("trim_loss_mm", None)
             print("  ⚠️  Supabase REST schema missing order setting columns; writing settings inside cut_result_json only")
             supabase.table("orders").update(fallback_payload).eq("id", order["id"]).execute()

@@ -8,6 +8,7 @@ from .constants import (
     SAW_KERF,
     TRIM_LOSS,
 )
+from .loaders import normalize_thickness
 from .primitives import _cut_length, _cut_width
 
 PORTRAIT_ORIENTATION = "portrait_width_axis"
@@ -386,6 +387,7 @@ def ffd_strip_pack(parts: list, strip_width: float, board_type: str,
                     "cab_id": p.get("cab_id", ""),
                     "cab_type": p.get("cab_type", ""),
                     "color": p.get("color", color),
+                    "thickness": normalize_thickness(p.get("thickness")),
                     "rotated": p.get("rotated", False),
                     "auto_swapped": p.get("auto_swapped", False),
                     "dynamic_rotated": p.get("dynamic_rotated", False),

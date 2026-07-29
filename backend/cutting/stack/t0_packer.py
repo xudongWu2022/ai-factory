@@ -32,7 +32,7 @@ from .recovery import (
     _t0_strip_source_width,
 )
 
-from cutting.efficient import DEFAULT_BOX_COLOR
+from cutting.efficient import DEFAULT_BOARD_THICKNESS, DEFAULT_BOX_COLOR
 
 
 def _append_strip_to_t0_sheet(sheet: dict, strip: dict) -> bool:
@@ -320,7 +320,8 @@ def _place_stretcher_source_group_on_t0(
     })
 
 
-def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_loss: float, t0_id_offset: int) -> dict:
+def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_loss: float, t0_id_offset: int,
+                        thickness: float = DEFAULT_BOARD_THICKNESS) -> dict:
     t0_board_type = _t0_board_type(inventory)
 
     t0_sheets = []
@@ -404,6 +405,7 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
         sheet_entry: dict[str, Any] = {
             "sheet_id": sheet_id,
             "color": color,
+            "thickness": thickness,
             "t0_size": f"{T0_WIDTH} × {BOARD_HEIGHT}",
             "strips": [
                 {
@@ -463,20 +465,30 @@ def _pack_t0_sheets(strips: list[dict], color: str, inventory: dict, trim_loss: 
     return _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
 
 
-def _build_color_inventory(color: str, inventory_per_color: dict) -> dict:
-    actual = inventory_per_color.get(color, {})
-    template = inventory_per_color.get(DEFAULT_BOX_COLOR) or next(iter(inventory_per_color.values()), {})
-    color_inventory = {
+def _build_material_inventory(color: str, thickness: float, inventory_by_material: dict) -> dict:
+    """Stock view for one (color, thickness) partition.
+
+    The template supplies the board-type catalog so a material with no stock
+    rows still yields a plan at qty=0 plus a shortage report, rather than an
+    empty layout.
+    """
+    actual = inventory_by_material.get((color, thickness), {})
+    template = (
+        inventory_by_material.get((DEFAULT_BOX_COLOR, DEFAULT_BOARD_THICKNESS))
+        or next(iter(inventory_by_material.values()), {})
+    )
+    material_inventory = {
         board_type: {
             **info,
             "qty": int(actual.get(board_type, {}).get("qty", 0)),
             "color": color,
+            "thickness": thickness,
         }
         for board_type, info in template.items()
     }
     for board_type, info in actual.items():
-        color_inventory[board_type] = {**info, "color": color}
-    return color_inventory
+        material_inventory[board_type] = {**info, "color": color, "thickness": thickness}
+    return material_inventory
 
 
 def _strip_cut_signature(strip: dict) -> str:

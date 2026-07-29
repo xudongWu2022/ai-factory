@@ -28,7 +28,14 @@ from .constants import (
     STRETCHER_WIDTH,
     T0_WIDTH,
 )
-from .primitives import _cut_length, _cut_width, _is_stretcher_width, _r1
+from .primitives import (
+    _cut_length,
+    _cut_width,
+    _is_stretcher_width,
+    _material_tag,
+    _r1,
+    _strip_thickness,
+)
 from .strips import _refresh_strip_pattern
 
 
@@ -110,15 +117,18 @@ def _build_lockstep_lanes(parts: list[dict], color: str, trim_loss: float) -> li
 
 
 def _finish_lane(lane: dict, color: str, trim_loss: float) -> dict:
+    thickness = _strip_thickness(lane)
     strip = {
         "strip_width": STRETCHER_WIDTH,
         "parts": lane["parts"],
         "color": color,
+        "thickness": thickness,
         "no_trim": False,
         "usable_length": BOARD_HEIGHT - 2 * trim_loss,
         "stretcher_phase": True,
         # 全部拉条条料共用一个横切上下文：剖完跨板收拢同图案的条一次切完。
-        "stack_context_key": f"stretcher-{color}",
+        # 按 (颜色, 厚度) 分组 —— 15mm 拉条不能跟 18mm 收拢到同一刀。
+        "stack_context_key": f"stretcher-{_material_tag(color, thickness)}",
     }
     _refresh_strip_pattern(strip)
     return strip

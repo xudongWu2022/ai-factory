@@ -300,7 +300,7 @@ class EfficientDirectionalLayoutTests(unittest.TestCase):
     def test_full_result_validates_dynamically_rotated_portrait_axes(self):
         parts = _parts([(300, 200, 8), (300, 400, 8)])
         inventory = {
-            "WhiteBirch": {
+            ("WhiteBirch", 18.0): {
                 "T0-RAW": {
                     "board_type": "T0-RAW",
                     "Height": 2438.4,

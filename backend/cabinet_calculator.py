@@ -17,12 +17,13 @@ Cabinet Types:
   base  — Base cabinet  (地柜): bottom only, 2 stretchers, no top
   tall  — Tall cabinet  (高柜): top+bottom, no stretchers
 
-Construction:
+Construction (t = board thickness, 18mm by default but selectable per order
+or per order row — drawers typically run 15mm):
   - Side panels wrap everything (outermost)
   - Back panel wraps top/bottom (sits behind them)
-  - Back panel slides into 3mm grooves on each side panel → back panel width = W - 36 + 6 = W - 30
-  - Top/bottom sit between side panels → width = W - 36
-  - Top/bottom depth = D - 18 (back panel thickness)
+  - Back panel slides into 3mm grooves on each side panel → back panel width = W - 2t + 6
+  - Top/bottom sit between side panels → width = W - 2t
+  - Top/bottom depth = D - t (back panel thickness; same board as the carcass)
 """
 
 import os
@@ -31,7 +32,13 @@ import pandas as pd
 from typing import Literal
 
 # ─── Constants (mm) ─────────────────────────────────────
-BOARD_THICKNESS = 18.0       # 板材厚度
+DEFAULT_BOARD_THICKNESS = 18.0   # 板材厚度默认值 (柜体标准 18mm)
+# 历史名字,保留给仍按模块常量读厚度的调用方。真正的厚度是每个零件自带的
+# ``thickness`` 属性,由订单设置或订单行的厚度列决定 —— 抽屉 15mm 和柜体
+# 18mm 可以在同一张订单里共存。
+BOARD_THICKNESS = DEFAULT_BOARD_THICKNESS
+MIN_BOARD_THICKNESS = 3.0
+MAX_BOARD_THICKNESS = 50.0
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
 ADJUSTABLE_SHELF_SIDE_CLEARANCE = 2.0  # 活动层板左右合计安装余量
@@ -194,6 +201,30 @@ def normalize_toe_kick_height(value) -> float:
     except (TypeError, ValueError):
         return DEFAULT_TOE_KICK_HEIGHT
     return round(height, 1) if 0 <= height <= 300 else DEFAULT_TOE_KICK_HEIGHT
+
+
+# Accepted spellings of the optional per-row thickness column, already
+# lowercased and stripped of quotes by the callers.
+THICKNESS_COLUMN_ALIASES = frozenset({
+    "thickness", "thickness (mm)", "thickness mm", "board thickness",
+    "板厚", "厚度", "板材厚度", "板件厚度",
+})
+
+
+def normalize_board_thickness(value, default: float | None = DEFAULT_BOARD_THICKNESS) -> float | None:
+    """Normalize a board thickness (板材厚度) in mm; bad values fall back to ``default``.
+
+    Thickness drives every derived carcass dimension (``W - t*2``, ``D - t``),
+    so a silently wrong value would cut a whole order wrong. Anything outside
+    3–50mm is treated as a typo rather than an intentional spec.
+    """
+    try:
+        thickness = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not MIN_BOARD_THICKNESS <= thickness <= MAX_BOARD_THICKNESS:
+        return default
+    return round(thickness, 1)
 
 DEFAULT_CABINET_ITEM_RULES = [
     # Special wall cabinets: identify them, but do not generate production parts yet.
@@ -376,6 +407,8 @@ def _load_cut_dimension_rows(
             column_map["cut_width"] = column
         elif normalized in ("qty", "quantity"):
             column_map["qty"] = column
+        elif normalized in THICKNESS_COLUMN_ALIASES:
+            column_map["thickness"] = column
         elif include_match_columns and normalized in ("box color", "boxcolor", "color"):
             column_map["color"] = column
 
@@ -397,6 +430,15 @@ def _load_cut_dimension_rows(
             rejected.append({"row": int(index) + 2, "reason": str(exc)})
             continue
 
+        # Thickness is optional on both sheets. ``None`` means "not stated",
+        # which the caller resolves to the order-level default; on the pre-cut
+        # sheet it also means "match any thickness".
+        raw_thickness = row.get(column_map.get("thickness", ""), None)
+        thickness = (
+            None if raw_thickness is None or pd.isna(raw_thickness) or str(raw_thickness).strip() == ""
+            else normalize_board_thickness(raw_thickness, default=None)
+        )
+
         specs.append({
             "row": int(index) + 2,
             "part_id": str(row.get(column_map.get("part_id", ""), "") or "").strip(),
@@ -405,6 +447,7 @@ def _load_cut_dimension_rows(
             "cut_length": round(cut_length, 1),
             "cut_width": round(cut_width, 1),
             "qty": qty,
+            "thickness": thickness,
             "color": str(row.get(column_map.get("color", ""), "") or "").strip(),
         })
     return specs, rejected
@@ -478,6 +521,10 @@ def apply_pre_cut_parts(records: list[dict], specs: list[dict]) -> tuple[list[di
             return False
         if spec["color"] and spec["color"].casefold() != str(record.get("color", "")).casefold():
             return False
+        if spec.get("thickness") is not None:
+            record_thickness = record.get("thickness")
+            if record_thickness is None or abs(float(record_thickness) - spec["thickness"]) > 0.05:
+                return False
         length = float(record.get("cut_length", record["Height"]))
         width = float(record.get("cut_width", record["Width"]))
         direct = abs(length - spec["cut_length"]) <= 0.1 and abs(width - spec["cut_width"]) <= 0.1
@@ -516,17 +563,22 @@ def calculate_panels(
     color: str = DEFAULT_BOX_COLOR,
     structure: CabinetStructure = "v2",
     toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
+    board_thickness_mm: float = DEFAULT_BOARD_THICKNESS,
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
 
+    ``board_thickness_mm`` applies to the whole carcass, back panel included,
+    and is stamped onto every returned piece so the cutting engines can keep
+    different thicknesses on separate sheets.
+
     Returns a list of dicts, each representing one piece type:
-      {part_id, component, length, width, qty, cab_type, cab_id}
+      {part_id, component, length, width, qty, cab_type, cab_id, thickness}
     """
     W = width_mm
     D = depth_mm
     H = height_mm
-    t = BOARD_THICKNESS
+    t = normalize_board_thickness(board_thickness_mm)
     g = GROOVE_DEPTH
     structure = normalize_cabinet_structure(structure)
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
@@ -551,8 +603,8 @@ def calculate_panels(
     if cab_type in ("wall", "tall"):
         parts.append({
             "component": "Top Panel",
-            "length": r1(W - t * 2),           # W - 36
-            "width": r1(D - t),                 # D - 18
+            "length": r1(W - t * 2),           # W - 2t
+            "width": r1(D - t),                 # D - t
             "cut_length": r1(W - t * 2),
             "cut_width": r1(D - t - eb),
             "qty": 1,
@@ -561,8 +613,8 @@ def calculate_panels(
     # ── Bottom Panel (底板) ── all types; front edge banded
     parts.append({
         "component": "Bottom Panel",
-        "length": r1(W - t * 2),               # W - 36
-        "width": r1(D - t),                     # D - 18
+        "length": r1(W - t * 2),               # W - 2t
+        "width": r1(D - t),                     # D - t
         "cut_length": r1(W - t * 2),
         "cut_width": r1(D - t - eb),
         "qty": 1,
@@ -584,7 +636,7 @@ def calculate_panels(
     if cab_type == "base":
         parts.append({
             "component": "Stretcher",
-            "length": r1(W - t * 2),           # W - 36
+            "length": r1(W - t * 2),           # W - 2t
             "width": STRETCHER_DEPTH,            # 100.6
             "cut_length": r1(W - t * 2),
             "cut_width": STRETCHER_DEPTH,
@@ -595,8 +647,8 @@ def calculate_panels(
     if adj_shelf > 0:
         parts.append({
             "component": "Adjustable Shelf",
-            "length": r1(W - t * 2),           # W - 36
-            "width": r1(D - t - SHELF_INSET),   # D - 38
+            "length": r1(W - t * 2),           # W - 2t
+            "width": r1(D - t - SHELF_INSET),   # D - t - 20
             "cut_length": r1(W - t * 2 - 2 * eb - ADJUSTABLE_SHELF_SIDE_CLEARANCE),
             "cut_width": r1(D - t - SHELF_INSET - 2 * eb),
             "qty": adj_shelf,
@@ -606,8 +658,8 @@ def calculate_panels(
     if fixed_shelf > 0:
         parts.append({
             "component": "Fixed Shelf",
-            "length": r1(W - t * 2),           # W - 36
-            "width": r1(D - t),                 # D - 18
+            "length": r1(W - t * 2),           # W - 2t
+            "width": r1(D - t),                 # D - t
             "cut_length": r1(W - t * 2),
             "cut_width": r1(D - t - eb),
             "qty": fixed_shelf,
@@ -618,6 +670,7 @@ def calculate_panels(
         p["cab_type"] = cab_type
         p["cab_id"] = cab_id
         p["color"] = color
+        p["thickness"] = t
 
     return parts
 
@@ -628,6 +681,7 @@ def process_order(
     include_skipped_items: bool = False,
     structure: CabinetStructure = "v2",
     toe_kick_height_mm: float = DEFAULT_TOE_KICK_HEIGHT,
+    board_thickness_mm: float = DEFAULT_BOARD_THICKNESS,
 ):
     """
     Read an order Excel, calculate all panels for every cabinet,
@@ -636,10 +690,16 @@ def process_order(
     (for example ``Back Panel; Bottom Panel; Side Panel``). Those pieces
     are removed from the saw-cut parts list and returned in ``cnc_parts``.
 
+    Thickness resolves per row: an optional ``Thickness`` / ``板厚`` column
+    wins, otherwise ``board_thickness_mm`` applies. One order can therefore
+    mix 18mm carcasses with 15mm drawer boxes; the cutting engines keep the
+    two on separate sheets.
+
     Args:
         order_path: Path to the order .xlsx file.
         output_path: Where to save parts.xlsx. If None, saves next to order file.
         include_skipped_items: When True, also return skipped rows with unsupported cabinet types.
+        board_thickness_mm: Order-level default board thickness in mm.
 
     Returns:
         Tuple of (DataFrame with all parts, cabinet_breakdown dict).
@@ -649,6 +709,7 @@ def process_order(
     """
     structure = normalize_cabinet_structure(structure)
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
+    default_thickness = normalize_board_thickness(board_thickness_mm)
     df = pd.read_excel(order_path)
     pre_cut_specs, pre_cut_rejected = load_pre_cut_parts(order_path)
     standalone_specs, standalone_rejected = load_standalone_board_parts(order_path)
@@ -682,6 +743,8 @@ def process_order(
             col_map["BoxColor"] = c
         elif cl in ("cnc", "cnc part", "cnc parts", "cnc component", "cnc components", "cnc部件", "cnc板件"):
             col_map["CNC"] = c
+        elif cl in THICKNESS_COLUMN_ALIASES:
+            col_map["Thickness"] = c
 
     has_type_col = "Type" in col_map
     color_alias_map = load_box_colors()
@@ -698,6 +761,16 @@ def process_order(
         except (ValueError, TypeError):
             q = 1
         return max(q, 1)
+
+    def _read_thickness(row) -> float:
+        """Per-row board thickness, falling back to the order-level default."""
+        col = col_map.get("Thickness")
+        if not col:
+            return default_thickness
+        raw = row.get(col, None)
+        if raw is None or pd.isna(raw) or str(raw).strip() == "":
+            return default_thickness
+        return normalize_board_thickness(raw, default=default_thickness)
 
     def _read_cnc_components(row) -> set[str]:
         """Read optional per-order-line CNC component names."""
@@ -835,6 +908,7 @@ def process_order(
         adj_shelf = int(row.get(col_map.get("AdjShelf", ""), 0))
         fixed_shelf = int(row.get(col_map.get("FixedShelf", ""), 0))
         cnc_components = _read_cnc_components(row)
+        row_thickness = _read_thickness(row)
 
         # ── Per-instance: distinct cab_id + its own panel set ──
         for q_idx in range(qty):
@@ -859,6 +933,7 @@ def process_order(
                 color=color_key,
                 structure=structure,
                 toe_kick_height_mm=toe_kick_height_mm,
+                board_thickness_mm=row_thickness,
             )
             for panel in panels:
                 if panel["component"] in cnc_components:
@@ -873,6 +948,7 @@ def process_order(
                             "cut_length": panel.get("cut_length", panel["length"]),
                             "cut_width": panel.get("cut_width", panel["width"]),
                             "color": panel.get("color", DEFAULT_BOX_COLOR),
+                            "thickness": panel.get("thickness", default_thickness),
                             "reason": "CNC component excluded from saw-cut plan",
                         })
                 else:
@@ -896,11 +972,13 @@ def process_order(
                 "cut_width": p.get("cut_width", p["width"]),
                 "qty": 1,
                 "color": p.get("color", DEFAULT_BOX_COLOR),
+                "thickness": p.get("thickness", default_thickness),
             }
             records.append(rec)
             cb = cabinet_breakdown.setdefault(p["cab_id"], {
                 "cab_type": p["cab_type"],
                 "color": p.get("color", DEFAULT_BOX_COLOR),
+                "thickness": p.get("thickness", default_thickness),
                 "count": 0,
                 "parts": [],
                 "cnc_parts": [],
@@ -913,6 +991,7 @@ def process_order(
                 "Width": p["width"],
                 "cut_length": p.get("cut_length", p["length"]),
                 "cut_width": p.get("cut_width", p["width"]),
+                "thickness": p.get("thickness", default_thickness),
             })
             part_counter += 1
 
@@ -947,6 +1026,10 @@ def process_order(
         component, cut_length, cut_width = classify_standalone_board(
             spec["cut_length"], spec["cut_width"]
         )
+        # Drawer boards typically arrive through this sheet, so an explicit
+        # per-row thickness here is the main way to mix 15mm into an 18mm order.
+        spec_thickness = spec.get("thickness")
+        board_thickness = default_thickness if spec_thickness is None else spec_thickness
         for _ in range(spec["qty"]):
             pid = f"SB{standalone_counter:04d}"
             record = {
@@ -960,6 +1043,7 @@ def process_order(
                 "cut_width": cut_width,
                 "qty": 1,
                 "color": DEFAULT_BOX_COLOR,
+                "thickness": board_thickness,
                 "source_row": spec["row"],
             }
             records.append(record)
@@ -971,6 +1055,7 @@ def process_order(
                 "Width": cut_width,
                 "cut_length": cut_length,
                 "cut_width": cut_width,
+                "thickness": board_thickness,
             })
             standalone_counter += 1
     if standalone_cabinet is not None:
@@ -980,17 +1065,18 @@ def process_order(
         cb = cabinet_breakdown.setdefault(cnc_part["cab_id"], {
             "cab_type": cnc_part["cab_type"],
             "color": cnc_part.get("color", DEFAULT_BOX_COLOR),
+            "thickness": cnc_part.get("thickness", default_thickness),
             "count": 0,
             "parts": [],
             "cnc_parts": [],
         })
         cb["cnc_parts"].append({k: cnc_part[k] for k in (
-            "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color"
+            "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color", "thickness"
         )})
 
     result_df = pd.DataFrame(records, columns=[
         "part_id", "cab_id", "cab_type", "component", "Height", "Width",
-        "cut_length", "cut_width", "qty", "color",
+        "cut_length", "cut_width", "qty", "color", "thickness",
     ])
 
     # ── Save output ──
@@ -1009,6 +1095,13 @@ def process_order(
     print(f"{'─' * 60}")
     print(f"  Cabinets: {len(df)} types")
     print(f"  Total parts generated: {len(result_df)}")
+    if not result_df.empty:
+        thickness_counts = result_df["thickness"].value_counts().sort_index()
+        if len(thickness_counts) > 1:
+            mix = ", ".join(f"{t}mm×{n}" for t, n in thickness_counts.items())
+            print(f"  ⚠️  混合板厚: {mix} — 不同厚度不会共用同一张大板")
+        else:
+            print(f"  Board thickness: {thickness_counts.index[0]}mm")
     if pre_cut_parts:
         print(f"  Already cut / excluded: {len(pre_cut_parts)}")
     if pre_cut_unmatched or pre_cut_rejected:

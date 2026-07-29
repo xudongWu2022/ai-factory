@@ -91,6 +91,13 @@ backend/
 
 `scripts/setup_schema.py` is the one-time Supabase schema utility. Keep migration/setup scripts in `scripts/`, not `backend/config/`.
 
+`backend/config/schema.sql` is the full current schema (paste into the Supabase
+SQL Editor for a fresh project). `backend/config/migrations/*.sql` holds the
+incremental changes an already-deployed database needs, applied the same way and
+in filename order. `001_inventory_thickness_key.sql` re-keys `inventory` on
+`(board_type, color, thickness)` — without it a shop cannot stock 18mm and 15mm
+of the same board type at once, which makes mixed-thickness orders unusable.
+
 ## Cutting Notes
 
 Board system:
@@ -160,6 +167,28 @@ Two independent stacking concepts, both capped at 4 physical raw sheets:
   agree only on the *complete ordered* rip-width sequence pile for the one rip
   pass, then separate for their own T1→T2 cross-cuts. Amber
   `Shared rip ×4 · 876.3mm+876.3mm+573.6mm` badge.
+
+**Board thickness partitions cutting.** Every part carries a `thickness`
+(default 18.0), and all three strategies partition by **`(color, thickness)`**,
+not by colour alone — `parts_by_material` in each engine's `run_engine`. Sheets,
+stacks, and inventory rows are never shared across a thickness boundary, so an
+18mm carcass and a 15mm drawer box can ride the same order safely.
+
+Thickness resolves per order row: a `Thickness` / `板厚` / `厚度` column in the
+order sheet (or in `单独板子裁切`) wins, otherwise the order-level
+`board_thickness_mm` setting applies. `cabinet_calculator.normalize_board_thickness`
+and `lib/cabinet_structure_settings.normalizeBoardThickness` must stay in sync;
+both reject anything outside 3–50mm as a typo and fall back to 18.
+
+When adding code that builds a **group identifier or a stacking context key**,
+scope it with `cutting.stack.primitives._material_tag(color, thickness)`, never
+the bare colour. `_material_tag` returns the plain colour at 18mm (so
+single-thickness orders keep their historical ids) and `"<color>-15mm"`
+otherwise. Two partitions of the same colour would otherwise mint the same
+`stack_group_id` / `rip_stack_group_id` / `stack_context_key`, and the shop
+floor gets told to pile 15mm on top of 18mm. The same rule applies on the
+frontend: `boardFingerprint()` leads with thickness, and `buildCutSections()`
+carries it in the section key.
 
 All three strategies plan shared rips through `cutting.t0.plan_shared_rip_stacks`,
 so the badge means the same thing everywhere. Pile height is counted in physical

@@ -82,10 +82,13 @@ export function orderedCutSignature(
  * both ordered axes so mismatched strips are not false-merged into Stack N.
  */
 export function boardFingerprint(board: Board): string {
+  // Thickness leads the fingerprint: identical cut patterns at 18mm and 15mm
+  // are NOT the same board and must never merge into one ×N stack instruction.
+  const t = `T:${board.thickness ?? 18}`;
   if (board.stack_pattern_key) {
-    return `${board.board_size}|P:${board.stack_pattern_key}`;
+    return `${t}|${board.board_size}|P:${board.stack_pattern_key}`;
   }
-  return `${board.board_size}|L:${orderedCutSignature(board, "length")}|W:${orderedCutSignature(board, "width")}`;
+  return `${t}|${board.board_size}|L:${orderedCutSignature(board, "length")}|W:${orderedCutSignature(board, "width")}`;
 }
 
 /** Nominal stock width from SKU label (e.g. T0-1219x2438 → 1219). Not from board_size (often strip width). */

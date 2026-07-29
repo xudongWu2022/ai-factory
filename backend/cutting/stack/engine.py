@@ -24,10 +24,12 @@ from collections import defaultdict
 from typing import Any
 
 from cutting.efficient import (
+    DEFAULT_BOARD_THICKNESS,
     DEFAULT_BOX_COLOR,
     _validate_cut_result,
     load_inventory,
     load_parts,
+    normalize_thickness,
 )
 from cutting.t0 import plan_shared_rip_stacks
 
@@ -39,7 +41,7 @@ from .constants import (
     T0_WIDTH,
 )
 from .crosscut_rebalance import rebalance_crosscut_strips_in_place
-from .primitives import _assert_stack_caps, _cut_width, _r1, _t0_stock
+from .primitives import _assert_stack_caps, _cut_width, _material_tag, _r1, _t0_stock
 from .stretcher_board import plan_stretcher_boards, split_stretchers
 from .strips import (
     _board_from_strip,
@@ -50,7 +52,7 @@ from .strips import (
     _repack_t0_strips_by_width,
 )
 from .t0_packer import (
-    _build_color_inventory,
+    _build_material_inventory,
     _build_stacked_t0_sheet_pack,
     _bundle_into_stacks,
     _finalize_t0_sheets,
@@ -183,7 +185,11 @@ def _rebalance_stack_cut_sources(
         )
 
 
-def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = True) -> dict:
+def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = True, thickness: float = DEFAULT_BOARD_THICKNESS) -> dict:
+    # 每次调用只处理一个 (颜色, 厚度) 分区。所有跨板分组的 id 都用 material_tag
+    # 命名,否则同色的 18mm 和 15mm 会拿到同一个 group_id,车间会被告知把两种
+    # 厚度叠在一起下刀。
+    tag = _material_tag(color, thickness)
     # stretcher_board=True（默认）：拉条一律走专用大板（见 stretcher_board.py）。
     # 混排时每根都要单独开一条 100.6 车道、吃掉 105.6mm 板宽并打断主板图案，
     # 车间宁可多开一张几乎空的板也不愿在主板上认拉条。
@@ -256,22 +262,22 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
                 strip["stack_context_key"] = strip.get("stack_context_key") or sheet_context
                 t0_all_strips.append(strip)
     _rebalance_stack_cut_sources(inventory_strips, t0_all_strips, trim_loss)
-    t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset)
+    t0_pack = _finalize_t0_sheets(sheets, color, inventory, trim_loss, t0_id_offset, thickness)
     # ── 共同叠切 (shared rip): sheets 叠切 could not merge because their
     # cross-cut contents differ still share a rip sequence often enough to be
     # worth one piled rip pass. 拉条专用板 are excluded: their rip is "one input
     # value, N passes", a different machine instruction entirely.
     rip_stack_groups = plan_shared_rip_stacks(
         [sheet for sheet in t0_pack["t0_sheets"] if not sheet.get("stretcher_board")],
-        color,
+        tag,
         group_prefix="SEF-T0-RIP",
     )
     recovery_cutting_boards: list[dict] = []
     recovered_inventory: list[dict] = list(t0_pack.get("recovered_inventory", []))
     waste_blocks: list[dict] = []
     inventory_only_strips = [s for s, _ in inventory_strips]
-    _bundle_into_stacks(inventory_only_strips, pattern_prefix=f"INV-{color}-")
-    _bundle_into_stacks(t0_all_strips, pattern_prefix=f"T0-{color}-")
+    _bundle_into_stacks(inventory_only_strips, pattern_prefix=f"INV-{tag}-")
+    _bundle_into_stacks(t0_all_strips, pattern_prefix=f"T0-{tag}-")
 
     t0_board_type = t0_pack["t0_board_type"]
     board_results = []
@@ -298,6 +304,9 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
                 4,
             )
 
+    for board in board_results:
+        board.setdefault("thickness", thickness)
+
     return {
         "boards": board_results,
         "t0_sheets": t0_pack["t0_sheets"],
@@ -308,6 +317,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
         "used_inventory": used_inventory,
         "unplaced_stretchers": unplaced_stretchers,
         "color": color,
+        "thickness": thickness,
     }
 
 
@@ -329,14 +339,17 @@ def run_engine(
 
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
-    inventory_per_color = load_inventory(inventory_path)
-    if not inventory_per_color:
+    inventory_by_material = load_inventory(inventory_path)
+    if not inventory_by_material:
         raise RuntimeError("Inventory is empty")
 
     valid_parts, oversized_parts = _parts_fit_or_rotate(parts, trim_loss)
-    parts_by_color: dict[str, list[dict]] = defaultdict(list)
+    # Partition by (color, thickness): sheets, stacks and inventory are never
+    # shared across either, so a 15mm drawer part never lands on an 18mm sheet.
+    parts_by_material: dict[tuple[str, float], list[dict]] = defaultdict(list)
     for part in valid_parts:
-        parts_by_color[part.get("color", DEFAULT_BOX_COLOR)].append(part)
+        material = (part.get("color", DEFAULT_BOX_COLOR), normalize_thickness(part.get("thickness")))
+        parts_by_material[material].append(part)
 
     all_boards: list[dict] = []
     all_t0_sheets: list[dict] = []
@@ -345,23 +358,25 @@ def run_engine(
     waste_blocks: list[dict] = []
     recovered_inventory: list[dict] = []
     used_inventory: dict[str, int] = {}
-    inventory_used_by_color: dict[str, dict[str, int]] = {}
+    inventory_used_by_material: dict[tuple[str, float], dict[str, int]] = {}
     by_color: dict[str, dict[str, Any]] = {}
+    by_material: list[dict[str, Any]] = []
     t0_id_offset = 0
-    inventory_by_color: dict[str, dict] = {}
+    material_inventories: dict[tuple[str, float], dict] = {}
     unplaced_stretchers: list[dict] = []
 
-    for color, color_parts in parts_by_color.items():
-        color_inventory = _build_color_inventory(color, inventory_per_color)
-        inventory_by_color[color] = color_inventory
+    for (color, thickness), material_parts in parts_by_material.items():
+        material_inventory = _build_material_inventory(color, thickness, inventory_by_material)
+        material_inventories[(color, thickness)] = material_inventory
         partial = _run_color(
-            color_parts,
-            color_inventory,
+            material_parts,
+            material_inventory,
             color,
             force_t0_start=force_t0_start,
             trim_loss=trim_loss,
             t0_id_offset=t0_id_offset,
             stretcher_board=stretcher_board,
+            thickness=thickness,
         )
         all_boards.extend(partial["boards"])
         all_t0_sheets.extend(partial["t0_sheets"])
@@ -373,11 +388,10 @@ def run_engine(
         t0_id_offset += len(partial["t0_sheets"])
 
         for board_type, count in partial["used_inventory"].items():
-            key = f"{board_type}|{color}"
+            key = f"{board_type}|{color}|{thickness}mm"
             used_inventory[key] = used_inventory.get(key, 0) + count
-            inventory_used_by_color.setdefault(color, {})[board_type] = (
-                inventory_used_by_color.setdefault(color, {}).get(board_type, 0) + count
-            )
+            material_used = inventory_used_by_material.setdefault((color, thickness), {})
+            material_used[board_type] = material_used.get(board_type, 0) + count
 
         parts_area = sum(board["parts_total_area"] for board in partial["boards"])
         recovered_area = sum(
@@ -388,31 +402,64 @@ def run_engine(
         t0_area = physical_t0_count * T0_WIDTH * BOARD_HEIGHT
         t1_area = sum(board["board_area"] for board in partial["boards"] if board.get("source") == "inventory")
         total_area = t0_area + t1_area
-        by_color[color] = {
-            "parts_total": len(color_parts),
+        by_material.append({
+            "color": color,
+            "thickness": thickness,
+            "parts_total": len(material_parts),
             "parts_placed": sum(len(board["parts"]) for board in partial["boards"]),
             "total_parts_placed": sum(len(board["parts"]) for board in partial["boards"]),
             "boards_used": len(partial["boards"]),
             "t0_sheets_used": physical_t0_count,
             "t0_recovered_strips": len(partial["recovered_inventory"]),
             "overall_utilization": round((parts_area + recovered_area) / total_area if total_area > 0 else 0, 4),
-        }
+            "useful_area": parts_area + recovered_area,
+            "board_area": total_area,
+        })
+
+    # Roll the material partitions up per colour; the UI's colour filter stays a
+    # colour filter, and a single-thickness order reproduces the previous shape.
+    color_areas: dict[str, list[float]] = {}
+    for entry in by_material:
+        color = entry["color"]
+        if color not in by_color:
+            by_color[color] = {
+                k: v for k, v in entry.items()
+                if k not in ("color", "thickness", "useful_area", "board_area")
+            }
+            by_color[color]["thicknesses"] = [entry["thickness"]]
+            color_areas[color] = [entry["useful_area"], entry["board_area"]]
+            continue
+        target = by_color[color]
+        for key in ("parts_total", "parts_placed", "total_parts_placed",
+                    "boards_used", "t0_sheets_used", "t0_recovered_strips"):
+            target[key] += entry[key]
+        target["thicknesses"].append(entry["thickness"])
+        color_areas[color][0] += entry["useful_area"]
+        color_areas[color][1] += entry["board_area"]
+    for color, (useful_area, board_area) in color_areas.items():
+        by_color[color]["overall_utilization"] = round(useful_area / board_area, 4) if board_area > 0 else 0
+        by_color[color]["thicknesses"] = sorted(set(by_color[color]["thicknesses"]))
 
     board_type_counts: dict[str, int] = defaultdict(int)
     for board in all_boards:
         board_type_counts[board["board"]] += 1
 
     t0_shortages = []
-    for color in parts_by_color.keys():
-        color_t0_sheets = [sheet for sheet in all_t0_sheets if sheet.get("color") == color]
-        if not color_t0_sheets:
+    for (color, thickness) in parts_by_material.keys():
+        material_t0_sheets = [
+            sheet for sheet in all_t0_sheets
+            if sheet.get("color") == color
+            and normalize_thickness(sheet.get("thickness")) == thickness
+        ]
+        if not material_t0_sheets:
             continue
-        t0_board_type, stock = _t0_stock(inventory_by_color[color])
-        needed = _physical_t0_count(color_t0_sheets)
+        t0_board_type, stock = _t0_stock(material_inventories[(color, thickness)])
+        needed = _physical_t0_count(material_t0_sheets)
         if needed > stock:
             t0_shortages.append({
                 "board_type": t0_board_type,
                 "color": color,
+                "thickness": thickness,
                 "needed": needed,
                 "stock": stock,
                 "shortage": needed - stock,
@@ -498,6 +545,8 @@ def run_engine(
         "inventory_shortage": t0_shortages,
         "board_type_breakdown": dict(board_type_counts),
         "by_color": by_color,
+        "by_material": by_material,
+        "thicknesses_used": sorted({entry["thickness"] for entry in by_material}),
         "total_parts_length": round(sum(board["parts_total_length"] for board in all_boards), 1),
         "total_trim_loss": round(sum(board["trim_loss"] for board in all_boards), 1),
         "total_kerf_loss": round(sum(board["kerf_total"] for board in all_boards), 1),

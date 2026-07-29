@@ -530,8 +530,10 @@ export default function OrderDetail() {
             <p className="text-[13px] text-amber-700 mt-1">{t("orderDetail.shortageDesc")}</p>
             <div className="flex flex-wrap gap-2 mt-2">
               {shortages.map(s => (
-                <span key={`${s.board_type}-${s.color || DEFAULT_BOX_COLOR}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 text-[12px] font-medium">
-                  {s.board_type} [{colorLabel(getColor(s.color), locale)}]: {t("orderDetail.need")}{s.needed} / {t("orderDetail.stock")}{s.stock} / {t("orderDetail.missing")}{s.shortage}
+                // Thickness belongs in the key as well as the label: the same
+                // board_type/colour can now be short at 18mm and at 15mm.
+                <span key={`${s.board_type}-${s.color || DEFAULT_BOX_COLOR}-${s.thickness ?? 18}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 text-[12px] font-medium">
+                  {s.board_type} [{colorLabel(getColor(s.color), locale)}{s.thickness != null && s.thickness !== 18 ? ` · ${s.thickness}mm` : ""}]: {t("orderDetail.need")}{s.needed} / {t("orderDetail.stock")}{s.stock} / {t("orderDetail.missing")}{s.shortage}
                 </span>
               ))}
             </div>

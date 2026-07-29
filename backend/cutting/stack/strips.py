@@ -18,7 +18,14 @@ from .constants import (
     STRETCHER_WIDTH,
     T0_WIDTH,
 )
-from .primitives import _cut_length, _cut_width, _normalize_part, _r1
+from .primitives import (
+    _cut_length,
+    _cut_width,
+    _material_tag,
+    _normalize_part,
+    _r1,
+    _strip_thickness,
+)
 
 
 def _parts_fit_or_rotate(parts: list[dict], trim_loss: float) -> tuple[list[dict], list[dict]]:
@@ -347,7 +354,8 @@ def _board_from_strip(strip: dict, board_type: str, source: str, index: int, tri
     strip_area = strip_width * BOARD_HEIGHT
     waste_area = effective_usable * strip_width - parts_total_area - kerf_total * strip_width
     color = strip.get("color", DEFAULT_BOX_COLOR)
-    prefix = f"{board_type}-{color}-{strip_width}"
+    thickness = _strip_thickness(strip)
+    prefix = f"{board_type}-{_material_tag(color, thickness)}-{strip_width}"
 
     board = {
         "board_id": f"{prefix}-{index:03d}",
@@ -357,6 +365,7 @@ def _board_from_strip(strip: dict, board_type: str, source: str, index: int, tri
         "strip_width": strip_width,
         "rip_width": strip_width,
         "color": color,
+        "thickness": thickness,
         "parts": [_normalize_part(part, color) for part in parts],
         "trim_loss": effective_trim,
         "saw_kerf": SAW_KERF,

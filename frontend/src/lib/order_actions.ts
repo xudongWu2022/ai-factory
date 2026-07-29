@@ -27,7 +27,12 @@ export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
     : "efficient";
 export type CabinetStructure = "v1" | "v2";
 
-export { normalizeCabinetStructure, normalizeToeKickHeight } from "@/lib/cabinet_structure_settings.mjs";
+export {
+  normalizeCabinetStructure,
+  normalizeToeKickHeight,
+  normalizeBoardThickness,
+  DEFAULT_BOARD_THICKNESS_MM,
+} from "@/lib/cabinet_structure_settings.mjs";
 
 export interface UploadSettings {
   cutAlgorithm: CutAlgorithm;
@@ -35,6 +40,9 @@ export interface UploadSettings {
   trimLossMm: number;
   cabinetStructure: CabinetStructure;
   toeKickHeightMm: number;
+  // 订单级默认板厚。订单表里的「厚度」列可以逐行覆盖它，所以一张单可以
+  // 同时有 18mm 柜体和 15mm 抽屉，排板时两者绝不共用一张大板。
+  boardThicknessMm: number;
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
@@ -43,6 +51,7 @@ export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
   trimLossMm: 5,
   cabinetStructure: "v2",
   toeKickHeightMm: 100.6,
+  boardThicknessMm: 18,
 };
 
 export interface SubmitOrderInput {
@@ -127,7 +136,7 @@ interface RevertOrder {
   job_id: string;
   status: string;
   cut_result_json: Parameters<typeof calculatePlannedBoardUsage>[0];
-  extra_boards_used?: Array<{ board_type: string; color?: string; count: number }>;
+  extra_boards_used?: Array<{ board_type: string; color?: string; thickness?: number; count: number }>;
 }
 
 export async function revertCut(order: RevertOrder) {
@@ -137,21 +146,24 @@ export async function revertCut(order: RevertOrder) {
   if (!cutResult) return;
 
   // 1. Calculate how many boards/sheets to restore.
-  const boardUsage: Record<string, { board_type: string; color: string; count: number }> = {};
+  const boardUsage: Record<string, { board_type: string; color: string; thickness: number; count: number }> = {};
   for (const usage of calculatePlannedBoardUsage(cutResult)) {
     boardUsage[usage.key] = {
       board_type: usage.board_type,
       color: usage.color || DEFAULT_BOX_COLOR,
+      thickness: usage.thickness,
       count: usage.planned,
     };
   }
 
-  // Add extra boards used.
+  // Add extra boards used. Legacy rows predate the thickness column and are
+  // the 18mm carcass standard.
   const extras = order.extra_boards_used || [];
   for (const ex of extras) {
     const color = ex.color || DEFAULT_BOX_COLOR;
-    const key = `${ex.board_type}|${color}`;
-    if (!boardUsage[key]) boardUsage[key] = { board_type: ex.board_type, color, count: 0 };
+    const thickness = Number(ex.thickness ?? 18);
+    const key = `${ex.board_type}|${color}|${thickness}`;
+    if (!boardUsage[key]) boardUsage[key] = { board_type: ex.board_type, color, thickness, count: 0 };
     boardUsage[key].count += ex.count;
   }
 
@@ -176,7 +188,7 @@ export async function revertCut(order: RevertOrder) {
   for (const row of Object.values(boardUsage)) {
     if (!stockManagedColors.has(row.color || DEFAULT_BOX_COLOR)) continue;
     if (row.count <= 0) continue;
-    await adjustInventoryStock(row.board_type, row.color, row.count, { createIfMissing: true });
+    await adjustInventoryStock(row.board_type, row.color, row.count, { createIfMissing: true, thickness: row.thickness });
     await logInventoryTransaction("revert_consume", row.board_type, row.color, row.count, {
       order_id: order.id,
       job_id: order.job_id,
@@ -197,7 +209,7 @@ export async function revertCut(order: RevertOrder) {
   for (const row of recoveredRows) {
     if (!stockManagedColors.has(row.color || DEFAULT_BOX_COLOR)) continue;
     if (!isStretcherWidth(row.width) && nonRecoverableBTs.has(row.board_type)) continue;
-    await adjustInventoryStock(row.board_type, row.color, -row.count, { width: row.width, createIfMissing: true });
+    await adjustInventoryStock(row.board_type, row.color, -row.count, { width: row.width, createIfMissing: true, thickness: row.thickness });
     await logInventoryTransaction("revert_recover", row.board_type, row.color, -row.count, {
       order_id: order.id,
       job_id: order.job_id,

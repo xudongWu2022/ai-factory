@@ -1,6 +1,6 @@
 """
-Per-color pipeline orchestrator and main `run_engine` entry point
-for the efficient (FFD + T0 mixed-pack) cutting strategy.
+Per-material (color × thickness) pipeline orchestrator and main `run_engine`
+entry point for the efficient (FFD + T0 mixed-pack) cutting strategy.
 
 Pipeline:
   STEP 1: parts → strip_demand
@@ -17,6 +17,7 @@ from .constants import (
     BOARD_HEIGHT,
     BOARD_WIDTH,
     DEFAULT_BOARD_T0,
+    DEFAULT_BOARD_THICKNESS,
     DEFAULT_BOX_COLOR,
     HEIGHT_TRIM_THRESHOLD,
     SAW_KERF,
@@ -29,7 +30,7 @@ from .layout import (
     plan_t0_rip_stacks,
     rebalance_t0_for_stack_patterns,
 )
-from .loaders import load_inventory, load_parts
+from .loaders import load_inventory, load_parts, normalize_thickness
 from .packing import ffd_strip_pack
 from .primitives import _cut_length, _cut_width
 from .validator import _validate_cut_result
@@ -37,15 +38,17 @@ from .validator import _validate_cut_result
 
 def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
                             t0_id_offset: int = 0,
-                            force_t0_start: bool = False) -> dict:
-    """Run STEP 1-5 of the cutting pipeline for a single color partition.
+                            force_t0_start: bool = False,
+                            thickness: float = DEFAULT_BOARD_THICKNESS) -> dict:
+    """Run STEP 1-5 of the cutting pipeline for a single material partition.
 
-    inventory is the single-color view {board_type: info}.
-    Returns a partial result dict with boards, direction-aware T0 plan, and
-    inventory usage. Efficient deliberately emits no recovered boards.
+    A partition is one (color, thickness) pair; ``inventory`` is that
+    partition's view {board_type: info}. Returns a partial result dict with
+    boards, direction-aware T0 plan, and inventory usage. Efficient
+    deliberately emits no recovered boards.
     """
     print(f"\n{'─' * 60}")
-    print(f"  🎨 Color partition: {color}  ({len(parts)} parts)")
+    print(f"  🎨 Material partition: {color} · {thickness}mm  ({len(parts)} parts)")
     print(f"{'─' * 60}")
 
     # 确定 T0 板的名字 (从库存获取)
@@ -92,6 +95,7 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
         for s_idx, sheet in enumerate(t0_plan["t0_sheets"]):
             sheet["sheet_id"] = f"{t0_name}-{color}-{t0_id_offset + s_idx + 1:03d}"
             sheet["color"] = color
+            sheet["thickness"] = thickness
         t0_plan["stack_pattern_rebalances"] = rebalance_t0_for_stack_patterns(
             t0_plan["t0_sheets"]
         )
@@ -221,6 +225,9 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
         if "t0_sheet_id" in b:
             b["t0_sheet_utilization"] = round(sheet_to_parts_area[b["t0_sheet_id"]] / t0_area, 4)
 
+    for b in all_board_results:
+        b["thickness"] = thickness
+
     return {
         "boards": all_board_results,
         "t0_plan": t0_plan,
@@ -233,32 +240,35 @@ def _run_pipeline_for_color(parts: list, inventory: dict, color: str,
         "dimension_optimization": t0_plan.get("dimension_optimization", {}) if t0_plan else {},
         "t0_rip_stack_groups": t0_rip_stack_groups,
         "color": color,
+        "thickness": thickness,
     }
 
 
 def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "output/cut_result.json",
                cabinet_breakdown: dict = None, force_t0_start: bool = False):
     """
-    Full engine run — v5 unified naming + real factory flow + per-color partition:
+    Full engine run — v5 unified naming + real factory flow + per-material partition:
 
-      parts → split by color → (per color: strip_demand → apply_inventory →
-        compare both T0 directions → mixed optimize → strip-level part packing)
-        → merge results
+      parts → split by (color, thickness) → (per material: strip_demand →
+        apply_inventory → compare both T0 directions → mixed optimize →
+        strip-level part packing) → merge results
 
-    Cutting is strictly partitioned by box color. T0 sheets and inventory
-    are never shared across colors. When force_t0_start is true, all strip
-    demand starts from T0 raw sheets and existing T1 stock is ignored.
+    Cutting is strictly partitioned by box color *and* board thickness. T0
+    sheets and inventory are never shared across either, so a 15mm drawer part
+    can sit in the same order as an 18mm carcass without landing on the same
+    sheet. When force_t0_start is true, all strip demand starts from T0 raw
+    sheets and existing T1 stock is ignored.
     """
     print("=" * 60)
-    print("  Guillotine Cutting Engine v5 — Per-Color Pipeline")
+    print("  Guillotine Cutting Engine v5 — Per-Material Pipeline")
     print("=" * 60)
     if force_t0_start:
         print("  Mode: T0 Start (all strips from raw sheets)")
 
     # ─── Load data ───
     parts, skipped_rows = load_parts(parts_path)
-    inventory_per_color = load_inventory(inventory_path)
-    if not inventory_per_color:
+    inventory_by_material = load_inventory(inventory_path)
+    if not inventory_by_material:
         raise RuntimeError("Inventory is empty")
 
     # ─── 检测超板零件 (跨颜色,T0 dim 假设各色一致) ───
@@ -266,7 +276,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     # 在物理上限内的件,会跑在不扫短边的独占 strip 上 → 标记 skip_trim.
     max_board_height = float(BOARD_HEIGHT)
     max_board_width = float(BOARD_WIDTH)
-    for color, boards in inventory_per_color.items():
+    for boards in inventory_by_material.values():
         for bt, info in boards.items():
             if bt.startswith("T0"):
                 max_board_width = info["Width"]
@@ -308,14 +318,17 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
 
     parts = valid_parts
 
-    # ─── Per-color pipeline ───
-    parts_by_color: dict = defaultdict(list)
+    # ─── Per-material pipeline ───
+    parts_by_material: dict = defaultdict(list)
     for p in parts:
-        parts_by_color[p.get("color", DEFAULT_BOX_COLOR)].append(p)
+        material = (p.get("color", DEFAULT_BOX_COLOR), normalize_thickness(p.get("thickness")))
+        parts_by_material[material].append(p)
 
+    # The template supplies the board-type catalog (sizes, names) so a material
+    # with no stock rows still produces a plan with qty=0 and a shortage report.
     template_inventory = (
-        inventory_per_color.get(DEFAULT_BOX_COLOR)
-        or next(iter(inventory_per_color.values()), {})
+        inventory_by_material.get((DEFAULT_BOX_COLOR, DEFAULT_BOARD_THICKNESS))
+        or next(iter(inventory_by_material.values()), {})
     )
 
     all_board_results = []
@@ -323,49 +336,54 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     aggregated_t0_rip_stack_groups = []
     unmatched_parts = []
     used_inventory: dict = {}
-    inventory_used_by_color: dict = {}
+    inventory_used_by_material: dict = {}
     by_color: dict = {}
+    by_material: list = []
     t0_id_offset = 0
 
-    for color, color_parts in parts_by_color.items():
-        actual_color_inventory = inventory_per_color.get(color, {})
-        if not actual_color_inventory:
-            print(f"\n⚠️  No inventory rows configured for color '{color}'. Generating cut plan with stock=0 and reporting shortage.")
+    for (color, thickness), material_parts in parts_by_material.items():
+        actual_inventory = inventory_by_material.get((color, thickness), {})
+        if not actual_inventory:
+            print(
+                f"\n⚠️  No inventory rows configured for '{color}' at {thickness}mm. "
+                "Generating cut plan with stock=0 and reporting shortage."
+            )
 
-        color_inventory = {
+        material_inventory = {
             bt: {
                 **info,
-                "qty": int(actual_color_inventory.get(bt, {}).get("qty", 0)),
+                "qty": int(actual_inventory.get(bt, {}).get("qty", 0)),
                 "color": color,
+                "thickness": thickness,
             }
             for bt, info in template_inventory.items()
         }
-        for bt, info in actual_color_inventory.items():
-            color_inventory[bt] = {**info, "color": color}
-        inventory_per_color[color] = color_inventory
+        for bt, info in actual_inventory.items():
+            material_inventory[bt] = {**info, "color": color, "thickness": thickness}
+        inventory_by_material[(color, thickness)] = material_inventory
 
         partial = _run_pipeline_for_color(
-            color_parts,
-            color_inventory,
+            material_parts,
+            material_inventory,
             color,
             t0_id_offset=t0_id_offset,
             force_t0_start=force_t0_start,
+            thickness=thickness,
         )
         all_board_results.extend(partial["boards"])
         if partial["t0_plan"]:
             aggregated_t0_sheets.extend(partial["t0_plan"]["t0_sheets"])
             t0_id_offset += partial["t0_plan"]["t0_sheets_needed"]
         aggregated_t0_rip_stack_groups.extend(partial["t0_rip_stack_groups"])
-        # Used inventory: namespace by color to avoid collisions when same
-        # board_type exists for multiple colors.
+        # Used inventory: namespace by color and thickness, since the same
+        # board_type exists for several colors and several thicknesses.
         for bt, cnt in partial["used_inventory"].items():
-            key = f"{bt}|{color}"
+            key = f"{bt}|{color}|{thickness}mm"
             used_inventory[key] = used_inventory.get(key, 0) + cnt
-            inventory_used_by_color.setdefault(color, {})[bt] = (
-                inventory_used_by_color.setdefault(color, {}).get(bt, 0) + cnt
-            )
+            material_used = inventory_used_by_material.setdefault((color, thickness), {})
+            material_used[bt] = material_used.get(bt, 0) + cnt
 
-        # Per-color summary
+        # Per-material summary
         c_boards = partial["boards"]
         c_parts_placed = sum(len(b["parts"]) for b in c_boards)
         c_parts_area = sum(b["parts_total_area"] for b in c_boards)
@@ -373,8 +391,10 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         c_t1_area = sum(b["board_area"] for b in c_boards if b.get("source") == "inventory")
         c_total_area = c_t0_used * (BOARD_WIDTH * BOARD_HEIGHT) + c_t1_area
         c_util = c_parts_area / c_total_area if c_total_area > 0 else 0
-        by_color[color] = {
-            "parts_total": len(color_parts),
+        by_material.append({
+            "color": color,
+            "thickness": thickness,
+            "parts_total": len(material_parts),
             "total_parts_placed": c_parts_placed,
             "parts_placed": c_parts_placed,
             "boards_used": len(c_boards),
@@ -388,9 +408,36 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
                 group.get("saved_rip_passes", 0) for group in partial["t0_rip_stack_groups"]
             ),
             "overall_utilization": round(c_util, 4),
-        }
+            "parts_area": c_parts_area,
+            "board_area": c_total_area,
+        })
 
-    # ─── Aggregate summary across all colors ───
+    # ─── Roll material partitions up per color ───
+    # by_color stays keyed by colour alone: the UI's colour filter is a colour
+    # filter. For a single-thickness order this reproduces the previous shape
+    # exactly; a mixed order sums the additive counters and keeps the largest
+    # partition's layout descriptors.
+    color_areas: dict = {}
+    for entry in by_material:
+        color = entry["color"]
+        if color not in by_color:
+            by_color[color] = {k: v for k, v in entry.items() if k not in ("color", "thickness", "parts_area", "board_area")}
+            by_color[color]["thicknesses"] = [entry["thickness"]]
+            color_areas[color] = [entry["parts_area"], entry["board_area"]]
+            continue
+        target = by_color[color]
+        for key in ("parts_total", "total_parts_placed", "parts_placed", "boards_used",
+                    "t0_sheets_used", "t0_recovered_strips", "t0_rip_stack_groups",
+                    "t0_shared_rip_passes_saved"):
+            target[key] += entry[key]
+        target["thicknesses"].append(entry["thickness"])
+        color_areas[color][0] += entry["parts_area"]
+        color_areas[color][1] += entry["board_area"]
+    for color, (parts_area, board_area) in color_areas.items():
+        by_color[color]["overall_utilization"] = round(parts_area / board_area, 4) if board_area > 0 else 0
+        by_color[color]["thicknesses"] = sorted(set(by_color[color]["thicknesses"]))
+
+    # ─── Aggregate summary across all materials ───
     total_boards = len(all_board_results)
     total_parts_required = len(parts)
     total_parts_placed = sum(len(b["parts"]) for b in all_board_results)
@@ -424,16 +471,17 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     for b in all_board_results:
         board_type_counts[b["board"]] += 1
 
-    # Inventory shortage per (board_type, color)
+    # Inventory shortage per (board_type, color, thickness)
     inventory_shortage = []
-    for color, color_used in inventory_used_by_color.items():
-        color_inv = inventory_per_color.get(color, {})
-        for bt, used_cnt in color_used.items():
-            stock = color_inv.get(bt, {}).get("qty", 0)
+    for (color, thickness), material_used in inventory_used_by_material.items():
+        material_inv = inventory_by_material.get((color, thickness), {})
+        for bt, used_cnt in material_used.items():
+            stock = material_inv.get(bt, {}).get("qty", 0)
             if used_cnt > stock:
                 inventory_shortage.append({
                     "board_type": bt,
                     "color": color,
+                    "thickness": thickness,
                     "needed": used_cnt,
                     "stock": stock,
                     "shortage": used_cnt - stock,
@@ -441,7 +489,7 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
     if inventory_shortage:
         print(f"\n⚠️  库存不足:")
         for s in inventory_shortage:
-            print(f"   {s['board_type']} [{s['color']}]: 需要 {s['needed']}张, 库存 {s['stock']}张, 缺少 {s['shortage']}张")
+            print(f"   {s['board_type']} [{s['color']} · {s['thickness']}mm]: 需要 {s['needed']}张, 库存 {s['stock']}张, 缺少 {s['shortage']}张")
 
     summary = {
         "total_parts_required": total_parts_required,
@@ -456,6 +504,8 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         "inventory_shortage": inventory_shortage,
         "board_type_breakdown": dict(board_type_counts),
         "by_color": by_color,
+        "by_material": by_material,
+        "thicknesses_used": sorted({entry["thickness"] for entry in by_material}),
         "total_parts_length": round(sum(b["parts_total_length"] for b in all_board_results), 1),
         "total_trim_loss": round(sum(b["trim_loss"] for b in all_board_results), 1),
         "total_kerf_loss": round(sum(b["kerf_total"] for b in all_board_results), 1),
@@ -467,8 +517,8 @@ def run_engine(parts_path: str, inventory_path: str = None, output_path: str = "
         "layout_strategy": "best_of_width_and_long_axis",
         "dimension_matching": "dynamic_length_width_with_rotation",
         "dynamic_rotated_parts": sum(
-            int(data.get("dimension_optimization", {}).get("rotated_parts", 0))
-            for data in by_color.values()
+            int(entry.get("dimension_optimization", {}).get("rotated_parts", 0))
+            for entry in by_material
         ),
         "recovery_policy": "disabled",
         "t0_rip_stack_groups": len(aggregated_t0_rip_stack_groups),

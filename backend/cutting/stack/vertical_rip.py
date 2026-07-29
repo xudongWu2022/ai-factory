@@ -11,17 +11,29 @@ from cutting.efficient import (
     _validate_cut_result,
     load_inventory,
     load_parts,
+    normalize_thickness,
     rebalance_for_cross_cut_stacks,
 )
 from cutting.t0 import plan_shared_rip_stacks
 
 from .constants import BOARD_HEIGHT, MAX_STACK, SAW_KERF, T0_WIDTH
 from .crosscut_rebalance import rebalance_crosscut_strips_in_place
-from .primitives import _assert_stack_caps, _cut_length, _cut_width, _is_stretcher_width, _normalize_part, _r1, _stamp_stack_meta, _t0_board_type
+from .primitives import (
+    _assert_stack_caps,
+    _cut_length,
+    _cut_width,
+    _is_stretcher_width,
+    _material_tag,
+    _normalize_part,
+    _r1,
+    _stamp_stack_meta,
+    _strip_thickness,
+    _t0_board_type,
+)
 from .stretcher_board import plan_sequential_stretcher_boards
 from .strips import _board_from_strip, _refresh_strip_pattern
 from .t0_packer import (
-    _build_color_inventory,
+    _build_material_inventory,
     _bundle_into_stacks,
     _finalize_t0_sheets,
 )
@@ -851,15 +863,17 @@ def _board_from_vertical_lane(lane: dict, board_type: str, index: int, trim_loss
     board_area = lane_width * T0_WIDTH
     waste = usable_length * lane_width - parts_total_area - kerf_total * lane_width
     color = lane.get("color", DEFAULT_BOX_COLOR)
+    thickness = _strip_thickness(lane)
 
     board = {
-        "board_id": f"{board_type}-{color}-V{index:03d}",
+        "board_id": f"{board_type}-{_material_tag(color, thickness)}-V{index:03d}",
         "board": board_type,
         "board_type": board_type,
         "board_size": f"{lane_width} × {T0_WIDTH}",
         "strip_width": lane_width,
         "rip_width": lane_width,
         "color": color,
+        "thickness": thickness,
         "parts": [_normalize_part(part, color) for part in parts],
         "trim_loss": trim_loss,
         "saw_kerf": SAW_KERF,
@@ -950,13 +964,16 @@ def run_engine(
     """Run the landscape long-axis vertical-rip strategy."""
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
-    inventory_per_color = load_inventory(inventory_path)
-    if not inventory_per_color:
+    inventory_by_material = load_inventory(inventory_path)
+    if not inventory_by_material:
         raise RuntimeError("Inventory is empty")
 
-    parts_by_color: dict[str, list[dict]] = defaultdict(list)
+    # Partition by (color, thickness) — see cutting.stack.engine for why the
+    # two must never share a sheet, a stack, or an inventory row.
+    parts_by_material: dict[tuple[str, float], list[dict]] = defaultdict(list)
     for part in parts:
-        parts_by_color[part.get("color", DEFAULT_BOX_COLOR)].append(part)
+        material = (part.get("color", DEFAULT_BOX_COLOR), normalize_thickness(part.get("thickness")))
+        parts_by_material[material].append(part)
 
     boards: list[dict] = []
     t0_plan_sheets: list[dict] = []
@@ -967,11 +984,13 @@ def run_engine(
     inventory_shortage: list[dict] = []
     board_type_counts: dict[str, int] = defaultdict(int)
     by_color: dict[str, dict] = {}
+    by_material: list[dict] = []
     sheet_index = 1
     board_index = 1
 
-    for color, color_parts in parts_by_color.items():
-        color_inventory = _build_color_inventory(color, inventory_per_color)
+    for (color, thickness), color_parts in parts_by_material.items():
+        material_tag = _material_tag(color, thickness)
+        color_inventory = _build_material_inventory(color, thickness, inventory_by_material)
         stretcher_parts = [part for part in color_parts if _is_stretcher(part)]
         normal_parts = [part for part in color_parts if not _is_stretcher(part)]
         lanes, color_oversized = build_vertical_lanes(normal_parts, color, trim_loss)
@@ -998,7 +1017,7 @@ def run_engine(
             board_index += 1
 
         for board_type, count in color_inventory_used.items():
-            key = f"{board_type}|{color}"
+            key = f"{board_type}|{color}|{thickness}mm"
             inventory_used[key] = inventory_used.get(key, 0) + count
 
         t0_board_type = _t0_board_type(color_inventory)
@@ -1050,6 +1069,7 @@ def run_engine(
             sheet_entry = {
                 "sheet_id": sheet_id,
                 "color": color,
+                "thickness": thickness,
                 "t0_size": f"{BOARD_HEIGHT} × {T0_WIDTH}",
                 "layout_orientation": LANDSCAPE_ORIENTATION,
                 "x_axis_mm": BOARD_HEIGHT,
@@ -1075,7 +1095,7 @@ def run_engine(
         # raw sheets pile for that one pass and separate for the T1→T2 cuts.
         rip_stack_groups.extend(plan_shared_rip_stacks(
             color_landscape_sheets,
-            color,
+            material_tag,
             group_prefix="VRS-T0-RIP",
         ))
 
@@ -1089,6 +1109,7 @@ def run_engine(
                 color_inventory,
                 trim_loss,
                 sheet_index - 1,
+                thickness,
             )
             _rebalance_vertical_stretcher_strips(
                 dedicated_pack["t0_strips"],
@@ -1118,6 +1139,7 @@ def run_engine(
             inventory_shortage.append({
                 "board_type": t0_board_type,
                 "color": color,
+                "thickness": thickness,
                 "needed": color_physical_t0,
                 "stock": t0_stock,
                 "shortage": color_physical_t0 - t0_stock,
@@ -1129,7 +1151,9 @@ def run_engine(
             board["board_area"] for board in color_boards if board["source"] == "inventory"
         )
         color_total_area = color_physical_t0 * BOARD_HEIGHT * T0_WIDTH + color_t1_area
-        by_color[color] = {
+        by_material.append({
+            "color": color,
+            "thickness": thickness,
             "parts_total": len(color_parts),
             "parts_placed": color_parts_placed,
             "total_parts_placed": color_parts_placed,
@@ -1140,7 +1164,33 @@ def run_engine(
                 color_parts_area / color_total_area if color_total_area > 0 else 0,
                 4,
             ),
-        }
+            "parts_area": color_parts_area,
+            "board_area": color_total_area,
+        })
+
+    # Roll material partitions up per colour so the UI colour filter keeps
+    # working; single-thickness orders come out exactly as before.
+    color_areas: dict[str, list[float]] = {}
+    for entry in by_material:
+        entry_color = entry["color"]
+        if entry_color not in by_color:
+            by_color[entry_color] = {
+                k: v for k, v in entry.items()
+                if k not in ("color", "thickness", "parts_area", "board_area")
+            }
+            by_color[entry_color]["thicknesses"] = [entry["thickness"]]
+            color_areas[entry_color] = [entry["parts_area"], entry["board_area"]]
+            continue
+        target = by_color[entry_color]
+        for key in ("parts_total", "parts_placed", "total_parts_placed",
+                    "boards_used", "t0_sheets_used", "t0_recovered_strips"):
+            target[key] += entry[key]
+        target["thicknesses"].append(entry["thickness"])
+        color_areas[entry_color][0] += entry["parts_area"]
+        color_areas[entry_color][1] += entry["board_area"]
+    for entry_color, (parts_area, board_area) in color_areas.items():
+        by_color[entry_color]["overall_utilization"] = round(parts_area / board_area, 4) if board_area > 0 else 0
+        by_color[entry_color]["thicknesses"] = sorted(set(by_color[entry_color]["thicknesses"]))
 
     total_parts_placed = sum(len(board["parts"]) for board in boards)
     total_parts_required = len(parts)
@@ -1179,6 +1229,8 @@ def run_engine(
         "inventory_shortage": inventory_shortage,
         "board_type_breakdown": dict(board_type_counts),
         "by_color": by_color,
+        "by_material": by_material,
+        "thicknesses_used": sorted({entry["thickness"] for entry in by_material}),
         "total_parts_length": round(sum(board["parts_total_length"] for board in boards), 1),
         "total_trim_loss": round(sum(board["trim_loss"] for board in boards), 1),
         "total_kerf_loss": round(sum(board["kerf_total"] for board in boards), 1),

@@ -271,7 +271,7 @@ def test_vertical_result_keeps_all_stretchers_on_sequential_unstacked_sheets(tmp
     ]
     monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: (order_parts, []))
     monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
-        "WhiteBirch": {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
+        ("WhiteBirch", 18.0): {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
     })
 
     result = vertical_rip.run_engine(
@@ -322,7 +322,7 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: ([part("A", 722.0, 569.6)], []))
     monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
-        "WhiteBirch": {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
+        ("WhiteBirch", 18.0): {"T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 5}}
     })
 
     result = vertical_rip.run_engine(

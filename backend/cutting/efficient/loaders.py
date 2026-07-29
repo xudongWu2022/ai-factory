@@ -10,10 +10,31 @@ import pandas as pd
 from .constants import (
     BOARD_HEIGHT,
     COMMON_RECOVERY_WIDTHS,
+    DEFAULT_BOARD_THICKNESS,
     DEFAULT_BOX_COLOR,
     MIN_RECOVERABLE_WIDTH,
 )
 from .primitives import common_recovery_board_type, normalize_recovery_spec
+
+
+def normalize_thickness(value, default: float = DEFAULT_BOARD_THICKNESS) -> float:
+    """Coerce a thickness cell/column into a float, defaulting to 18mm.
+
+    Legacy parts files and inventory rows predate the thickness column, and a
+    NULL there means "the 18mm carcass standard" rather than "unknown".
+    """
+    if value is None:
+        return default
+    try:
+        if pd.isna(value):
+            return default
+    except (TypeError, ValueError):
+        pass
+    try:
+        thickness = float(value)
+    except (TypeError, ValueError):
+        return default
+    return round(thickness, 1) if thickness > 0 else default
 
 
 def load_recovery_specs_from_supabase() -> list:
@@ -101,6 +122,7 @@ def load_parts(path: str):
                 extra[col] = str(row[col])
         if "color" not in extra:
             extra["color"] = DEFAULT_BOX_COLOR
+        extra["thickness"] = normalize_thickness(row.get("thickness") if "thickness" in row else None)
 
         # Carry over banding cut dimensions if present (default to nominal Height/Width)
         cl_val: float = h
@@ -138,10 +160,20 @@ def load_parts(path: str):
     return parts, skipped
 
 
+def _print_inventory(source: str, per_material: dict) -> None:
+    total = sum(len(v) for v in per_material.values())
+    print(f"{source}: {total} board rows across {len(per_material)} material partition(s)")
+    for (color, thickness), boards in per_material.items():
+        print(f"  🎨 {color} · {thickness}mm: {len(boards)} board types")
+        for bt, info in sorted(boards.items(), key=lambda x: x[1]["Width"]):
+            print(f"      {bt}: {info['Width']} × {info['Height']} mm, qty={info['qty']}")
+
+
 def load_inventory_from_supabase():
     """Load inventory from Supabase cloud database (main materials only).
 
-    Returns a per-color inventory: {color_key: {board_type: {board_type, Height, Width, qty, color}}}.
+    Returns a per-material inventory keyed by ``(color, thickness)``:
+    {(color, thickness): {board_type: {board_type, Height, Width, qty, color, thickness}}}.
     """
     try:
         from config.supabase_client import supabase
@@ -151,26 +183,23 @@ def load_inventory_from_supabase():
             print("⚠️  Supabase inventory is empty")
             return None
 
-        per_color: dict = {}
+        per_material: dict = {}
         for row in result.data:
             bt = row["board_type"]
             color = row.get("color") or DEFAULT_BOX_COLOR
+            thickness = normalize_thickness(row.get("thickness"))
             entry = {
                 "board_type": bt,
                 "Height": float(row["height"]),
                 "Width": float(row["width"]),
                 "qty": int(row["stock"]),
                 "color": color,
+                "thickness": thickness,
             }
-            per_color.setdefault(color, {})[bt] = entry
+            per_material.setdefault((color, thickness), {})[bt] = entry
 
-        total = sum(len(v) for v in per_color.values())
-        print(f"☁️  Inventory from Supabase: {total} board rows across {len(per_color)} color(s)")
-        for color, boards in per_color.items():
-            print(f"  🎨 {color}: {len(boards)} board types")
-            for bt, info in sorted(boards.items(), key=lambda x: x[1]["Width"]):
-                print(f"      {bt}: {info['Width']} × {info['Height']} mm, qty={info['qty']}")
-        return per_color
+        _print_inventory("☁️  Inventory from Supabase", per_material)
+        return per_material
 
     except Exception as e:
         print(f"⚠️  Supabase unavailable ({e}), falling back to local Excel")
@@ -180,12 +209,12 @@ def load_inventory_from_supabase():
 def load_inventory(path: str = None):
     """
     Load inventory: try Supabase first, fall back to local Excel.
-    Returns per-color dict: {color: {board_type: info}}.
+    Returns a per-material dict: {(color, thickness): {board_type: info}}.
     """
     # Try Supabase first
-    per_color = load_inventory_from_supabase()
-    if per_color:
-        return per_color
+    per_material = load_inventory_from_supabase()
+    if per_material:
+        return per_material
 
     # Fallback to local Excel (legacy single-color)
     if path is None:
@@ -198,25 +227,22 @@ def load_inventory(path: str = None):
     if missing:
         raise RuntimeError(f"[inventory] Missing columns: {missing}")
 
-    per_color: dict = {}
+    per_material: dict = {}
     for _, row in df.iterrows():
         bt = str(row["board_type"]).strip()
         color = str(row["color"]).strip() if "color" in row and pd.notna(row.get("color")) else DEFAULT_BOX_COLOR
-        per_color.setdefault(color, {})[bt] = {
+        thickness = normalize_thickness(row.get("thickness") if "thickness" in row else None)
+        per_material.setdefault((color, thickness), {})[bt] = {
             "board_type": bt,
             "Height": float(row["Height"]),
             "Width": float(row["Width"]) if "Width" in row else float(row.get("Depth", 0)),
             "qty": int(row["qty"]),
             "color": color,
+            "thickness": thickness,
         }
 
-    total = sum(len(v) for v in per_color.values())
-    print(f"📋 Inventory (local): {total} board rows across {len(per_color)} color(s)")
-    for color, boards in per_color.items():
-        print(f"  🎨 {color}: {len(boards)} board types")
-        for bt, info in sorted(boards.items(), key=lambda x: x[1]["Width"]):
-            print(f"      {bt}: {info['Width']} × {info['Height']} mm, qty={info['qty']}")
-    return per_color
+    _print_inventory("📋 Inventory (local)", per_material)
+    return per_material
 
 
 def deduct_inventory_supabase(board_results: list):
@@ -224,33 +250,50 @@ def deduct_inventory_supabase(board_results: list):
     try:
         from config.supabase_client import supabase
 
-        # Count how many of each (board_type, color) were used
+        # Count how many of each (board_type, color, thickness) were used
         usage = {}
         for br in board_results:
             bt = br["board"]
             color = br.get("color") or DEFAULT_BOX_COLOR
-            usage[(bt, color)] = usage.get((bt, color), 0) + 1
+            thickness = normalize_thickness(br.get("thickness"))
+            key = (bt, color, thickness)
+            usage[key] = usage.get(key, 0) + 1
 
-        for (bt, color), used in usage.items():
-            # Get current stock
-            result = (
-                supabase.table("inventory")
-                .select("stock")
-                .eq("board_type", bt)
-                .eq("color", color)
-                .execute()
-            )
+        for (bt, color, thickness), used in usage.items():
+            def _rows(match_thickness: bool):
+                query = (
+                    supabase.table("inventory")
+                    .select("stock")
+                    .eq("board_type", bt)
+                    .eq("color", color)
+                )
+                return query.eq("thickness", thickness) if match_thickness else query
+
+            # Deduct from the exact thickness. Inventory rows written before the
+            # thickness column existed can hold NULL, so fall back to the
+            # (board_type, color) row only for the 18mm default partition —
+            # never for 15mm, which must not silently eat 18mm stock.
+            result = _rows(True).execute()
+            matched_thickness = True
+            if not result.data and thickness == DEFAULT_BOARD_THICKNESS:
+                result = _rows(False).execute()
+                matched_thickness = False
+
             if result.data:
                 current = result.data[0]["stock"]
                 new_stock = max(0, current - used)
-                (
+                update = (
                     supabase.table("inventory")
                     .update({"stock": new_stock})
                     .eq("board_type", bt)
                     .eq("color", color)
-                    .execute()
                 )
-                print(f"  📉 {bt} [{color}]: {current} → {new_stock} ({used} used)")
+                if matched_thickness:
+                    update = update.eq("thickness", thickness)
+                update.execute()
+                print(f"  📉 {bt} [{color} · {thickness}mm]: {current} → {new_stock} ({used} used)")
+            else:
+                print(f"  ⚠️  No inventory row for {bt} [{color} · {thickness}mm]; nothing deducted")
 
     except Exception as e:
         print(f"⚠️  Could not deduct inventory from Supabase: {e}")

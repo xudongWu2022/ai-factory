@@ -7,6 +7,8 @@ normalization.
 
 from __future__ import annotations
 
+from cutting.efficient import DEFAULT_BOARD_THICKNESS, normalize_thickness
+
 from .constants import (
     FALLBACK_T0,
     FALLBACK_T1_BY_WIDTH,
@@ -19,6 +21,31 @@ from .constants import (
 
 def _r1(value: float) -> float:
     return round(float(value), 1)
+
+
+def _material_tag(color: str, thickness: float = DEFAULT_BOARD_THICKNESS) -> str:
+    """Identifier scope for one (color, thickness) cutting partition.
+
+    Every stack/rip group id and cross-cut context key is namespaced with this
+    instead of the bare colour. Two partitions of the same colour but different
+    thickness would otherwise mint the same group id, and the shop floor would
+    be told to pile 15mm on top of 18mm. 18mm returns the bare colour so
+    single-thickness orders keep producing the ids they always have.
+    """
+    thickness = normalize_thickness(thickness)
+    if abs(thickness - DEFAULT_BOARD_THICKNESS) < 0.05:
+        return color
+    return f"{color}-{thickness:g}mm"
+
+
+def _strip_thickness(strip: dict) -> float:
+    """Board thickness of a strip, taken from the parts riding on it."""
+    if strip.get("thickness") is not None:
+        return normalize_thickness(strip.get("thickness"))
+    for part in strip.get("parts") or []:
+        if part.get("thickness") is not None:
+            return normalize_thickness(part.get("thickness"))
+    return DEFAULT_BOARD_THICKNESS
 
 
 def _clamp_stack_layers(layers: int) -> int:
@@ -139,6 +166,7 @@ def _normalize_part(part: dict, color: str) -> dict:
         "cab_id": part.get("cab_id", ""),
         "cab_type": part.get("cab_type", ""),
         "color": part.get("color", color),
+        "thickness": normalize_thickness(part.get("thickness")),
         "rotated": part.get("rotated", False),
         "auto_swapped": part.get("auto_swapped", False),
     }

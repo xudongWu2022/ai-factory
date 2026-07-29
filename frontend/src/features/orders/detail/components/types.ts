@@ -24,6 +24,7 @@ export interface Part {
   cab_id: string;
   cab_type: string;
   color?: string;
+  thickness?: number;
   rotated?: boolean;
   auto_swapped?: boolean;
   dynamic_rotated?: boolean;
@@ -42,6 +43,7 @@ export interface IntegrityIssue {
 export interface CabinetBreakdownEntry {
   cab_type: string;
   color?: string;
+  thickness?: number;
   count: number;
   parts: {
     part_id: string;
@@ -81,6 +83,7 @@ export interface Board {
   strip_width: number;
   rip_width?: number;
   color?: string;
+  thickness?: number;
   parts: Part[];
   trim_loss: number;
   saw_kerf: number;
@@ -141,6 +144,7 @@ export interface Board {
 export interface InventoryShortage {
   board_type: string;
   color?: string;
+  thickness?: number;
   needed: number;
   stock: number;
   shortage: number;
@@ -229,7 +233,22 @@ export interface CutResult {
       t0_sheets_used?: number;
       t0_recovered_strips?: number;
       overall_utilization: number;
+      /** Board thicknesses rolled into this colour; >1 entry means a mixed order. */
+      thicknesses?: number[];
     }>;
+    /** One entry per (colour, thickness) cutting partition. */
+    by_material?: Array<{
+      color: string;
+      thickness: number;
+      parts_total?: number;
+      parts_placed?: number;
+      total_parts_placed?: number;
+      boards_used: number;
+      t0_sheets_used?: number;
+      overall_utilization: number;
+    }>;
+    thicknesses_used?: number[];
+    board_thickness_mm?: number;
   };
   boards: Board[];
   cnc_parts?: Array<{
@@ -247,11 +266,13 @@ export interface CutResult {
   cut_mode?: "inventory_first" | "t0_start";
   cut_algorithm?: CutAlgorithm;
   cabinet_structure?: "v1" | "v2";
+  board_thickness_mm?: number;
   upload_settings?: {
     cut_algorithm?: CutAlgorithm;
     cut_mode?: "inventory_first" | "t0_start";
     trim_loss_mm?: number;
     cabinet_structure?: "v1" | "v2";
+    board_thickness_mm?: number;
   };
   recovered_inventory?: RecoveredStrip[];
   recovery_cutting_boards?: RecoveryCuttingBoard[];
@@ -259,6 +280,7 @@ export interface CutResult {
   t0_plan?: {
     t0_sheets?: Array<{
       sheet_id: string;
+      thickness?: number;
       layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
       recovered_strips?: RecoveredStrip[];
       rip_stack_group_id?: string;

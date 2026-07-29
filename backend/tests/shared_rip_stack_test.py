@@ -22,7 +22,7 @@ from cutting.t0.rip_stack import (
 
 COLOR = "WhiteBirch"
 INVENTORY = {
-    COLOR: {
+    (COLOR, 18.0): {
         "T0-RAW": {
             "board_type": "T0-RAW",
             "Height": 2438.4,

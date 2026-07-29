@@ -130,6 +130,12 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
         <div className="px-2 pt-2 pb-1 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             {!hideBoardId && <span className="text-[10px] font-semibold text-foreground truncate">{board.board_id}</span>}
+            {/* 非 18mm 必须标出来：同一批板子里混着 15mm 抽屉料，拿错厚度整块报废。 */}
+            {board.thickness != null && board.thickness !== 18 && (
+              <span className="shrink-0 rounded px-1 py-px text-[9px] font-bold bg-sky-100 text-sky-700 tabular-nums">
+                {board.thickness}mm
+              </span>
+            )}
           </div>
           {!hideUtilization && <span className="text-[10px] font-bold tabular-nums shrink-0" style={{ color: utilColor }}>{utilPct}%</span>}
         </div>

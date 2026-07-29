@@ -37,3 +37,9 @@ EDGE_BANDED_RECOVERY_WIDTHS = {
 HEIGHT_TRIM_THRESHOLD = BOARD_HEIGHT - 2 * TRIM_LOSS  # 2428.4mm
 
 DEFAULT_BOX_COLOR = "WhiteBirch"
+
+# Board thickness (板材厚度). Cutting is partitioned by (color, thickness):
+# a 15mm drawer part and an 18mm carcass part can share an order but never a
+# sheet. Parts and inventory rows without an explicit thickness are assumed to
+# be the 18mm carcass standard, which keeps legacy orders on one partition.
+DEFAULT_BOARD_THICKNESS = 18.0

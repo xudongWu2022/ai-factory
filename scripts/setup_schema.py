@@ -16,6 +16,9 @@ from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES
 SCHEMA_SQL_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "backend", "config", "schema.sql"
 )
+MIGRATIONS_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "backend", "config", "migrations"
+)
 
 SEED_BOX_COLORS = [
     {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "sort_order": 1},
@@ -171,6 +174,18 @@ def run():
     print(f"   Open {SCHEMA_SQL_PATH}")
     print("   Paste its contents into Supabase Dashboard → SQL Editor → Run")
     print()
+
+    # An already-deployed database needs the incremental migrations instead of
+    # a full schema re-run; schema.sql is CREATE-IF-NOT-EXISTS and will not
+    # alter an existing table.
+    if os.path.isdir(MIGRATIONS_DIR):
+        migrations = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
+        if migrations:
+            print("⚡ Step 1b — for an EXISTING database, apply migrations in order:")
+            for name in migrations:
+                print(f"   {os.path.join(MIGRATIONS_DIR, name)}")
+            print("   Each is idempotent; paste into SQL Editor → Run")
+            print()
     
     # Test connectivity
     print("🔗 Testing Supabase connection...")

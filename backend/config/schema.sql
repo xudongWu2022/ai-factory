@@ -66,12 +66,16 @@ CREATE TABLE IF NOT EXISTS inventory (
   category text DEFAULT 'main' CHECK (category IN ('main', 'sub', 'aux')),
   height float NOT NULL,
   width float NOT NULL,
-  thickness float DEFAULT 18,
+  -- Stock identity is (board_type, color, thickness). A 1219.2×2438.4 raw
+  -- sheet carries the same board_type at 18mm and at 15mm but is a different
+  -- physical board, so thickness must be part of the key — otherwise an order
+  -- mixing 18mm carcasses with 15mm drawer boxes cannot stock both.
+  thickness float NOT NULL DEFAULT 18,
   stock int NOT NULL DEFAULT 0,
   threshold int NOT NULL DEFAULT 10,
   unit text DEFAULT 'pcs',
   updated_at timestamptz DEFAULT now(),
-  CONSTRAINT inventory_board_type_color_uk UNIQUE (board_type, color)
+  CONSTRAINT inventory_board_type_color_thickness_uk UNIQUE (board_type, color, thickness)
 );
 
 -- 2. Orders table (task queue)
@@ -394,7 +398,7 @@ SELECT
   'pcs'
 FROM production_colors
 CROSS JOIN sizes
-ON CONFLICT (board_type, color) DO NOTHING;
+ON CONFLICT (board_type, color, thickness) DO NOTHING;
 
 -- ════════════════════════════════════════════════
 -- Cutting Stats (per-part records written on cut confirm)

@@ -9,6 +9,7 @@ import { T0SheetCard } from "./T0SheetCard";
 import { colorLabel, DEFAULT_BOX_COLOR, useBoxColors } from "@/lib/box_colors";
 import { useLanguage } from "@/lib/i18n";
 import { compareT0RipOrder, compareT1StackOrder, strongestStackQty } from "./cutPlanSequence";
+import { sharedRipGroupPrintStyle } from "./cutPlanPrintPagination";
 import {
   flattenCutPlanT1BoardOrder,
   type CuttingLayoutOrder,
@@ -1054,9 +1055,14 @@ function buildCutSections(sectionBoards: Board[], mergeStandardPool = false): Cu
     if (String(board.source || "").toLowerCase() === "recovery") continue;
     const width = board.strip_width || 0;
     const color = board.color || DEFAULT_BOX_COLOR;
+    const thickness = board.thickness ?? 18;
     const boardType = productionLengthBoardType(board, mergeStandardPool);
     const cutSource = boardCutSource(board);
-    const key = `${cutSource}|||${color}|||${width}|||${boardType}|||${board.board_size}|||${board.trim_loss ?? 5}`;
+    // Thickness is part of the section identity: without it an 18mm and a 15mm
+    // board of the same colour and width merge into one printed cut section,
+    // and the operator gets told to cut them as one batch. Appended last on
+    // purpose — the sort/map below reads this key by positional index.
+    const key = `${cutSource}|||${color}|||${width}|||${boardType}|||${board.board_size}|||${board.trim_loss ?? 5}|||${thickness}`;
     if (!sectionMap[key]) sectionMap[key] = [];
     sectionMap[key].push(board);
   }
@@ -2106,6 +2112,7 @@ export function CutPlanTable({
       <section
         key={group.group_id}
         className={`cut-plan-section border-amber-200 bg-amber-50/30 ${groupIndex > 0 ? "border-t-2" : ""}`}
+        style={sharedRipGroupPrintStyle(groupIndex)}
       >
         <div className="px-4 pt-5 pb-3">
           <div className="flex flex-wrap items-center gap-2">
