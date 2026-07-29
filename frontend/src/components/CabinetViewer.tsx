@@ -219,11 +219,11 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
       addBoard(p, 0, shelfBottom + spacing * (i + 1), zShift, h * SCALE, sT, w * SCALE);
     });
 
-    // Stretchers (拉条): Height=柜宽-36(X), Width=101.6mm拉条深度(Z)
+    // Stretchers (拉条): Height=柜宽-36(X), Width=100.6mm拉条深度(Z)
     // Front stretcher at the front edge, back stretcher just in front of back panel
     grouped.stretcher.forEach((p, i) => {
       const { h, w } = getDims(p);
-      const pDepth = w * SCALE; // 拉条深度 101.6mm
+      const pDepth = w * SCALE; // 拉条深度 100.6mm
       const isFront = i % 2 === 0;
       const zPos = isFront ? sD/2 - pDepth/2 : -sD/2 + sT + pDepth/2;
       addBoard(p, 0, sH - sT/2, zPos, h * SCALE, sT, pDepth);

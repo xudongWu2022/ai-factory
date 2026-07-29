@@ -45,6 +45,8 @@ SEED_BOARD_SPECS = [
     {"board_type": "T0-1219.2x2438.4", "level": "T0", "name": "T0 Full Sheet", "width": 1219.2, "height": 2438.4, "thickness": 18, "is_raw": True, "is_recoverable": False, "sort_order": 0},
     {"board_type": "T1-303.8x2438.4", "level": "T1", "name": "T1 Recovered 303.8mm", "width": 303.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 10},
     {"board_type": "T1-608.6x2438.4", "level": "T1", "name": "T1 Recovered 608.6mm", "width": 608.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 20},
+    # 拉条 strip (4" − 1mm edge band); non-recoverable, the shop does not stock it.
+    {"board_type": "T1-100.6x2438.4", "level": "T1", "name": "T1 Recovered 100.6mm", "width": 100.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": False, "sort_order": 29},
     {"board_type": "T1-285.8x2438.4", "level": "T1", "name": "T1 Recovered 285.8mm", "width": 285.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 40},
     {"board_type": "T1-264.8x2438.4", "level": "T1", "name": "T1 Recovered 264.8mm", "width": 264.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 50},
     {"board_type": "T1-590.6x2438.4", "level": "T1", "name": "T1 Recovered 590.6mm", "width": 590.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 60},

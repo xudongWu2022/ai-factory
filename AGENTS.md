@@ -104,6 +104,19 @@ Dimension terms are intentional:
 - `Height`: along the 2438.4 mm axis
 - `Width`: along the 1219.2 mm axis
 
+**4″ is 100.6 mm in this codebase, never 101.6.** The nominal 101.6 minus the
+1 mm edge band, the same deduction as 608.6 (24″−1) and 303.8 (12″−1). It is
+the stretcher (拉条) width and the default toe-kick height, and it lives in
+`cabinet_calculator.STRETCHER_DEPTH`, `cutting.stack.constants.STRETCHER_WIDTH`,
+and `lib/board_size_presets.STRETCHER_WIDTH`, which must stay in sync. If you
+are about to write 101.6 anywhere, you want 100.6.
+
+All three strategies recognise a stretcher by `cut_width`, never by component
+name, so any part that should be treated as a stretcher must carry 100.6 in its
+width. The `单独板子裁切` sheet has no component column, so
+`cabinet_calculator.classify_standalone_board()` flags a row as a stretcher
+when *either* dimension is 100.6 and rotates it into the width axis.
+
 Efficient algorithm:
 
 1. `load_parts()` reads expanded parts.
@@ -116,11 +129,28 @@ Efficient algorithm:
 
 Stack algorithm:
 
-1. Normalizes/rotates parts where valid.
-2. Builds repeatable strip patterns and bundles max stack size 4.
-3. Allocates matching T1 inventory or T0-derived strips.
-4. Packs required T0 sheets and recovered strips.
-5. Emits machine-friendly stack metadata.
+1. Splits every stretcher out onto dedicated T0 sheets.
+2. Normalizes/rotates the remaining parts where valid.
+3. Builds repeatable strip patterns and bundles max stack size 4.
+4. Allocates matching T1 inventory or T0-derived strips.
+5. Packs required T0 sheets; leftover sheet width is waste, not recovery.
+6. Emits machine-friendly stack metadata.
+
+Two shop rules the stack strategies (`stack_efficiency` and
+`vertical_rip_stack`) enforce, both deliberately trading material yield for
+fewer machine inputs and simpler handling:
+
+- **Stretchers always get their own sheet.** `split_stretchers()` no longer
+  returns them to the main layout when there are too few to fill a board — two
+  stretchers still open a near-empty T0. A dedicated board rips at one input
+  value for the whole sheet; mixed in, each stretcher costs its own 100.6 lane
+  and breaks the ×4 pattern. Only over-length stretchers (the ones that skip the
+  short-edge trim) stay in the main layout. `stack_stretcher` is now just a
+  legacy algorithm name for the same behaviour.
+- **No recovery, waste only** (`constants.WIDTH_RESIDUAL_RECOVERY = False`).
+  Post-stack width residuals are never ripped into 608.6/303.8 stock. Flip the
+  constant to restore it. This does not affect `efficient`, which recovers
+  through `cutting.t0.recover_leftover()`.
 
 Two independent stacking concepts, both capped at 4 physical raw sheets:
 

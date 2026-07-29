@@ -9,12 +9,11 @@ This engine prioritizes repeatable stack cuts over raw material utilization:
    standard strips together with matching T1 inventory as one stack pool.
 3. T0 Sheet mode ignores existing T1; standard-width strips cut from T0 serve
    the current order first.
-4. Stretchers are ordinary 101.6mm lanes inside template packing — never
-   injected into sheets afterwards — so stacked layers stay identical.
+4. Stretchers always go on dedicated T0 sheets, never into template packing,
+   so stacked layers stay identical and the rip is one input value per sheet.
 5. T0 sheets are packed as identical ×4/×2 groups (叠切 by construction);
-   after stacking, remaining sheet width is ripped into standard 608.6/303.8
-   (24"/12") strips and returned as recovered inventory. Only sub-recovery
-   scrap is job waste.
+   whatever sheet width is left after stacking is job waste — this strategy
+   does not rip recovery strips (see WIDTH_RESIDUAL_RECOVERY).
 """
 
 from __future__ import annotations
@@ -184,14 +183,14 @@ def _rebalance_stack_cut_sources(
         )
 
 
-def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = False) -> dict:
-    # stretcher_board=False（默认）：拉条是普通 101.6 车道，和其他宽度一样进模板
-    # 装板，所以叠起来的每一层都完全相同。事后往余量里注入会打散 sheet 签名、
-    # 把 ×4 组悄悄拆成 ×2/×1 —— 那是老流程踩过的坑。
+def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: bool, trim_loss: float, t0_id_offset: int, stretcher_board: bool = True) -> dict:
+    # stretcher_board=True（默认）：拉条一律走专用大板（见 stretcher_board.py）。
+    # 混排时每根都要单独开一条 100.6 车道、吃掉 105.6mm 板宽并打断主板图案，
+    # 车间宁可多开一张几乎空的板也不愿在主板上认拉条。
     #
-    # stretcher_board=True：拉条改走专用大板（见 stretcher_board.py）。混排时
-    # 每根都要单独开一条 101.6 车道、吃掉 106.6mm 板宽并打断主板图案。数量不够
-    # 开满一张专用板时 split_stretchers 原样退回上面那条路径。
+    # stretcher_board=False 只留给对比试跑：拉条当普通 100.6 车道进模板装板。
+    # 不管走哪条路，都不要事后往余量里注入拉条 —— 那会打散 sheet 签名、
+    # 把 ×4 组悄悄拆成 ×2/×1，是老流程踩过的坑。
     stretcher_parts: list[dict] = []
     if stretcher_board:
         stretcher_parts, parts = split_stretchers(parts, trim_loss)
@@ -229,7 +228,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
 
     t0_candidate_strips = _repack_t0_strips_by_width(t0_candidate_strips, color, trim_loss)
     sheets = _build_stacked_t0_sheet_pack(t0_candidate_strips, trim_loss)
-    # 拉条专用板：全板等宽 101.6，锁步 ×4 排车道。放在合并前，两张图案相同的
+    # 拉条专用板：全板等宽 100.6，锁步 ×4 排车道。放在合并前，两张图案相同的
     # 拉条板还能再叠成 ×2。
     sheets.extend(plan_stretcher_boards(stretcher_parts, color, trim_loss))
     unplaced_stretchers: list[dict] = []
@@ -245,7 +244,7 @@ def _run_color(parts: list[dict], inventory: dict, color: str, force_t0_start: b
     #    ×1 sheet's strip → one ×3 input sequence). Opportunistic: sheet-major
     #    sort keeps rip batches together, only remainders mix.
     # 拉条条料自带 stack_context_key(`stretcher-<color>`)，不要被板号覆盖 ——
-    # 剖完的 101.6 条要跨板收拢同图案的一起横切，那正是 ×4 并排联组的来源。
+    # 剖完的 100.6 条要跨板收拢同图案的一起横切，那正是 ×4 并排联组的来源。
     t0_all_strips = []
     for sheet_idx, sheet in enumerate(sheets):
         sheet_context = f"t0-{sheet_idx:04d}"
@@ -319,14 +318,14 @@ def run_engine(
     cabinet_breakdown: dict | None = None,
     force_t0_start: bool = False,
     trim_loss_mm: float = 5,
-    stretcher_board: bool = False,
+    stretcher_board: bool = True,
 ):
     print("=" * 60)
     print("  Stack Efficiency Cutting Engine")
     print("=" * 60)
     print(f"  Mode: {'T0 Sheet' if force_t0_start else 'T1 Stock'}")
     print(f"  Trim: {trim_loss_mm:g}mm | Saw kerf: {SAW_KERF:g}mm | Max stack: {MAX_STACK}")
-    print(f"  Stretcher: {'dedicated board' if stretcher_board else 'ordinary 101.6 lane'}")
+    print(f"  Stretcher: {'dedicated board' if stretcher_board else 'ordinary 100.6 lane'}")
 
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
@@ -519,9 +518,12 @@ def run_engine(
         "width_rip_count": width_rip_count,
         "width_rip_recovered_count": width_rip_recovered_count,
         "production_flow": [
+            "rip_t0_template_strips",
+            "stack_length_cut_per_sheet_group",
+            "stretcher_dedicated_sheets_uniform_rip",
+        ] if stretcher_board else [
             "rip_t0_template_strips_incl_stretcher_lanes",
             "stack_length_cut_per_sheet_group",
-            "rip_recovery_608_304_strips",
         ],
     }
     if total_oversized:

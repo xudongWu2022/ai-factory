@@ -37,7 +37,7 @@ def build_strip_demand(parts: list, inventory: dict = None, force_t0_start: bool
 
     Strategy (优先精确匹配库存):
       1. 先查库存: 精确匹配 Width (±0.5mm 容差)
-         e.g.: Width=101.6 → T1-101.6x2438.4 (库存有就用)
+         e.g.: Width=100.6 → T1-100.6x2438.4 (库存有就用)
       2. 旋转匹配: 零件 Height 精确匹配库存 Width (±0.5mm)
          且旋转后原 Width 作为新 Height ≤ 物理板长 (2438.4mm)
          e.g.: Height=303.8, Width=600 → 旋转后 Width=303.8 匹配 T1-303.8

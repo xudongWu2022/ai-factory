@@ -241,7 +241,7 @@ def test_vertical_lane_respects_long_axis_trim():
 
 
 def test_dedicated_stretcher_phase_fills_one_sheet_before_opening_the_next():
-    stretchers = [part(f"S{i}", 600.0, 101.6) for i in range(1, 60)]
+    stretchers = [part(f"S{i}", 600.0, 100.6) for i in range(1, 60)]
     sheets, remaining = plan_sequential_stretcher_boards(
         stretchers, "WhiteBirch", trim_loss=5
     )
@@ -259,7 +259,7 @@ def test_vertical_result_keeps_all_stretchers_on_sequential_unstacked_sheets(tmp
     import cutting.stack.vertical_rip as vertical_rip
 
     stretchers = [
-        {**part(f"S{i}", 600.0, 101.6), "component": "Stretcher"}
+        {**part(f"S{i}", 600.0, 100.6), "component": "Stretcher"}
         for i in range(1, 60)
     ]
     # This regular lane creates one normal T0 sheet with residual width.  None

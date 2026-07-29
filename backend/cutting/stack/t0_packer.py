@@ -21,6 +21,7 @@ from .constants import (
     STACK_PREFERENCE,
     STANDARD_NARROW,
     T0_WIDTH,
+    WIDTH_RESIDUAL_RECOVERY,
 )
 from .primitives import _cut_length, _r1, _stamp_stack_meta, _t0_board_type
 from .recovery import (
@@ -339,7 +340,13 @@ def _finalize_t0_sheets(sheets: list[dict], color: str, inventory: dict, trim_lo
 
         # ── width-residual recovery (after stacking): rip 608.6/303.8 strips ──
         # One extra rip pass per stacked group; a ×N stack yields N strips/lane.
-        recovery_widths = _choose_recovery_combo(sheet["remaining"], order_cut_items)
+        # Off by default: the remaining width stays waste. See
+        # constants.WIDTH_RESIDUAL_RECOVERY.
+        recovery_widths = (
+            _choose_recovery_combo(sheet["remaining"], order_cut_items)
+            if WIDTH_RESIDUAL_RECOVERY
+            else []
+        )
         final_remaining = max(0.0, sheet["remaining"] - _recovery_cost(recovery_widths, order_cut_items))
         recovered_strips = []
         for rec_idx, rec_width in enumerate(recovery_widths):

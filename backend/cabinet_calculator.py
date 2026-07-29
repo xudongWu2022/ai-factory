@@ -35,7 +35,8 @@ BOARD_THICKNESS = 18.0       # 板材厚度
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
 ADJUSTABLE_SHELF_SIDE_CLEARANCE = 2.0  # 活动层板左右合计安装余量
-STRETCHER_DEPTH = 101.6      # 拉条深度 (4")
+STRETCHER_DEPTH = 100.6      # 拉条深度 (4" − 1mm 封边),同 608.6/303.8 的扣封边规则
+# 踢脚线高度默认跟拉条同高。全厂只认 100.6 这一个 4" 值,不留 101.6。
 DEFAULT_TOE_KICK_HEIGHT = STRETCHER_DEPTH
 INCHES_TO_MM = 25.4
 WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
@@ -423,6 +424,29 @@ def load_pre_cut_parts(order_path: str) -> tuple[list[dict], list[dict]]:
     )
 
 
+def is_stretcher_dimension(value) -> bool:
+    """拉条宽度判定 (100.6mm ±0.1)。"""
+    try:
+        return abs(float(value) - STRETCHER_DEPTH) <= 0.1
+    except (TypeError, ValueError):
+        return False
+
+
+def classify_standalone_board(cut_length: float, cut_width: float) -> tuple[str, float, float]:
+    """单独板子裁切行 → (部件名, 裁切长, 裁切宽)。
+
+    这张表只有长/宽/数量三列,没有部件列,所以拉条只能按尺寸认:两个尺寸里
+    任意一个是 100.6 就是拉条。三个算法都靠 ``cut_width`` 认拉条
+    (``_is_stretcher_width``),所以 100.6 落在长度列时要转到宽度方向,
+    否则拉条会被当成普通板混进主排版。
+    """
+    if not (is_stretcher_dimension(cut_length) or is_stretcher_dimension(cut_width)):
+        return STANDALONE_BOARD_COMPONENT, cut_length, cut_width
+    if not is_stretcher_dimension(cut_width):
+        cut_length, cut_width = cut_width, cut_length
+    return "Stretcher", cut_length, cut_width
+
+
 def load_standalone_board_parts(order_path: str) -> tuple[list[dict], list[dict]]:
     """Load extra boards that should be added directly to the saw-cut plan."""
     return _load_cut_dimension_rows(
@@ -561,7 +585,7 @@ def calculate_panels(
         parts.append({
             "component": "Stretcher",
             "length": r1(W - t * 2),           # W - 36
-            "width": STRETCHER_DEPTH,            # 101.6
+            "width": STRETCHER_DEPTH,            # 100.6
             "cut_length": r1(W - t * 2),
             "cut_width": STRETCHER_DEPTH,
             "qty": 2,
@@ -920,17 +944,20 @@ def process_order(
                 "parts": [],
                 "cnc_parts": [],
             })
+        component, cut_length, cut_width = classify_standalone_board(
+            spec["cut_length"], spec["cut_width"]
+        )
         for _ in range(spec["qty"]):
             pid = f"SB{standalone_counter:04d}"
             record = {
                 "part_id": pid,
                 "cab_id": STANDALONE_BOARD_CAB_ID,
                 "cab_type": "standalone",
-                "component": STANDALONE_BOARD_COMPONENT,
-                "Height": spec["cut_length"],
-                "Width": spec["cut_width"],
-                "cut_length": spec["cut_length"],
-                "cut_width": spec["cut_width"],
+                "component": component,
+                "Height": cut_length,
+                "Width": cut_width,
+                "cut_length": cut_length,
+                "cut_width": cut_width,
                 "qty": 1,
                 "color": DEFAULT_BOX_COLOR,
                 "source_row": spec["row"],
@@ -939,11 +966,11 @@ def process_order(
             standalone_parts.append(record)
             standalone_cabinet["parts"].append({
                 "part_id": pid,
-                "component": STANDALONE_BOARD_COMPONENT,
-                "Height": spec["cut_length"],
-                "Width": spec["cut_width"],
-                "cut_length": spec["cut_length"],
-                "cut_width": spec["cut_width"],
+                "component": component,
+                "Height": cut_length,
+                "Width": cut_width,
+                "cut_length": cut_length,
+                "cut_width": cut_width,
             })
             standalone_counter += 1
     if standalone_cabinet is not None:
@@ -988,6 +1015,9 @@ def process_order(
         print(f"  ⚠️  Pre-cut rows not applied: {len(pre_cut_unmatched) + len(pre_cut_rejected)}")
     if standalone_parts:
         print(f"  Standalone boards added: {len(standalone_parts)}")
+        standalone_stretchers = sum(1 for p in standalone_parts if p["component"] == "Stretcher")
+        if standalone_stretchers:
+            print(f"    ↳ auto-detected as 拉条 ({STRETCHER_DEPTH}mm): {standalone_stretchers}")
     if standalone_rejected:
         print(f"  ⚠️  Standalone board rows rejected: {len(standalone_rejected)}")
     print(f"{'─' * 60}")

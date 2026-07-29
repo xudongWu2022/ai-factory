@@ -11,14 +11,14 @@ def test_process_order_dispatches_vertical_rip_and_persists_settings(tmp_path, m
     pd.DataFrame([{"Type": "wall"}]).to_excel(order_path, index=False)
     seen = {}
 
-    def calculator_process(path, output, *, include_skipped_items=False, structure="v2", toe_kick_height_mm=101.6):
+    def calculator_process(path, output, *, include_skipped_items=False, structure="v2", toe_kick_height_mm=100.6):
         return pd.DataFrame([{"component": "Side Panel", "Height": 1, "Width": 1}]), {}, []
 
     class Loader:
         def exec_module(self, module):
             module.process_order = calculator_process
             module.normalize_cabinet_structure = lambda value: "v1" if value == "v1" else "v2"
-            module.normalize_toe_kick_height = lambda value: float(value or 101.6)
+            module.normalize_toe_kick_height = lambda value: float(value or 100.6)
 
     monkeypatch.setattr(importlib.util, "spec_from_file_location", lambda *a, **k: types.SimpleNamespace(loader=Loader()))
     monkeypatch.setattr(importlib.util, "module_from_spec", lambda spec: types.SimpleNamespace())

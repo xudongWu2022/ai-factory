@@ -45,7 +45,7 @@ def load_non_recoverable_board_types() -> set:
     """Load T1 board_types explicitly marked is_recoverable=false in board_specs.
 
     Used as a deny-list so that inventory rows for these spec entries are not
-    treated as recovery candidates by the T0 optimizer (e.g. 101.6mm stretchers
+    treated as recovery candidates by the T0 optimizer (e.g. 100.6mm stretchers
     that the shop doesn't actually stock as a recoverable strip).
     """
     try:

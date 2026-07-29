@@ -254,9 +254,7 @@ class StackEfficiencySharedRipTests(unittest.TestCase):
                 (1200.0, 800.0, 2),
                 (600.0, 400.0, 4),
                 (600.0, 800.0, 4),
-                # Enough stretchers to fill a dedicated board; fewer than that
-                # and split_stretchers keeps them as ordinary 101.6 lanes.
-                (700.0, 101.6, 48),
+                (700.0, 100.6, 48),
             ],
             stretcher_board=True,
         )
@@ -276,6 +274,72 @@ class StackEfficiencySharedRipTests(unittest.TestCase):
         ))
         for group in plan["rip_stack_groups"]:
             self.assertEqual([], [sid for sid in group["sheet_ids"] if sid in stretcher_ids])
+
+
+class StackStretcherAndRecoveryTests(unittest.TestCase):
+    """拉条一律单独开板;叠切策略只出废料,不出回收板材。"""
+
+    SPECS = [
+        (1200.0, 400.0, 6),
+        (600.0, 800.0, 6),
+        # 只有 4 根拉条 —— 远不够装满一张专用板,照样要单独开板。
+        (700.0, 100.6, 4),
+    ]
+
+    def _stretcher_sheet_ids(self, result: dict) -> set[str]:
+        return {
+            sheet["sheet_id"]
+            for sheet in result["t0_plan"]["t0_sheets"]
+            if sheet.get("stretcher_board")
+        }
+
+    def test_a_handful_of_stretchers_still_opens_a_dedicated_sheet(self):
+        # 引擎按 cut_width 认拉条,不看部件名,所以这里也按宽度数。
+        def is_stretcher(part: dict) -> bool:
+            return abs(float(part["cut_width"]) - 100.6) < 0.05
+
+        result = _run(run_stack_engine, "cutting.stack.engine", self.SPECS)
+
+        dedicated = self._stretcher_sheet_ids(result)
+        self.assertEqual(1, len(dedicated))
+
+        stretcher_sheets = {
+            board["t0_sheet_id"]
+            for board in result["boards"]
+            for part in board["parts"]
+            if is_stretcher(part)
+        }
+        self.assertEqual(dedicated, stretcher_sheets)
+
+        placed = sum(
+            1
+            for board in result["boards"]
+            for part in board["parts"]
+            if is_stretcher(part)
+        )
+        self.assertEqual(4, placed)
+
+        # 专用板上不许出现别的板件。
+        for board in result["boards"]:
+            if board.get("t0_sheet_id") not in dedicated:
+                continue
+            self.assertTrue(all(is_stretcher(part) for part in board["parts"]))
+
+    def test_stack_engine_leaves_width_residuals_as_waste(self):
+        result = _run(run_stack_engine, "cutting.stack.engine", self.SPECS)
+
+        self.assertEqual([], result.get("recovered_inventory", []))
+        self.assertEqual(0, result["summary"]["t0_recovered_strips"])
+        for sheet in result["t0_plan"]["t0_sheets"]:
+            self.assertEqual([], sheet.get("recovered_strips", []))
+
+    def test_vertical_rip_stretcher_sheets_leave_residuals_as_waste(self):
+        result = _run(run_vertical_rip_engine, "cutting.stack.vertical_rip", self.SPECS)
+
+        self.assertTrue(self._stretcher_sheet_ids(result))
+        self.assertEqual([], result.get("recovered_inventory", []))
+        for sheet in result["t0_plan"]["t0_sheets"]:
+            self.assertEqual([], sheet.get("recovered_strips", []))
 
 
 class VerticalRipSharedRipTests(unittest.TestCase):
@@ -302,7 +366,7 @@ class VerticalRipSharedRipTests(unittest.TestCase):
         result = _run(run_vertical_rip_engine, "cutting.stack.vertical_rip", [
             (1200.0, 600.0, 4),
             (1200.0, 300.0, 6),
-            (700.0, 101.6, 24),
+            (700.0, 100.6, 24),
         ])
 
         plan = result["t0_plan"]

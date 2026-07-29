@@ -10,6 +10,7 @@ import {
   buildSettingsPayload,
   isMissingOrderSettingsColumn,
 } from "@/lib/cabinet_structure_settings.mjs";
+import { isStretcherWidth } from "@/lib/board_size_presets";
 
 export type CutMode = "inventory_first" | "t0_start";
 // stack_stretcher = stack_efficiency + 拉条专用大板（后端同一个引擎，一个开关）。
@@ -41,7 +42,7 @@ export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
   cutMode: "t0_start",
   trimLossMm: 5,
   cabinetStructure: "v2",
-  toeKickHeightMm: 101.6,
+  toeKickHeightMm: 100.6,
 };
 
 export interface SubmitOrderInput {
@@ -184,7 +185,7 @@ export async function revertCut(order: RevertOrder) {
   }
 
   // 3. Decrement inventory for previously-added recovered scrap (symmetric to ConfirmCutModal)
-  // Filter out non-recoverable board types (e.g. T1-101.6x2438.4) that were never
+  // Filter out non-recoverable board types (e.g. T1-100.6x2438.4) that were never
   // added to inventory in the first place (matching ConfirmCutModal's filter).
   const { data: nonRecRows } = await supabase
     .from("board_specs")
@@ -195,7 +196,7 @@ export async function revertCut(order: RevertOrder) {
 
   for (const row of recoveredRows) {
     if (!stockManagedColors.has(row.color || DEFAULT_BOX_COLOR)) continue;
-    if (row.width !== 101.6 && nonRecoverableBTs.has(row.board_type)) continue;
+    if (!isStretcherWidth(row.width) && nonRecoverableBTs.has(row.board_type)) continue;
     await adjustInventoryStock(row.board_type, row.color, -row.count, { width: row.width, createIfMissing: true });
     await logInventoryTransaction("revert_recover", row.board_type, row.color, -row.count, {
       order_id: order.id,

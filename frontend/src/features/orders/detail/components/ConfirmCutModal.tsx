@@ -10,6 +10,7 @@ import {
   logInventoryTransaction,
   summarizeRecoveredInventory,
 } from "@/lib/inventory_movements";
+import { isStretcherWidth } from "@/lib/board_size_presets";
 import type { Order } from "./types";
 
 export function ConfirmCutModal({ order, onConfirmed, onClose }: {
@@ -52,7 +53,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
       } else if (alive) {
         setStockManagedColors(new Set());
       }
-      // Load non-recoverable board types from board_specs (e.g. T1-101.6x2438.4)
+      // Load non-recoverable board types from board_specs (e.g. T1-100.6x2438.4)
       const { data: nonRecRows } = await supabase
         .from("board_specs")
         .select("board_type")
@@ -93,7 +94,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
   const managedRecoveredCounts = useMemo(() => {
     return recoveredCounts
       .filter((row) => stockManagedColors.has(row.color || DEFAULT_BOX_COLOR))
-      .filter((row) => row.width === 101.6 || !nonRecoverableBTs.has(row.board_type));
+      .filter((row) => isStretcherWidth(row.width) || !nonRecoverableBTs.has(row.board_type));
   }, [recoveredCounts, stockManagedColors, nonRecoverableBTs]);
 
   const isT0StartOrder = order.cut_mode === "t0_start"

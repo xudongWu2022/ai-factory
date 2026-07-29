@@ -6,7 +6,7 @@ export function normalizeCabinetStructure(value) {
   return value === "v1" ? "v1" : "v2";
 }
 
-export const DEFAULT_TOE_KICK_HEIGHT_MM = 101.6;
+export const DEFAULT_TOE_KICK_HEIGHT_MM = 100.6;
 
 export function normalizeToeKickHeight(value) {
   const parsed = Number(value);

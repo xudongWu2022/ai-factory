@@ -231,9 +231,11 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
 
             {/* Width Leftover area (Waste or Recovered) */}
             {stripHeight < 100 && (() => {
-              const remainingWidthMm = ((100 - stripHeight) / 100) * boardDims.width;
-              // Only leftovers that maintain the full 2438.4 length (width rips) can be recovered
-              const isRecovered = remainingWidthMm >= 101.6;
+              // Follow what the engine actually did with this leftover. The old
+              // rule (any leftover ≥ one stretcher width is recoverable) painted
+              // green even when the strategy never ripped a recovery strip, and
+              // it contradicted the waste totals, which always counted it.
+              const isRecovered = !!board.rip_leftover_recovered;
               return (
                 <div className="absolute" style={{
                   left: 0, width: '100%',

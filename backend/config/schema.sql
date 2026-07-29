@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS orders (
   cut_mode text NOT NULL DEFAULT 't0_start' CHECK (cut_mode IN ('inventory_first', 't0_start')),
   cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack')),
   cabinet_structure text NOT NULL DEFAULT 'v2' CHECK (cabinet_structure IN ('v1', 'v2')),
-  toe_kick_height_mm float NOT NULL DEFAULT 101.6,
+  toe_kick_height_mm float NOT NULL DEFAULT 100.6,
   trim_loss_mm float DEFAULT 5,
   cabinets_summary text,
   utilization float,
@@ -112,10 +112,14 @@ ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
 ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 5;
 UPDATE orders SET cabinet_structure = 'v2' WHERE cabinet_structure IS NULL;
-UPDATE orders SET toe_kick_height_mm = 101.6 WHERE toe_kick_height_mm IS NULL;
+UPDATE orders SET toe_kick_height_mm = 100.6 WHERE toe_kick_height_mm IS NULL;
+-- 4" is 100.6 everywhere now. Migrate orders still carrying the old 101.6 so a
+-- re-run produces the same panels as a fresh order. Already-computed
+-- cut_result_json is untouched; drop this line to keep historical settings.
+UPDATE orders SET toe_kick_height_mm = 100.6 WHERE toe_kick_height_mm = 101.6;
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET DEFAULT 'v2';
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET NOT NULL;
-ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET DEFAULT 101.6;
+ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET DEFAULT 100.6;
 ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET NOT NULL;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_cut_algorithm_check;
 ALTER TABLE orders
@@ -337,13 +341,16 @@ ON CONFLICT (prefix) DO UPDATE SET
   sort_order = EXCLUDED.sort_order,
   is_active = true;
 
--- Board Specs (edge-band corrected widths; 101.6mm marked non-recoverable)
+-- Board Specs (edge-band corrected widths; the 拉条 strip is non-recoverable)
+-- 100.6 = 4" − 1mm edge band. There is no 101.6 board type: no engine ever
+-- recovered a strip that narrow (recovery floors at min_recoverable_width=200
+-- and only rips 608.6/303.8), so the old T1-101.6 spec row is dropped below.
 INSERT INTO board_specs (board_type, level, name, width, height, thickness, is_raw, is_recoverable, sort_order)
 VALUES
   ('T0-1219.2x2438.4', 'T0', 'T0 Full Sheet',          1219.2, 2438.4, 18, true,  false, 0),
   ('T1-303.8x2438.4',  'T1', 'T1 Recovered 303.8mm',   303.8,  2438.4, 18, false, true,  10),
   ('T1-608.6x2438.4',  'T1', 'T1 Recovered 608.6mm',   608.6,  2438.4, 18, false, true,  20),
-  ('T1-101.6x2438.4',  'T1', 'T1 Recovered 101.6mm',   101.6,  2438.4, 18, false, false, 30),
+  ('T1-100.6x2438.4',  'T1', 'T1 Recovered 100.6mm',   100.6,  2438.4, 18, false, false, 30),
   ('T1-285.8x2438.4',  'T1', 'T1 Recovered 285.8mm',   285.8,  2438.4, 18, false, true,  40),
   ('T1-264.8x2438.4',  'T1', 'T1 Recovered 264.8mm',   264.8,  2438.4, 18, false, true,  50),
   ('T1-590.6x2438.4',  'T1', 'T1 Recovered 590.6mm',   590.6,  2438.4, 18, false, true,  60),

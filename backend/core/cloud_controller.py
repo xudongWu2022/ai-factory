@@ -316,7 +316,7 @@ def process_order(order: dict):
         raw_structure = _order_setting(order, upload_settings, "cabinet_structure")
         normalize_structure = getattr(cab_mod, "normalize_cabinet_structure", lambda value: "v1" if str(value or "").strip() == "v1" else "v2")
         cabinet_structure = normalize_structure(raw_structure)
-        normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 101.6)
+        normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 100.6)
         raw_toe_kick = _order_setting(order, upload_settings, "toe_kick_height_mm")
         toe_kick_height_mm = normalize_toe_kick(raw_toe_kick)
 
@@ -425,11 +425,9 @@ def process_order(order: dict):
                 trim_loss_mm=trim_loss_mm,
             )
         elif is_stack:
-            # 同一个引擎，差别只有拉条走不走专用大板。分成两个可选算法是为了
-            # 同一单能跑两遍对比，不是两套代码。
-            stretcher_board = cut_algorithm == "stack_stretcher"
-            label = "Stack Efficiency" + (" + Stretcher Board" if stretcher_board else "")
-            print(f"  🟦 Algorithm: {label} (trim={trim_loss_mm:g}mm)")
+            # 拉条一律走专用大板，stack_efficiency 和历史的 stack_stretcher
+            # 现在是同一套行为 —— 后者只作为老订单的算法名保留。
+            print(f"  🟦 Algorithm: Stack Efficiency (trim={trim_loss_mm:g}mm)")
             from cutting.stack import run_engine as run_stack_engine
             result = run_stack_engine(
                 parts_path=parts_path,
@@ -437,7 +435,7 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
                 trim_loss_mm=trim_loss_mm,
-                stretcher_board=stretcher_board,
+                stretcher_board=True,
             )
         else:
             print("  🟩 Algorithm: Efficient (existing engine config)")

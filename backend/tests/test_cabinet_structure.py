@@ -77,18 +77,19 @@ def test_base_back_panel_reduces_by_configured_toe_kick_height_for_both_structur
             adj_shelf=0,
             fixed_shelf=0,
             structure=structure,
-            toe_kick_height_mm=101.6,
+            toe_kick_height_mm=100.6,
         )
         back = next(p for p in parts if p["component"] == "Back Panel")
         side = next(p for p in parts if p["component"] == "Side Panel")
-        assert back["length"] == 774.7
-        assert back["cut_length"] == 774.7
+        assert back["length"] == 775.7
+        assert back["cut_length"] == 775.7
         assert back["width"] == expected_width
-        assert side["length"] == (774.7 if cab_type == "tall" else 876.3)
+        # base 柜侧板不缩踢脚线,只有 tall 缩。
+        assert side["length"] == 876.3
 
 
 def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
-    for cab_type, expected_height in (("tall", 774.7), ("wall", 876.3)):
+    for cab_type, expected_height in (("tall", 775.7), ("wall", 876.3)):
         parts = calculate_panels(
             width_mm=762.0,
             depth_mm=609.6,
@@ -97,7 +98,7 @@ def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
             adj_shelf=0,
             fixed_shelf=0,
             structure="v1",
-            toe_kick_height_mm=101.6,
+            toe_kick_height_mm=100.6,
         )
         back = next(p for p in parts if p["component"] == "Back Panel")
         assert back["length"] == expected_height
@@ -133,3 +134,54 @@ def test_standalone_board_cutting_sheet_adds_parts(tmp_path, monkeypatch):
     assert set(parts["Height"]) == {500}
     assert set(parts["Width"]) == {300}
     assert breakdown["单独板子裁切"]["count"] == 2
+
+
+def test_base_cabinet_stretcher_is_edge_band_corrected():
+    stretcher = _parts("base")["Stretcher"]
+    assert stretcher["width"] == 100.6
+    assert stretcher["cut_width"] == 100.6
+
+
+@pytest.mark.parametrize(
+    "cut_length,cut_width",
+    [(600, 100.6), (100.6, 600)],
+)
+def test_standalone_board_with_stretcher_width_is_detected(tmp_path, monkeypatch, cut_length, cut_width):
+    """100.6 in either column marks the row as a stretcher, rotated into the width axis.
+
+    The 单独板子裁切 sheet has no component column, and all three strategies
+    recognise a stretcher by cut_width alone.
+    """
+    order_path = tmp_path / "standalone_stretcher_order.xlsx"
+    output_path = tmp_path / "parts.xlsx"
+    with pd.ExcelWriter(order_path) as writer:
+        pd.DataFrame(columns=["ABC Item", "W", "H", "D", "Qty", "Type"]).to_excel(
+            writer, sheet_name="Order Input", index=False
+        )
+        pd.DataFrame([
+            {"Cut Length (mm)": cut_length, "Cut Width (mm)": cut_width, "Qty": 2},
+            {"Cut Length (mm)": 500, "Cut Width (mm)": 300, "Qty": 1},
+        ]).to_excel(writer, sheet_name="单独板子裁切", index=False)
+
+    monkeypatch.setattr(calculator, "load_box_colors", lambda: {"whitebirch": "WhiteBirch"})
+
+    parts, breakdown, _skipped, _cnc_parts, _extra = calculator.process_order(
+        str(order_path),
+        str(output_path),
+        include_skipped_items=True,
+    )
+
+    stretchers = parts[parts["component"] == "Stretcher"]
+    assert len(stretchers) == 2
+    assert set(stretchers["Width"]) == {100.6}
+    assert set(stretchers["cut_width"]) == {100.6}
+    assert set(stretchers["Height"]) == {600}
+    assert set(stretchers["cut_length"]) == {600}
+    assert set(stretchers["cab_id"]) == {"单独板子裁切"}
+
+    plain = parts[parts["component"] == "Standalone Board"]
+    assert len(plain) == 1
+    assert plain.iloc[0]["Width"] == 300
+    assert [p["component"] for p in breakdown["单独板子裁切"]["parts"]] == [
+        "Stretcher", "Stretcher", "Standalone Board",
+    ]

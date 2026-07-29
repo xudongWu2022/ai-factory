@@ -33,11 +33,11 @@ test("uses inverse deterministic width order when stack quantities tie", () => {
 test("rips recovery and unmatched lanes before production without reordering them", () => {
   const items = [
     { width: 302.8, stackQty: 4, originalOrder: 2, hasWork: true },
-    { width: 101.6, stackQty: 0, originalOrder: 0, hasWork: false },
+    { width: 100.6, stackQty: 0, originalOrder: 0, hasWork: false },
     { width: 608.6, stackQty: 0, originalOrder: 1, hasWork: false },
   ];
 
-  assert.deepEqual(sortT0(items), [101.6, 608.6, 302.8]);
+  assert.deepEqual(sortT0(items), [100.6, 608.6, 302.8]);
 });
 
 test("uses the strongest capped pass when a layout needs multiple stack passes", () => {

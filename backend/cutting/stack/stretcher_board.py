@@ -1,13 +1,13 @@
 """
 拉条专用大板 (dedicated stretcher boards).
 
-拉条不封边、不见光，但宽度只有 101.6 —— 混在普通大板上时每根都要单独开一条
-101.6 车道，吃掉 106.6mm 板宽，还把主板的 ×4 图案打断。真实 216 件订单实测：
-8 个 `take W-101.6` 散落在 15 张大板里的 6 张上，光拉条就占 24 个机器输入值。
+拉条不封边、不见光，但宽度只有 100.6 —— 混在普通大板上时每根都要单独开一条
+100.6 车道，吃掉 105.6mm 板宽，还把主板的 ×4 图案打断。真实 216 件订单实测：
+8 个 `take W-100.6` 散落在 15 张大板里的 6 张上，光拉条就占 24 个机器输入值。
 
 这里把整单拉条集中到独立 T0：
 
-* **纵剖只有一个输入值** —— 全板等宽 101.6，一次键入切满 11 道（`uniform_rip`）。
+* **纵剖只有一个输入值** —— 全板等宽 100.6，一次键入切满 11 道（`uniform_rip`）。
 * **横切锁步 ×4** —— 每批开 4 条并行车道、每次弹 4 根同长同时装，一组车道的
   切割序列完全一致，横切时 4 道并排一刀。
 * 所有拉条车道共享一个 `stack_context_key`，剖完跨板收拢同图案的条，
@@ -33,7 +33,7 @@ from .strips import _refresh_strip_pattern
 
 
 def _lanes_per_sheet(trim_loss: float) -> int:
-    """一张大板能开几道 101.6。"""
+    """一张大板能开几道 100.6。"""
     usable_width = T0_WIDTH - 2 * trim_loss
     return int((usable_width + SAW_KERF) // (STRETCHER_WIDTH + SAW_KERF))
 
@@ -41,8 +41,9 @@ def _lanes_per_sheet(trim_loss: float) -> int:
 def split_stretchers(parts: list[dict], trim_loss: float) -> tuple[list[dict], list[dict]]:
     """把拉条从主排版里摘出来。
 
-    数量不够开满一张专用板时原样退回 —— 为几根拉条开一张几乎全空的大板
-    比混排更亏。
+    只要有拉条就开专用板,哪怕只有两根、板子几乎全空。以前这里按「装不满一张
+    就退回主排版」算材料账,但车间的账不是这么算的:拉条一旦混进主板,每根都要
+    单独开一条 100.6 车道、打断 ×4 图案,操作工还得在一堆板件里认哪根是拉条。
     """
     usable_length = BOARD_HEIGHT - 2 * trim_loss
     stretchers: list[dict] = []
@@ -53,13 +54,6 @@ def split_stretchers(parts: list[dict], trim_loss: float) -> tuple[list[dict], l
             stretchers.append(part)
         else:
             rest.append(part)
-
-    if not stretchers:
-        return [], parts
-    total_length = sum(_cut_length(part) + SAW_KERF for part in stretchers)
-    estimated_lanes = total_length / usable_length
-    if estimated_lanes < _lanes_per_sheet(trim_loss):
-        return [], parts
     return stretchers, rest
 
 
@@ -68,7 +62,7 @@ def _build_lockstep_lanes(parts: list[dict], color: str, trim_loss: float) -> li
 
     每轮取「剩余数量最多的那个长度」定 k，然后所有长度都以 k 根为一批弹出，
     不够 k 根的长度跳过、留给后面 k 更小的轮次。这是
-    ``strips._append_symmetric_batches`` 的同一套思路，只是车道宽固定 101.6。
+    ``strips._append_symmetric_batches`` 的同一套思路，只是车道宽固定 100.6。
     """
     usable_length = BOARD_HEIGHT - 2 * trim_loss
     queues: dict[float, list[dict]] = defaultdict(list)
@@ -203,7 +197,7 @@ def plan_sequential_stretcher_boards(
 ) -> tuple[list[dict], list[dict]]:
     """Put every stretcher on dedicated T0 sheets without stack-aware layout.
 
-    The first sheet receives up to all available 101.6mm lanes, then the next
+    The first sheet receives up to all available 100.6mm lanes, then the next
     sheet is opened.  The returned remainder contains only physically
     unplaceable over-length stretchers, never a deliberately deferred partial
     sheet batch.
@@ -293,7 +287,7 @@ def _demo() -> None:
 
     print(f"拉条 {len(seen)} 根 → 车道 {len(lanes)} 道 → T0 {len(sheets)} 张")
     print(f"切割序列 {len(by_pattern)} 种: " + ", ".join(f"×{n}" for n in sorted(by_pattern.values(), reverse=True)))
-    print(f"机器输入值 纵剖 {len(sheets)}（每板一个 101.6）+ 横切 {cross_inputs} = {len(sheets) + cross_inputs}")
+    print(f"机器输入值 纵剖 {len(sheets)}（每板一个 100.6）+ 横切 {cross_inputs} = {len(sheets) + cross_inputs}")
     print(f"车道长度填充 {fill * 100:.1f}%")
     assert len(sheets) == 2 and len(lanes) == 20, "216 单基准: 2 张板 20 道"
     assert fill > 0.95, f"填充率退化: {fill:.3f}"

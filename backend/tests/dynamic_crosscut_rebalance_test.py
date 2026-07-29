@@ -203,9 +203,9 @@ class DynamicCrosscutRebalanceTests(unittest.TestCase):
 
     def test_vertical_stretchers_rebalance_after_dedicated_t0_rip(self):
         strips = [
-            strip("ST-A", [760.0, 760.0, 760.0], width=101.6, context="unused"),
-            strip("ST-B", [715.5, 715.5, 715.5], width=101.6, context="unused"),
-            strip("ST-C", [715.5, 715.5, 715.5], width=101.6, context="unused"),
+            strip("ST-A", [760.0, 760.0, 760.0], width=100.6, context="unused"),
+            strip("ST-B", [715.5, 715.5, 715.5], width=100.6, context="unused"),
+            strip("ST-C", [715.5, 715.5, 715.5], width=100.6, context="unused"),
         ]
         for index, row in enumerate(strips):
             row.update({

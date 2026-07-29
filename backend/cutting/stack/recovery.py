@@ -21,7 +21,7 @@ def _recovery_options_for_inventory(inventory: dict) -> dict[float, str]:
     """Return mapping of recoverable width → board_type.
 
     Capacity-driven recovery: any width residual that fits 303.8mm or
-    101.6mm produces a recovered offcut for inventory, regardless of
+    100.6mm produces a recovered offcut for inventory, regardless of
     current order demand. The order's stretcher demand is consumed by
     the allocation phase first; recovery here uses whatever width is
     left.
