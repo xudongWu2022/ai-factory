@@ -30,7 +30,7 @@ from config.supabase_client import supabase
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "30"))
 VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready"
 VERTICAL_RIP_CLAIMED_PROTOCOL = "vertical-rip-v1-claimed"
-VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v5"
+VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v6"
 VERTICAL_RIP_LAYOUT_ORIENTATIONS = {"landscape_long_axis", "portrait_width_axis"}
 
 

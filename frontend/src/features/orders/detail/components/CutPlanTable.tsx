@@ -794,6 +794,39 @@ function rowsForCutWidths(pattern: CutPlanPattern, keyPrefix: string, laneWidth:
   ];
 }
 
+/**
+ * A material-optimized Vertical Rip lane may contain neighbouring strips with
+ * a shorter final length. They share the raw-sheet lane and cross-width cuts,
+ * then receive this final end trim after the narrow strips are separated.
+ */
+function rowsForVerticalLongEdgeTrims(
+  pattern: CutPlanPattern,
+  keyPrefix: string,
+  laneLength: number,
+): CutPlanInputRow[] {
+  const rows = new Map<string, CutPlanInputRow>();
+  for (const part of pattern.sampleBoard.parts || []) {
+    const cutLength = part.cut_length || part.Height || 0;
+    if (cutLength >= laneLength - 0.5) continue;
+    const cutWidth = part.cut_width || part.Width || 0;
+    const key = `${cutLength.toFixed(1)}|${cutWidth.toFixed(1)}|${part.component || ""}`;
+    const existing = rows.get(key);
+    if (existing) {
+      existing.pieces += 1;
+      continue;
+    }
+    rows.set(key, {
+      key: `${keyPrefix}-${rows.size}`,
+      rowNo: rows.size + 1,
+      value: cutLength,
+      sizeLabel: `${fmt(cutWidth)} mm strip`,
+      pieces: 1,
+      components: part.component ? [part.component] : [],
+    });
+  }
+  return Array.from(rows.values());
+}
+
 function stockBlockPriority(block: CutPlanBlock): number {
   const isStacked = block.stackQty > 1;
   const is24 = block.take === '24"' || block.take.startsWith("608.6");
@@ -1410,6 +1443,26 @@ function buildPlanBlocks({
                 ? rowsForCutWidths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey)
                 : rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
             });
+            if (sheetIsVerticalRip) {
+              const endTrimRows = rowsForVerticalLongEdgeTrims(
+                pattern,
+                `raw-${sheetIdx}-end-trim-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`,
+                targetGroup.width,
+              );
+              if (endTrimRows.length > 0) {
+                steps.push({
+                  key: `raw-${sheetIdx}-end-trim-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`,
+                  stepNo: stepNo++,
+                  take: `W-${fmt(targetGroup.width)}`,
+                  stackQty: capStackQty(pattern.boardCount),
+                  stackUnit: lc.strips,
+                  cutLabel: lc.lengthCut,
+                  inputLabel: lc.cutLength,
+                  sourceBoardIds: pattern.boards.map((board) => board.board_id),
+                  rows: endTrimRows,
+                });
+              }
+            }
           });
         });
       });

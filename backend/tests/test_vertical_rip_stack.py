@@ -3,6 +3,7 @@ from cutting.stack.vertical_rip import (
     allocate_vertical_lanes,
     build_vertical_lanes,
     pack_vertical_t0_lanes,
+    optimize_vertical_t0_lanes,
     rebalance_vertical_sheets_for_stacks,
     stack_identical_vertical_sheets,
 )
@@ -76,6 +77,82 @@ def test_orphan_mixed_lengths_share_one_sheet_instead_of_force_break():
 
     assert len(sheets) == 1
     assert len(sheets[0]["lanes"]) == 2
+
+
+def test_sparse_cross_width_gaps_absorb_shorter_parts_when_one_t0_is_saved():
+    parts = [
+        {**part("LONG", 1800.0, 600.0), "grain_locked": True, "grain_direction": "LG"},
+        {**part("SHORT", 700.0, 600.0), "grain_locked": True, "grain_direction": "LG"},
+    ]
+    baseline, oversized = build_vertical_lanes(parts, "WhiteBirch", trim_loss=5)
+
+    optimized, stats = optimize_vertical_t0_lanes(
+        parts,
+        "WhiteBirch",
+        trim_loss=5,
+        baseline_lanes=baseline,
+    )
+
+    assert oversized == []
+    assert stats["applied"] is True
+    assert stats["baseline_t0_sheets"] == 2
+    assert stats["optimized_t0_sheets"] == 1
+    assert stats["t0_sheets_saved"] == 1
+    assert len(optimized) == 1
+    assert optimized[0]["mixed_length_lane"] is True
+    assert optimized[0]["long_edge_trim_parts"] == [
+        {"part_id": "SHORT", "cut_length": 700.0, "cut_width": 600.0},
+    ]
+    assert optimized[0]["pattern_key"] == "MIXED|1800.0|1800.0x600.0+700.0x600.0"
+
+
+def test_mixed_lane_candidate_is_rejected_when_it_saves_no_raw_sheet():
+    parts = [
+        part("A", 722.0, 569.6),
+        part("B", 573.6, 285.8),
+    ]
+    baseline, _ = build_vertical_lanes(parts, "WhiteBirch", trim_loss=5)
+
+    optimized, stats = optimize_vertical_t0_lanes(
+        parts,
+        "WhiteBirch",
+        trim_loss=5,
+        baseline_lanes=baseline,
+    )
+
+    assert stats["applied"] is False
+    assert len(optimized) == 2
+    assert all(not lane.get("mixed_length_lane") for lane in optimized)
+
+
+def test_vertical_result_emits_material_optimization_and_end_trim_plan(tmp_path, monkeypatch):
+    import cutting.stack.vertical_rip as vertical_rip
+
+    order_parts = [
+        {**part("LONG", 1800.0, 600.0), "grain_locked": True, "grain_direction": "LG"},
+        {**part("SHORT", 700.0, 600.0), "grain_locked": True, "grain_direction": "LG"},
+    ]
+    monkeypatch.setattr(vertical_rip, "load_parts", lambda _path: (order_parts, []))
+    monkeypatch.setattr(vertical_rip, "load_inventory", lambda _path: {
+        ("WhiteBirch", 18.0): {
+            "T0-1219.2x2438.4": {"Width": 1219.2, "Height": 2438.4, "qty": 2},
+        }
+    })
+
+    result = vertical_rip.run_engine(
+        str(tmp_path / "parts.xlsx"),
+        output_path=str(tmp_path / "result.json"),
+        force_t0_start=True,
+    )
+
+    optimization = result["summary"]["material_optimization"]
+    assert result["summary"]["all_parts_cut"] is True
+    assert result["summary"]["t0_sheets_used"] == 1
+    assert optimization["applied"] is True
+    assert optimization["t0_sheets_saved"] == 1
+    assert optimization["long_edge_trim_parts"] == 1
+    assert result["t0_plan"]["material_optimization"] == optimization
+    assert result["t0_plan"]["t0_sheets"][0]["lanes"][0]["mixed_length_lane"] is True
 
 
 def test_stack_residual_absorbs_matching_orphan_lanes():
@@ -229,15 +306,44 @@ def test_identical_landscape_sheets_stack_in_passes_of_four():
     assert all(sheet["layout_orientation"] == "landscape_long_axis" for sheet in stacked)
 
 
-def test_vertical_lane_respects_long_axis_trim():
+def test_vertical_lane_uses_untrimmed_long_edge_when_required():
     lanes, oversized = build_vertical_lanes(
         [part("EDGE", 2435.0, 100.0)],
         "WhiteBirch",
         trim_loss=5,
     )
 
-    assert lanes == []
-    assert [item["part_id"] for item in oversized] == ["EDGE"]
+    assert oversized == []
+    assert len(lanes) == 1
+    assert lanes[0]["no_rip_trim"] is True
+
+
+def test_near_full_length_lanes_share_one_t0_and_keep_end_trim_dimensions():
+    # Regression for the two sparse sheets in the reported layout.  Both
+    # lengths need the untrimmed long edge, but their narrow strips fit beside
+    # each other across one 1219.2 mm raw sheet.
+    parts = [
+        part("B111-1", 2438.4, 111.0),
+        part("B111-2", 2438.4, 111.0),
+        part("B74-1", 2436.4, 74.2),
+        part("B74-2", 2436.4, 74.2),
+    ]
+
+    lanes, oversized = build_vertical_lanes(parts, "WhiteBirch", trim_loss=5)
+    sheets = pack_vertical_t0_lanes(lanes, trim_loss=5, no_rip_trim=True)
+
+    assert oversized == []
+    assert len(lanes) == 1
+    assert len(sheets) == 1
+    assert lanes[0]["lane_width"] == 2438.4
+    assert lanes[0]["no_rip_trim"] is True
+    assert [part["part_id"] for part in lanes[0]["parts"]] == [
+        "B111-1", "B111-2", "B74-1", "B74-2",
+    ]
+    assert lanes[0]["long_edge_trim_parts"] == [
+        {"part_id": "B74-1", "cut_length": 2436.4, "cut_width": 74.2},
+        {"part_id": "B74-2", "cut_length": 2436.4, "cut_width": 74.2},
+    ]
 
 
 def test_dedicated_stretcher_phase_fills_one_sheet_before_opening_the_next():
@@ -333,8 +439,8 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     assert result["cut_algorithm"] == "vertical_rip_stack"
     assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
-    assert result["engine_fingerprint"] == "vertical-rip-stack/v5"
-    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v5"
+    assert result["engine_fingerprint"] == "vertical-rip-stack/v6"
+    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v6"
     assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
     assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
     assert all(

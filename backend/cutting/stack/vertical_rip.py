@@ -42,7 +42,7 @@ from .t0_packer import (
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
-ENGINE_FINGERPRINT = "vertical-rip-stack/v5"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v6"
 
 
 def _is_stretcher(part: dict) -> bool:
@@ -92,6 +92,8 @@ def _vertical_lane(
     parts: list[dict],
     color: str,
     usable_cross_length: float,
+    *,
+    no_rip_trim: bool = False,
 ) -> dict:
     used_cross_length = sum(_r1(part["cut_width"]) for part in parts)
     cut_widths = "+".join(str(_r1(part["cut_width"])) for part in parts)
@@ -106,6 +108,10 @@ def _vertical_lane(
         "source": None,
         "source_board_type": None,
         "t0_strip_position": None,
+        # A 2438.4 mm-long lane uses the full physical T0 length.  It cannot
+        # share a sheet whose long edges have been trimmed, but it is still a
+        # valid cut and must not be reported as oversized.
+        "no_rip_trim": no_rip_trim,
     }
 
 
@@ -323,6 +329,98 @@ def _dense_length_lanes(
     return lanes
 
 
+def _full_length_lane_pattern(lane_width: float, parts: list[dict]) -> str:
+    """Return an ordered, dimension-aware stack signature for a full-length lane.
+
+    Normal vertical lanes contain one cut length by construction, so their
+    width sequence alone identifies the cross-cut pattern.  A full-length
+    lane can contain neighbouring pieces that differ by a few millimetres in
+    length; both dimensions must therefore be part of the signature before
+    it is eligible for a T0 stack.
+    """
+    sequence = "+".join(
+        f"{_r1(_cut_length(part))}x{_r1(_cut_width(part))}"
+        for part in parts
+    )
+    return f"FULL-LENGTH|{_r1(lane_width)}|{sequence}"
+
+
+def _pack_full_length_lanes(
+    parts: list[dict],
+    color: str,
+    usable_cross_length: float,
+) -> list[dict]:
+    """Nest near-full-length pieces across the short axis of one raw sheet.
+
+    A 2438.4 mm part and a 2436.4 mm part both need the untrimmed long edge,
+    but they do *not* each need their own T0: after their narrow strips are
+    separated, the shorter strip simply receives its own end trim.  The old
+    planner grouped by exact length first, turning this common case into two
+    nearly empty sheets.  Here we FFD-pack all no-trim pieces by their short
+    dimension and use the longest member as the lane's source length.
+
+    These mixed lanes intentionally bypass the normal cross-cut rebalancers:
+    moving a part between lanes would lose the per-strip end-trim geometry.
+    """
+    bins: list[dict] = []
+    ordered = sorted(
+        parts,
+        key=lambda part: (
+            -_r1(_cut_width(part)),
+            -_r1(_cut_length(part)),
+            str(part.get("part_id", "")),
+        ),
+    )
+    for part in ordered:
+        part_width = _r1(_cut_width(part))
+        for lane_bin in bins:
+            needed = part_width + (SAW_KERF if lane_bin["parts"] else 0.0)
+            if lane_bin["used"] + needed <= usable_cross_length + 1e-6:
+                lane_bin["parts"].append(part)
+                lane_bin["used"] += needed
+                break
+        else:
+            bins.append({"parts": [part], "used": part_width})
+
+    lanes: list[dict] = []
+    for lane_bin in bins:
+        lane_parts = lane_bin["parts"]
+        lane_width = max(_r1(_cut_length(part)) for part in lane_parts)
+        shorter_parts = [
+            part for part in lane_parts
+            if _r1(_cut_length(part)) < lane_width - 1e-6
+        ]
+        lane = _vertical_lane(
+            lane_width,
+            lane_parts,
+            color,
+            usable_cross_length,
+            no_rip_trim=True,
+        )
+        lane.update({
+            "pattern_key": _full_length_lane_pattern(lane_width, lane_parts),
+            "full_length_mixed": len({_r1(_cut_length(part)) for part in lane_parts}) > 1,
+            # Lets downstream consumers make the final, narrow-strip end cuts
+            # explicit instead of silently treating every part as lane_width.
+            "long_edge_trim_parts": [
+                {
+                    "part_id": part.get("part_id"),
+                    "cut_length": _r1(_cut_length(part)),
+                    "cut_width": _r1(_cut_width(part)),
+                }
+                for part in shorter_parts
+            ],
+            "long_edge_trim_count": len(shorter_parts),
+            "long_edge_trim_area": round(sum(
+                (lane_width - _r1(_cut_length(part))) * _r1(_cut_width(part))
+                for part in shorter_parts
+            ), 1),
+            "_sheet_start": True,
+        })
+        lanes.append(lane)
+    return lanes
+
+
 def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tuple[list[dict], list[dict]]:
     """Pack cross-cuts into balanced, stackable lanes ripped along the X axis.
 
@@ -333,12 +431,19 @@ def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tup
     usable_cross_length = T0_WIDTH - 2 * trim_loss
     usable_lane_width = BOARD_HEIGHT - 2 * trim_loss
     by_lane_width: dict[float, list[dict]] = defaultdict(list)
+    full_length_parts: list[dict] = []
     oversized: list[dict] = []
     for part in parts:
         lane_width = _r1(part["cut_length"])
         cross_length = _r1(part["cut_width"])
-        if lane_width > usable_lane_width or cross_length > usable_cross_length:
+        # Match Efficient's full-length policy: a part that needs more than
+        # the trimmed length, but no more than the physical 2438.4 mm T0
+        # length, runs on an untrimmed long edge.  Only dimensions beyond the
+        # physical board remain oversized.
+        if lane_width > BOARD_HEIGHT + 1e-6 or cross_length > usable_cross_length:
             oversized.append(part)
+        elif lane_width > usable_lane_width + 1e-6:
+            full_length_parts.append(part)
         else:
             by_lane_width[lane_width].append(part)
 
@@ -348,14 +453,27 @@ def build_vertical_lanes(parts: list[dict], color: str, trim_loss: float) -> tup
         lanes_per_sheet = max(1, int((usable_lane_width + SAW_KERF) // (lane_width + SAW_KERF)))
         sheets = _balanced_length_sheets(group, lanes_per_sheet, usable_cross_length)
         if sheets is None:
-            lanes.extend(_dense_length_lanes(lane_width, group, color, usable_cross_length))
+            lanes.extend(
+                {
+                    **lane,
+                    "no_rip_trim": False,
+                }
+                for lane in _dense_length_lanes(lane_width, group, color, usable_cross_length)
+            )
             continue
         for sheet in sheets:
             for lane_index, lane_parts in enumerate(sheet):
-                lane = _vertical_lane(lane_width, lane_parts, color, usable_cross_length)
+                lane = _vertical_lane(
+                    lane_width,
+                    lane_parts,
+                    color,
+                    usable_cross_length,
+                    no_rip_trim=False,
+                )
                 if lane_index == 0:
                     lane["_sheet_start"] = True
                 lanes.append(lane)
+    lanes.extend(_pack_full_length_lanes(full_length_parts, color, usable_cross_length))
     return lanes, oversized
 
 
@@ -508,7 +626,7 @@ def _rebalance_vertical_inventory_lanes(
     return rebalanced
 
 
-def _new_t0_sheet(usable_x: float) -> dict:
+def _new_t0_sheet(usable_x: float, *, no_rip_trim: bool = False) -> dict:
     return {
         "layout_orientation": LANDSCAPE_ORIENTATION,
         "x_axis_mm": BOARD_HEIGHT,
@@ -516,6 +634,8 @@ def _new_t0_sheet(usable_x: float) -> dict:
         "lanes": [],
         "remaining_x": _r1(usable_x),
         "t0_sheet_stack": 1,
+        "no_rip_trim": no_rip_trim,
+        "rip_trim_loss": 0.0 if no_rip_trim else None,
     }
 
 
@@ -634,7 +754,12 @@ def _fill_stack_residuals(
     return remaining_orphans
 
 
-def _pack_lanes_ffd(lanes: list[dict], usable_x: float) -> list[dict]:
+def _pack_lanes_ffd(
+    lanes: list[dict],
+    usable_x: float,
+    *,
+    no_rip_trim: bool = False,
+) -> list[dict]:
     """First-fit decreasing by lane width into shared T0 sheets."""
     ordered = sorted(
         (_strip_sheet_meta(lane) for lane in lanes),
@@ -650,13 +775,18 @@ def _pack_lanes_ffd(lanes: list[dict], usable_x: float) -> list[dict]:
                 placed = True
                 break
         if not placed:
-            sheet = _new_t0_sheet(usable_x)
+            sheet = _new_t0_sheet(usable_x, no_rip_trim=no_rip_trim)
             _place_lane_on_sheet(sheet, lane)
             sheets.append(sheet)
     return sheets
 
 
-def _pack_locked_stack_units(units: list[list[dict]], usable_x: float) -> list[dict]:
+def _pack_locked_stack_units(
+    units: list[list[dict]],
+    usable_x: float,
+    *,
+    no_rip_trim: bool = False,
+) -> list[dict]:
     """Keep identical multi-copy units on dedicated sheets, fill residuals, FFD orphans."""
     signature_counts = Counter(_unit_signature(unit) for unit in units)
     locked_units: list[list[dict]] = []
@@ -678,17 +808,22 @@ def _pack_locked_stack_units(units: list[list[dict]], usable_x: float) -> list[d
 
     sheets: list[dict] = []
     for unit in locked_units:
-        sheet = _new_t0_sheet(usable_x)
+        sheet = _new_t0_sheet(usable_x, no_rip_trim=no_rip_trim)
         for lane in unit:
             placed = {k: v for k, v in lane.items() if k != "_unit_residual_x"}
             _place_lane_on_sheet(sheet, placed)
         sheets.append(sheet)
 
-    sheets.extend(_pack_lanes_ffd(orphan_lanes, usable_x))
+    sheets.extend(_pack_lanes_ffd(orphan_lanes, usable_x, no_rip_trim=no_rip_trim))
     return sheets
 
 
-def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
+def pack_vertical_t0_lanes(
+    lanes: list[dict],
+    trim_loss: float,
+    *,
+    no_rip_trim: bool = False,
+) -> list[dict]:
     """Rip T0 sheets along X, preferring fewer physical boards over empty stacks.
 
     Identical multi-copy units may lock onto their own sheets so ×N stacking
@@ -696,20 +831,381 @@ def pack_vertical_t0_lanes(lanes: list[dict], trim_loss: float) -> list[dict]:
     density-first FFD of every lane.  Mixed-length leftovers that fit on the
     same board no longer force an extra sheet.
     """
-    usable_x = BOARD_HEIGHT - 2 * trim_loss
+    usable_x = BOARD_HEIGHT if no_rip_trim else BOARD_HEIGHT - 2 * trim_loss
     units = _split_sheet_units(lanes)
     if not units:
         return []
 
-    locked_plan = _pack_locked_stack_units(units, usable_x)
+    locked_plan = _pack_locked_stack_units(units, usable_x, no_rip_trim=no_rip_trim)
     dense_plan = _pack_lanes_ffd(
         [lane for unit in units for lane in unit],
         usable_x,
+        no_rip_trim=no_rip_trim,
     )
     # Sheet count wins. On a tie keep the lock plan so real ×N stacks survive.
     if len(dense_plan) < len(locked_plan):
         return dense_plan
     return locked_plan
+
+
+def _dimension_signature(part: dict) -> tuple[float, float]:
+    """Unordered cut dimensions used to keep equal parts oriented alike."""
+    return tuple(sorted((_r1(_cut_length(part)), _r1(_cut_width(part)))))
+
+
+def _oriented_vertical_part(part: dict, target: tuple[float, float]) -> dict:
+    """Return a packing copy in ``(cut_length, cut_width)`` orientation."""
+    target_length, target_width = target
+    current_length = _r1(_cut_length(part))
+    current_width = _r1(_cut_width(part))
+    if (
+        abs(current_length - target_length) < 0.05
+        and abs(current_width - target_width) < 0.05
+    ):
+        return dict(part)
+    if is_grain_locked(part):
+        return dict(part)
+    return {
+        **part,
+        "Height": part.get("Width", target_length),
+        "Width": part.get("Height", target_width),
+        "cut_length": target_length,
+        "cut_width": target_width,
+        "rotated": not bool(part.get("rotated")),
+        "auto_swapped": True,
+        "dynamic_rotated": True,
+    }
+
+
+def _mark_mixed_length_lane(lane: dict) -> dict:
+    """Describe the final end cuts required by a mixed-length vertical lane."""
+    lane_width = _r1(lane["lane_width"])
+    shorter = [
+        part
+        for part in lane.get("parts", [])
+        if _r1(_cut_length(part)) < lane_width - 1e-6
+    ]
+    if not shorter:
+        return lane
+
+    sequence = "+".join(
+        f"{_r1(_cut_length(part))}x{_r1(_cut_width(part))}"
+        for part in lane.get("parts", [])
+    )
+    lane.update({
+        # Width-only signatures would falsely stack two lanes whose final end
+        # cuts differ. Keep the complete ordered 2D sequence in the identity.
+        "pattern_key": f"MIXED|{lane_width}|{sequence}",
+        "mixed_length_lane": True,
+        "long_edge_trim_parts": [
+            {
+                "part_id": part.get("part_id"),
+                "cut_length": _r1(_cut_length(part)),
+                "cut_width": _r1(_cut_width(part)),
+            }
+            for part in shorter
+        ],
+        "long_edge_trim_count": len(shorter),
+        "long_edge_trim_area": round(sum(
+            (lane_width - _r1(_cut_length(part))) * _r1(_cut_width(part))
+            for part in shorter
+        ), 1),
+    })
+    return lane
+
+
+def _build_mixed_length_lanes(
+    parts: list[dict],
+    color: str,
+    trim_loss: float,
+) -> tuple[list[dict], list[dict]]:
+    """Shelf-pack shorter parts into the cross-width gaps of longer lanes.
+
+    The first two machine operations stay the same: open the lane, then split
+    it across the 1219.2 mm axis. A shorter neighbour receives one explicit
+    final end cut after its narrow strip has separated. This turns the large
+    hatched rectangles inside sparse lanes into useful part placements.
+    """
+    usable_cross = T0_WIDTH - 2 * trim_loss
+    usable_lane = BOARD_HEIGHT - 2 * trim_loss
+    normal_parts: list[dict] = []
+    full_length_parts: list[dict] = []
+    oversized: list[dict] = []
+    for part in parts:
+        length = _r1(_cut_length(part))
+        width = _r1(_cut_width(part))
+        if length > BOARD_HEIGHT + 1e-6 or width > usable_cross + 1e-6:
+            oversized.append(part)
+        elif length > usable_lane + 1e-6:
+            full_length_parts.append(part)
+        else:
+            normal_parts.append(part)
+
+    shelves: list[dict] = []
+    for part in sorted(
+        normal_parts,
+        key=lambda item: (
+            -_r1(_cut_length(item)),
+            -_r1(_cut_width(item)),
+            str(item.get("part_id", "")),
+        ),
+    ):
+        length = _r1(_cut_length(part))
+        width = _r1(_cut_width(part))
+        candidates: list[tuple[tuple[float, float], int, float]] = []
+        for index, shelf in enumerate(shelves):
+            needed = width + (SAW_KERF if shelf["parts"] else 0.0)
+            if shelf["used_cross"] + needed > usable_cross + 1e-6:
+                continue
+            remaining_cross = usable_cross - shelf["used_cross"] - needed
+            length_gap = shelf["lane_width"] - length
+            # Cross-width best fit makes the lane dense; the length gap is the
+            # deterministic tie-breaker and bounds the final end-trim waste.
+            candidates.append(((remaining_cross, length_gap), index, needed))
+
+        if candidates:
+            _, index, needed = min(candidates)
+            shelves[index]["parts"].append(part)
+            shelves[index]["used_cross"] += needed
+        else:
+            shelves.append({
+                "lane_width": length,
+                "used_cross": width,
+                "parts": [part],
+            })
+
+    lanes = [
+        _mark_mixed_length_lane(_vertical_lane(
+            shelf["lane_width"],
+            shelf["parts"],
+            color,
+            usable_cross,
+        ))
+        for shelf in shelves
+    ]
+    lanes.extend(_pack_full_length_lanes(full_length_parts, color, usable_cross))
+    return lanes, oversized
+
+
+def _pack_vertical_candidate(lanes: list[dict], trim_loss: float) -> list[dict]:
+    """Density-pack normal and untrimmed full-length lanes independently."""
+    normal = [lane for lane in lanes if not lane.get("no_rip_trim")]
+    full_length = [lane for lane in lanes if lane.get("no_rip_trim")]
+    return [
+        *_pack_lanes_ffd(normal, BOARD_HEIGHT - 2 * trim_loss),
+        *_pack_lanes_ffd(full_length, BOARD_HEIGHT, no_rip_trim=True),
+    ]
+
+
+def _exact_sheet_stack_savings(sheets: list[dict]) -> int:
+    """Number of physical sheet passes removed by exact ×2..×4 stacks."""
+    counts = Counter(_sheet_signature(sheet) for sheet in sheets)
+    saved = 0
+    for count in counts.values():
+        remaining = count
+        while remaining >= 2:
+            batch = min(MAX_STACK, remaining)
+            saved += batch - 1
+            remaining -= batch
+    return saved
+
+
+def _mixed_candidate_score(lanes: list[dict], sheets: list[dict]) -> tuple:
+    end_trim_count = sum(int(lane.get("long_edge_trim_count", 0)) for lane in lanes)
+    end_trim_area = sum(float(lane.get("long_edge_trim_area", 0)) for lane in lanes)
+    return (
+        len(sheets),
+        round(end_trim_area, 1),
+        end_trim_count,
+        -_exact_sheet_stack_savings(sheets),
+        len(lanes),
+        round(sum(float(lane["lane_width"]) for lane in lanes), 1),
+    )
+
+
+def optimize_vertical_t0_lanes(
+    parts: list[dict],
+    color: str,
+    trim_loss: float,
+    baseline_lanes: list[dict],
+) -> tuple[list[dict], dict]:
+    """Choose rotations and mixed lanes only when they save physical T0s.
+
+    Equal dimension families rotate together so repeat patterns remain
+    stackable. The bounded coordinate search is deterministic and deliberately
+    falls back to the exact-length baseline whenever material count does not
+    improve; ordinary small jobs therefore keep their simpler two-stage plan.
+    """
+    baseline_sheets = [
+        *pack_vertical_t0_lanes(
+            [lane for lane in baseline_lanes if not lane.get("no_rip_trim")],
+            trim_loss,
+        ),
+        *pack_vertical_t0_lanes(
+            [lane for lane in baseline_lanes if lane.get("no_rip_trim")],
+            trim_loss,
+            no_rip_trim=True,
+        ),
+    ]
+    baseline_count = len(baseline_sheets)
+    diagnostics = {
+        "applied": False,
+        "baseline_t0_sheets": baseline_count,
+        "optimized_t0_sheets": baseline_count,
+        "t0_sheets_saved": 0,
+        "rotated_parts": 0,
+        "mixed_length_lanes": 0,
+        "long_edge_trim_parts": 0,
+    }
+    if len(parts) < 2 or baseline_count < 2:
+        return baseline_lanes, diagnostics
+
+    signatures = sorted({
+        _dimension_signature(part)
+        for part in parts
+        if not is_grain_locked(part)
+        and abs(_cut_length(part) - _cut_width(part)) > 0.05
+        # 100.6 in cut_width is the shop-wide stretcher identity. Never create
+        # or erase that identity as a side effect of orientation search.
+        and not _is_stretcher_width(_cut_length(part))
+        and not _is_stretcher_width(_cut_width(part))
+    })
+    usable_cross = T0_WIDTH - 2 * trim_loss
+    feasible: dict[tuple[float, float], tuple[bool, bool]] = {}
+    counts: Counter = Counter()
+    current_votes: dict[tuple[float, float], Counter] = defaultdict(Counter)
+    for part in parts:
+        signature = _dimension_signature(part)
+        if signature not in signatures or is_grain_locked(part):
+            continue
+        short_side, long_side = signature
+        current_choice = 0 if _r1(_cut_length(part)) == long_side else 1
+        current_votes[signature][current_choice] += 1
+        counts[signature] += 1
+    for signature in signatures:
+        short_side, long_side = signature
+        feasible[signature] = (
+            long_side <= BOARD_HEIGHT + 1e-6 and short_side <= usable_cross + 1e-6,
+            short_side <= BOARD_HEIGHT + 1e-6 and long_side <= usable_cross + 1e-6,
+        )
+
+    active = [
+        signature for signature in signatures
+        if all(feasible[signature])
+    ]
+    # Keep runtime bounded on unusually diverse custom-board orders. Families
+    # with the most pieces and largest orientation delta influence packing first.
+    if len(active) > 64:
+        active.sort(
+            key=lambda signature: (
+                -counts[signature] * abs(signature[1] - signature[0]),
+                signature,
+            )
+        )
+        active = active[:64]
+    active_set = set(active)
+
+    fixed_choices: dict[tuple[float, float], int] = {}
+    for signature in signatures:
+        valid = [index for index, fits in enumerate(feasible[signature]) if fits]
+        if not valid:
+            return baseline_lanes, diagnostics
+        current = current_votes[signature].most_common(1)[0][0]
+        fixed_choices[signature] = current if current in valid else valid[0]
+
+    seeds: list[dict[tuple[float, float], int]] = []
+    for preference in ("current", "long_lane", "short_lane"):
+        seed = dict(fixed_choices)
+        for signature in active:
+            if preference == "current":
+                choice = fixed_choices[signature]
+            elif preference == "long_lane":
+                choice = 0
+            else:
+                choice = 1
+            if feasible[signature][choice]:
+                seed[signature] = choice
+        if seed not in seeds:
+            seeds.append(seed)
+
+    cache: dict[tuple[int, ...], tuple[tuple, list[dict], list[dict], list[dict]]] = {}
+
+    def evaluate(choices: dict[tuple[float, float], int]):
+        key = tuple(choices.get(signature, fixed_choices[signature]) for signature in signatures)
+        if key in cache:
+            return cache[key]
+        oriented: list[dict] = []
+        for part in parts:
+            signature = _dimension_signature(part)
+            if signature not in fixed_choices or is_grain_locked(part):
+                oriented.append(dict(part))
+                continue
+            short_side, long_side = signature
+            options = ((long_side, short_side), (short_side, long_side))
+            oriented.append(_oriented_vertical_part(
+                part,
+                options[choices.get(signature, fixed_choices[signature])],
+            ))
+        lanes, oversized = _build_mixed_length_lanes(oriented, color, trim_loss)
+        if oversized:
+            score = (float("inf"), 0, 0, 0, 0, 0)
+            sheets: list[dict] = []
+        else:
+            sheets = _pack_vertical_candidate(lanes, trim_loss)
+            score = _mixed_candidate_score(lanes, sheets)
+        cache[key] = (score, oriented, lanes, sheets)
+        return cache[key]
+
+    best = None
+    best_choices = None
+    max_passes = 4 if len(parts) <= 600 else 2
+    for seed in seeds:
+        choices = dict(seed)
+        candidate = evaluate(choices)
+        for _ in range(max_passes):
+            improved = False
+            for signature in active:
+                other = 1 - choices[signature]
+                if not feasible[signature][other]:
+                    continue
+                proposal = {**choices, signature: other}
+                proposed = evaluate(proposal)
+                if proposed[0] < candidate[0]:
+                    choices = proposal
+                    candidate = proposed
+                    improved = True
+            if not improved:
+                break
+        if best is None or candidate[0] < best[0]:
+            best = candidate
+            best_choices = choices
+
+    if best is None or int(best[0][0]) >= baseline_count:
+        return baseline_lanes, diagnostics
+
+    _, oriented, optimized_lanes, optimized_sheets = best
+    for lane in optimized_lanes:
+        lane["material_optimized"] = True
+    diagnostics.update({
+        "applied": True,
+        "optimized_t0_sheets": len(optimized_sheets),
+        "t0_sheets_saved": baseline_count - len(optimized_sheets),
+        "rotated_parts": sum(
+            bool(part.get("dynamic_rotated")) for part in oriented
+        ),
+        "mixed_length_lanes": sum(
+            bool(lane.get("mixed_length_lane")) for lane in optimized_lanes
+        ),
+        "long_edge_trim_parts": sum(
+            int(lane.get("long_edge_trim_count", 0)) for lane in optimized_lanes
+        ),
+        "orientation_families_changed": sum(
+            best_choices.get(signature, fixed_choices[signature])
+            != fixed_choices[signature]
+            for signature in active_set
+        ) if best_choices is not None else 0,
+    })
+    return optimized_lanes, diagnostics
 
 
 def _sheet_signature(sheet: dict) -> tuple[str, ...]:
@@ -990,6 +1486,7 @@ def run_engine(
     board_type_counts: dict[str, int] = defaultdict(int)
     by_color: dict[str, dict] = {}
     by_material: list[dict] = []
+    material_optimizations: list[dict] = []
     sheet_index = 1
     board_index = 1
 
@@ -1000,16 +1497,46 @@ def run_engine(
         normal_parts = [part for part in color_parts if not _is_stretcher(part)]
         lanes, color_oversized = build_vertical_lanes(normal_parts, color, trim_loss)
         oversized_parts.extend(color_oversized)
+        optimization = {
+            "applied": False,
+            "baseline_t0_sheets": 0,
+            "optimized_t0_sheets": 0,
+            "t0_sheets_saved": 0,
+            "rotated_parts": 0,
+            "mixed_length_lanes": 0,
+            "long_edge_trim_parts": 0,
+        }
+        # Mixed-length lanes are a raw-sheet optimization. Inventory-first
+        # keeps its exact T1 matching contract; T0-start may safely compare the
+        # dense shelf candidate against the existing exact-length plan.
+        if force_t0_start and not color_oversized:
+            lanes, optimization = optimize_vertical_t0_lanes(
+                normal_parts,
+                color,
+                trim_loss,
+                lanes,
+            )
+        material_optimizations.append({
+            "color": color,
+            "thickness": thickness,
+            **optimization,
+        })
         inventory_lanes, t0_lanes, color_inventory_used = allocate_vertical_lanes(
             lanes,
             color_inventory,
             force_t0_start=force_t0_start,
         )
+        # Full-length lanes must retain their untrimmed long edge.  Keep them
+        # outside the normal rebalance/packing pass, whose sheets trim 5 mm at
+        # both ends of that axis.
+        normal_inventory_lanes = [lane for lane in inventory_lanes if not lane.get("no_rip_trim")]
+        full_length_inventory_lanes = [lane for lane in inventory_lanes if lane.get("no_rip_trim")]
         inventory_lanes = _rebalance_vertical_inventory_lanes(
-            inventory_lanes,
+            normal_inventory_lanes,
             color,
             trim_loss,
         )
+        inventory_lanes.extend(full_length_inventory_lanes)
         _stack_inventory_lanes(inventory_lanes, color)
 
         color_boards: list[dict] = []
@@ -1026,21 +1553,32 @@ def run_engine(
             inventory_used[key] = inventory_used.get(key, 0) + count
 
         t0_board_type = _t0_board_type(color_inventory)
-        normal_t0_sheets = pack_vertical_t0_lanes(t0_lanes, trim_loss)
-        normal_t0_sheets = _rebalance_vertical_t0_sheet_lanes(
-            normal_t0_sheets,
-            color,
+        normal_t0_lanes = [lane for lane in t0_lanes if not lane.get("no_rip_trim")]
+        full_length_t0_lanes = [lane for lane in t0_lanes if lane.get("no_rip_trim")]
+        normal_t0_sheets = pack_vertical_t0_lanes(normal_t0_lanes, trim_loss)
+        if not optimization["applied"]:
+            normal_t0_sheets = _rebalance_vertical_t0_sheet_lanes(
+                normal_t0_sheets,
+                color,
+                trim_loss,
+            )
+            normal_t0_sheets = rebalance_vertical_sheets_for_stacks(
+                normal_t0_sheets,
+                trim_loss,
+            )
+        full_length_t0_sheets = pack_vertical_t0_lanes(
+            full_length_t0_lanes,
             trim_loss,
-        )
-        normal_t0_sheets = rebalance_vertical_sheets_for_stacks(
-            normal_t0_sheets,
-            trim_loss,
+            no_rip_trim=True,
         )
         dedicated_stretcher_sheets, color_unplaced_stretchers = plan_sequential_stretcher_boards(
             stretcher_parts, color, trim_loss
         )
         unplaced_stretchers.extend(color_unplaced_stretchers)
-        stacked_sheets = stack_identical_vertical_sheets(normal_t0_sheets, max_stack=MAX_STACK)
+        stacked_sheets = stack_identical_vertical_sheets(
+            [*normal_t0_sheets, *full_length_t0_sheets],
+            max_stack=MAX_STACK,
+        )
         color_physical_t0 = 0
         color_landscape_sheets: list[dict] = []
         for sheet in stacked_sheets:
@@ -1081,6 +1619,8 @@ def run_engine(
                 "y_axis_mm": T0_WIDTH,
                 "t0_sheet_stack": stack_count,
                 "trim_loss": trim_loss,
+                "no_rip_trim": bool(sheet.get("no_rip_trim")),
+                "rip_trim_loss": float(sheet.get("rip_trim_loss") or 0.0),
                 "lanes": sheet["lanes"],
                 "strips": sheet["lanes"],
                 "strip_widths": [lane["lane_width"] for lane in sheet["lanes"]],
@@ -1256,10 +1796,19 @@ def run_engine(
         "width_rip_recovered_count": 0,
         "production_flow": [
             "pack_regular_vertical_lanes",
+            "optimize_sparse_lane_residuals",
             "pack_all_stretchers_on_dedicated_sheets",
             "fill_one_stretcher_sheet_before_next",
             "stretcher_layout_without_stacking",
         ],
+        "material_optimization": {
+            "applied": any(item["applied"] for item in material_optimizations),
+            "t0_sheets_saved": sum(item["t0_sheets_saved"] for item in material_optimizations),
+            "rotated_parts": sum(item["rotated_parts"] for item in material_optimizations),
+            "mixed_length_lanes": sum(item["mixed_length_lanes"] for item in material_optimizations),
+            "long_edge_trim_parts": sum(item["long_edge_trim_parts"] for item in material_optimizations),
+            "by_material": material_optimizations,
+        },
     }
     if oversized_parts or unplaced_stretchers:
         summary["oversized_count"] = len(oversized_parts)
@@ -1278,6 +1827,7 @@ def run_engine(
         "t0_sheets_needed": total_physical_t0,
         "t0_sheets": t0_plan_sheets,
         "rip_stack_groups": rip_stack_groups,
+        "material_optimization": summary["material_optimization"],
         "total_utilization": round(
             sum(sheet["utilization"] * int(sheet.get("t0_sheet_stack", 1)) for sheet in t0_plan_sheets)
             / total_physical_t0

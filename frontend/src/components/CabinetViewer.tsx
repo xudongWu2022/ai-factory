@@ -26,6 +26,7 @@ interface Part {
   cab_type: string;
   rotated?: boolean;
   is_pre_cut?: boolean;
+  is_cnc?: boolean;
 }
 
 interface Cabinet {
@@ -251,8 +252,8 @@ export function Cabinet3DScene({ cabinet, hoveredPartId, setHoveredPartId, boxCo
             key={`${b.part.part_id}-${idx}`} 
             position={b.position}
             args={b.args}
-            material={b.part.is_pre_cut ? preCutMaterial : material}
-            isPreCut={Boolean(b.part.is_pre_cut)}
+            material={b.part.is_pre_cut || b.part.is_cnc ? preCutMaterial : material}
+            isPreCut={Boolean(b.part.is_pre_cut || b.part.is_cnc)}
             isHovered={hoveredPartId === b.part.part_id}
             onHover={(h) => setHoveredPartId(h ? b.part.part_id : null)}
           />

@@ -112,7 +112,7 @@ export default function OrderDetail() {
       const color = entry.color || DEFAULT_BOX_COLOR;
       const stat = ensure(color);
       stat.cabinets += 1;
-      if (stat.parts === 0) stat.parts += (entry.parts?.length || 0) + (entry.pre_cut_parts?.length || 0);
+      if (stat.parts === 0) stat.parts += (entry.parts?.length || 0) + (entry.pre_cut_parts?.length || 0) + (entry.cnc_parts?.length || 0);
     }
     for (const shortage of shortages) {
       const color = shortage.color || DEFAULT_BOX_COLOR;
@@ -342,6 +342,15 @@ export default function OrderDetail() {
               cab_type: cabData.cab_type || "Unknown",
               color: p.color || cabColor,
               is_pre_cut: true,
+            })),
+            ...(cabData.cnc_parts || []).map((p): Part => ({
+              ...p,
+              cut_length: p.cut_length ?? p.Height,
+              cut_width: p.cut_width ?? p.Width,
+              cab_id: cabId,
+              cab_type: cabData.cab_type || "Unknown",
+              color: p.color || cabColor,
+              is_cnc: true,
             })),
           ],
           dimensions: { width: 0, height: 0, depth: 0 }

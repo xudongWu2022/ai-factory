@@ -12,7 +12,10 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from cutting.stack.engine import run_engine as run_stack_engine
-from cutting.stack.vertical_rip import run_engine as run_vertical_rip_engine
+from cutting.stack.vertical_rip import (
+    build_vertical_lanes,
+    run_engine as run_vertical_rip_engine,
+)
 from cutting.t0.rip_stack import (
     LANDSCAPE_ORIENTATION,
     PORTRAIT_ORIENTATION,
@@ -343,6 +346,50 @@ class StackStretcherAndRecoveryTests(unittest.TestCase):
 
 
 class VerticalRipSharedRipTests(unittest.TestCase):
+    def test_full_length_standalone_boards_use_untrimmed_vertical_lanes(self):
+        parts = _parts([
+            (2436.4, 74.2, 2),
+            (2438.4, 111.0, 2),
+        ])
+
+        lanes, oversized = build_vertical_lanes(parts, COLOR, trim_loss=5)
+
+        self.assertEqual([], oversized)
+        self.assertEqual(4, sum(len(lane["parts"]) for lane in lanes))
+        self.assertTrue(all(lane["no_rip_trim"] for lane in lanes))
+
+        cabinet_breakdown = {
+            "C1": {
+                "cab_type": "standalone",
+                "count": len(parts),
+                "parts": [
+                    {
+                        "part_id": part["part_id"],
+                        "Height": part["Height"],
+                        "Width": part["Width"],
+                    }
+                    for part in parts
+                ],
+            }
+        }
+        result = _run(run_vertical_rip_engine, "cutting.stack.vertical_rip", [
+            (2436.4, 74.2, 2),
+            (2438.4, 111.0, 2),
+        ], cabinet_breakdown=cabinet_breakdown)
+
+        self.assertEqual(4, result["summary"]["total_parts_required"])
+        self.assertEqual(4, result["summary"]["total_parts_placed"])
+        self.assertTrue(result["summary"]["all_parts_cut"])
+        self.assertEqual([], result["issues"]["oversized_parts"])
+        self.assertFalse(any(
+            issue["code"] == "CABINET_PART_MISSING"
+            for issue in result["issues"].get("integrity", [])
+        ))
+        self.assertTrue(all(
+            sheet.get("no_rip_trim")
+            for sheet in result["t0_plan"]["t0_sheets"]
+        ))
+
     def test_lane_layouts_that_rip_alike_share_one_rip(self):
         result = _run(run_vertical_rip_engine, "cutting.stack.vertical_rip", [
             (1200.0, 600.0, 4),

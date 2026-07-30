@@ -34,6 +34,7 @@ export interface Part {
   grain_locked?: boolean;
   grain_rotated?: boolean;
   is_pre_cut?: boolean;
+  is_cnc?: boolean;
   source_row?: number;
   reason?: string;
 }
