@@ -1622,10 +1622,20 @@ export function getCutPlanLayoutOrder(
   });
   const t1Groups = buildT1CutPlanGroups(stockBlocks, copy.en, isVerticalRip);
 
+  const seenT0Boards = new Set<string>();
+  const t0BoardIds = rawBlocks.flatMap((block) =>
+    block.steps.flatMap((step) => (step.sourceBoardIds || []).filter((boardId) => {
+      if (seenT0Boards.has(boardId)) return false;
+      seenT0Boards.add(boardId);
+      return true;
+    })),
+  );
+
   return {
     t0SheetIds: rawBlocks
       .map((block) => block.sheetId)
       .filter((sheetId): sheetId is string => !!sheetId),
+    t0BoardIds,
     t1BoardIds: flattenCutPlanT1BoardOrder(t1Groups),
   };
 }

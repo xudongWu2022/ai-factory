@@ -76,6 +76,16 @@ export function orderedCutSignature(
     .join("+");
 }
 
+/** Ordered per-part grain identity used to keep LG and SG output distinct. */
+export function orderedGrainSignature(board: Board): string {
+  return (board.parts || [])
+    .map((part) => {
+      const direction = String(part.grain_direction || "NONE").trim().toUpperCase();
+      return direction === "LG" || direction === "SG" ? direction : "NONE";
+    })
+    .join("+");
+}
+
 /**
  * Stack cutting identity. Length alone is not enough: Vertical Rip lanes share
  * the same cut_length (lane width) and only differ by cross-cut widths. Include
@@ -85,10 +95,13 @@ export function boardFingerprint(board: Board): string {
   // Thickness leads the fingerprint: identical cut patterns at 18mm and 15mm
   // are NOT the same board and must never merge into one ×N stack instruction.
   const t = `T:${board.thickness ?? 18}`;
+  // Equal dimensions can still represent different finished grain directions.
+  // Keep their exact per-part sequence in both Cut Plan and Cut Order grouping.
+  const g = `G:${orderedGrainSignature(board)}`;
   if (board.stack_pattern_key) {
-    return `${t}|${board.board_size}|P:${board.stack_pattern_key}`;
+    return `${t}|${g}|${board.board_size}|P:${board.stack_pattern_key}`;
   }
-  return `${t}|${board.board_size}|L:${orderedCutSignature(board, "length")}|W:${orderedCutSignature(board, "width")}`;
+  return `${t}|${g}|${board.board_size}|L:${orderedCutSignature(board, "length")}|W:${orderedCutSignature(board, "width")}`;
 }
 
 /** Nominal stock width from SKU label (e.g. T0-1219x2438 → 1219). Not from board_size (often strip width). */

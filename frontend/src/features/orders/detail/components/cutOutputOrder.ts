@@ -1,7 +1,7 @@
 import type { Board, CutResult, Part, RecoveryCuttingBoard } from "./types";
 import { isVerticalRipAlgorithm } from "@/lib/order_actions";
 import { boardFingerprint, getRipWidth } from "./utils";
-import { getCutPlanT0SheetOrder } from "./CutPlanTable";
+import { getCutPlanLayoutOrder } from "./CutPlanTable";
 import { compareT1StackOrder } from "./cutPlanSequence";
 
 const MACHINE_MAX_STACK = 4;
@@ -13,6 +13,7 @@ export interface CutOutputRow {
   width: number;
   height: number;
   component: string;
+  grainDirection: "LG" | "SG" | "NONE";
   qty: number;
 }
 
@@ -25,6 +26,11 @@ function partSize(part: Part): { width: number; height: number } {
     width: round1((part.cut_width ?? part.Width) || 0),
     height: round1((part.cut_length ?? part.Height) || 0),
   };
+}
+
+function partGrainDirection(part: Part): CutOutputRow["grainDirection"] {
+  const direction = String(part.grain_direction || "NONE").trim().toUpperCase();
+  return direction === "LG" || direction === "SG" ? direction : "NONE";
 }
 
 function isVerticalRip(cutResult?: CutResult | null): boolean {
@@ -65,6 +71,7 @@ function pushPartRows(
   for (const part of parts) {
     const { width, height } = partSize(part);
     const component = part.component || "—";
+    const grainDirection = partGrainDirection(part);
     const last = rows[rows.length - 1];
     if (
       last
@@ -73,6 +80,7 @@ function pushPartRows(
       && Math.abs(last.width - width) < 0.05
       && Math.abs(last.height - height) < 0.05
       && last.component === component
+      && last.grainDirection === grainDirection
     ) {
       last.qty += stackQty;
       continue;
@@ -84,6 +92,7 @@ function pushPartRows(
       width,
       height,
       component,
+      grainDirection,
       qty: stackQty,
     });
   }
@@ -96,6 +105,7 @@ function appendTakesFromBoards(
   verticalRip: boolean,
   rows: CutOutputRow[],
   keyPrefix: string,
+  cutPlanBoardOrder?: Map<string, number>,
 ) {
   if (boards.length === 0) return;
 
@@ -130,7 +140,20 @@ function appendTakesFromBoards(
         originalOrder,
       },
     }))
-    .sort((a, b) => compareT1StackOrder(a.order, b.order))
+    .sort((a, b) => {
+      const planOrderA = Math.min(
+        ...a.layout.boards.map((board) => cutPlanBoardOrder?.get(board.board_id) ?? Infinity),
+      );
+      const planOrderB = Math.min(
+        ...b.layout.boards.map((board) => cutPlanBoardOrder?.get(board.board_id) ?? Infinity),
+      );
+      if (Number.isFinite(planOrderA) || Number.isFinite(planOrderB)) {
+        if (!Number.isFinite(planOrderA)) return 1;
+        if (!Number.isFinite(planOrderB)) return -1;
+        return planOrderA - planOrderB;
+      }
+      return compareT1StackOrder(a.order, b.order);
+    })
     .map(({ layout }) => layout);
 
   for (const layout of layouts) {
@@ -234,8 +257,15 @@ export function buildCutOutputOrder(
   const rows: CutOutputRow[] = [];
   const verticalRip = isVerticalRip(cutResult);
   const sheets = resolveSheets(boards, cutResult);
+  const cutPlanLayoutOrder = getCutPlanLayoutOrder(boards, cutResult);
   const cutPlanSheetOrder = new Map(
-    getCutPlanT0SheetOrder(boards, cutResult).map((sheetId, index) => [sheetId, index]),
+    cutPlanLayoutOrder.t0SheetIds.map((sheetId, index) => [sheetId, index]),
+  );
+  const cutPlanT0BoardOrder = new Map(
+    cutPlanLayoutOrder.t0BoardIds.map((boardId, index) => [boardId, index]),
+  );
+  const cutPlanT1BoardOrder = new Map(
+    cutPlanLayoutOrder.t1BoardIds.map((boardId, index) => [boardId, index]),
   );
 
   const withMeta = sheets.map((sheet) => {
@@ -273,19 +303,40 @@ export function buildCutOutputOrder(
   let cutNo = 0;
   for (const entry of normalSheets) {
     cutNo += 1;
-    appendTakesFromBoards(entry.boards, `${labels.cut} ${cutNo}`, verticalRip, rows, `t0-${entry.key}`);
+    appendTakesFromBoards(
+      entry.boards,
+      `${labels.cut} ${cutNo}`,
+      verticalRip,
+      rows,
+      `t0-${entry.key}`,
+      cutPlanT0BoardOrder,
+    );
   }
 
   const stockBoards = boards.filter(
     (b) => String(b.source || "").toLowerCase() !== "recovery" && !isT0Board(b),
   );
-  appendTakesFromBoards(stockBoards, labels.t1, verticalRip, rows, "stock");
+  appendTakesFromBoards(
+    stockBoards,
+    labels.t1,
+    verticalRip,
+    rows,
+    "stock",
+    cutPlanT1BoardOrder,
+  );
 
   appendRecovery(cutResult?.recovery_cutting_boards || [], rows, labels.recovery);
 
   for (const entry of stretcherSheets) {
     cutNo += 1;
-    appendTakesFromBoards(entry.boards, `${labels.cut} ${cutNo}`, verticalRip, rows, `str-${entry.key}`);
+    appendTakesFromBoards(
+      entry.boards,
+      `${labels.cut} ${cutNo}`,
+      verticalRip,
+      rows,
+      `str-${entry.key}`,
+      cutPlanT0BoardOrder,
+    );
   }
 
   return rows;

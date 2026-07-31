@@ -156,6 +156,23 @@ def parse_grain_direction(value, *, row: int, field: str, default: str | None = 
     return raw
 
 
+def has_explicit_grain_direction(value) -> bool:
+    """Return whether an Excel cell explicitly supplies LG/SG input.
+
+    Grain intent belongs to the order row, not only to the Box Color registry.
+    A shop may leave Box Color blank (therefore using the default material) but
+    still require a directional cut for that row.
+    """
+    if value is None:
+        return False
+    try:
+        if pd.isna(value):
+            return False
+    except (TypeError, ValueError):
+        pass
+    return str(value).strip().upper() not in {"", "NAN"}
+
+
 def parse_grain_overrides(value, *, row: int) -> dict[str, str]:
     raw = "" if value is None or pd.isna(value) else str(value).strip()
     if not raw:
@@ -1008,8 +1025,9 @@ def process_order(
         # so spreadsheet typos never pass silently. Directional standard
         # cabinet rows default to LG when the field is blank.
         excel_row = int(idx) + 2
+        raw_grain_direction = row.get(col_map.get("GrainDirection", ""), "")
         row_grain_direction = parse_grain_direction(
-            row.get(col_map.get("GrainDirection", ""), ""),
+            raw_grain_direction,
             row=excel_row,
             field="Grain Direction",
             default=GRAIN_LG,
@@ -1017,7 +1035,13 @@ def process_order(
         grain_overrides = parse_grain_overrides(
             row.get(col_map.get("GrainOverrides", ""), ""), row=excel_row
         )
-        has_grain = color_grain_flags.get(color_key, True)
+        # An explicit row direction overrides the material registry's
+        # non-directional default. This is especially important when Box Color
+        # is blank and normalize_box_color() falls back to WhiteBirch.
+        has_grain = (
+            has_explicit_grain_direction(raw_grain_direction)
+            or color_grain_flags.get(color_key, True)
+        )
 
         # ── Dimensions (inches → mm) ──
         W_in = parse_imperial(row.get(col_map.get("W", ""), 0))
@@ -1182,8 +1206,11 @@ def process_order(
             raise ValueError(
                 f"Excel row {spec['row']}: unknown Box Color {raw_color!r} in 单独板子裁切"
             )
-        has_grain = color_grain_flags.get(color_key, True)
         raw_grain = spec.get("grain_direction", "")
+        has_grain = (
+            has_explicit_grain_direction(raw_grain)
+            or color_grain_flags.get(color_key, True)
+        )
         if has_grain:
             standalone_direction = parse_grain_direction(
                 raw_grain,

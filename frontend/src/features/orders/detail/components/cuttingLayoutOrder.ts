@@ -4,6 +4,7 @@ export interface CutPlanT1OrderGroup {
 
 export interface CuttingLayoutOrder {
   t0SheetIds: string[];
+  t0BoardIds: string[];
   t1BoardIds: string[];
 }
 

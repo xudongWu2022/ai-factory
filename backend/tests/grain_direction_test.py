@@ -173,6 +173,76 @@ class GrainDirectionTests(unittest.TestCase):
         self.assertTrue((sides["grain_axis"] == "width").all())
         self.assertTrue((top["grain_direction"] == "LG").all())
 
+    def test_explicit_direction_enables_grain_when_box_color_is_blank(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            order_path = Path(temp_dir) / "order.xlsx"
+            output_path = Path(temp_dir) / "parts.xlsx"
+            pd.DataFrame([{
+                "ABC Item": "TEST-WALL",
+                "Type": "wall",
+                "W": 30,
+                "H": 30,
+                "D": 12,
+                "Qty": 1,
+                "Box Color": "",
+                "Grain Direction": "SG",
+            }]).to_excel(order_path, index=False)
+
+            with (
+                patch(
+                    "cabinet_calculator.load_box_colors",
+                    return_value={"whitebirch": "WhiteBirch"},
+                ),
+                patch(
+                    "cabinet_calculator.load_box_grain_flags",
+                    return_value={"WhiteBirch": False},
+                ),
+            ):
+                result, _ = process_order(str(order_path), str(output_path))
+
+        self.assertTrue((result["color"] == "WhiteBirch").all())
+        self.assertTrue(result["has_grain"].all())
+        self.assertTrue(result["grain_locked"].all())
+        sides = result[result["component"] == "Side Panel"]
+        self.assertTrue((sides["grain_direction"] == "SG").all())
+        self.assertTrue((sides["grain_axis"] == "width").all())
+
+    def test_explicit_standalone_direction_enables_grain_with_blank_color(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            order_path = Path(temp_dir) / "order.xlsx"
+            output_path = Path(temp_dir) / "parts.xlsx"
+            with pd.ExcelWriter(order_path) as writer:
+                pd.DataFrame(columns=["ABC Item", "W", "H", "D", "Qty"]).to_excel(
+                    writer, sheet_name="Order Input", index=False
+                )
+                pd.DataFrame([{
+                    "Cut Length (mm)": 300,
+                    "Cut Width (mm)": 700,
+                    "Qty": 1,
+                    "Box Color": "",
+                    "Grain Direction": "SG",
+                }]).to_excel(writer, sheet_name="单独板子裁切", index=False)
+
+            with (
+                patch(
+                    "cabinet_calculator.load_box_colors",
+                    return_value={"whitebirch": "WhiteBirch"},
+                ),
+                patch(
+                    "cabinet_calculator.load_box_grain_flags",
+                    return_value={"WhiteBirch": False},
+                ),
+            ):
+                result, _ = process_order(str(order_path), str(output_path))
+
+        self.assertEqual(1, len(result))
+        part = result.iloc[0]
+        self.assertEqual("WhiteBirch", part["color"])
+        self.assertTrue(part["has_grain"])
+        self.assertTrue(part["grain_locked"])
+        self.assertEqual("SG", part["grain_direction"])
+        self.assertEqual("width", part["grain_axis"])
+
     def test_grained_standalone_row_requires_direction_with_excel_row(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             order_path = Path(temp_dir) / "order.xlsx"

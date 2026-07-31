@@ -1,6 +1,6 @@
 "use client";
 import React, { useMemo, useRef } from "react";
-import { Printer } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 import type { Board, CutResult } from "./types";
 import { buildCutOutputOrder, type CutOutputRow } from "./cutOutputOrder";
@@ -25,46 +25,14 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function groupByCut(rows: CutOutputRow[]): CutGroup[] {
-  const groups: CutGroup[] = [];
-  for (const [index, row] of rows.entries()) {
-    const last = groups[groups.length - 1];
-    if (last && last.cutLabel === row.cutLabel) {
-      last.rows.push(row);
-    } else {
-      groups.push({ cutLabel: row.cutLabel, rows: [row], startIndex: index });
-    }
-  }
-  return groups;
-}
-
-export function CutOutputOrderView({ boards, orderLabel, cutResult }: CutOutputOrderViewProps) {
-  const { t } = useLanguage();
-  const printRef = useRef<HTMLDivElement>(null);
-
-  const { rows, totalQty, cutGroups } = useMemo(() => {
-    const rows = buildCutOutputOrder(boards, cutResult, {
-      cut: t("cutOutputOrder.colCut"),
-      t1: t("cutOutputOrder.labelT1"),
-      recovery: t("cutOutputOrder.labelRecovery"),
-    });
-    const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
-    return { rows, totalQty, cutGroups: groupByCut(rows) };
-  }, [boards, cutResult, t]);
-
-  const handlePrint = () => {
-    if (!printRef.current) return;
-    const html = printRef.current.innerHTML;
-    const win = window.open("", "_blank", "width=900,height=800");
-    if (!win) {
-      alert("Popup blocked — please allow popups for printing.");
-      return;
-    }
-    const title = `${t("cutOutputOrder.printTitle")} — ${orderLabel}`;
-    win.document.write(`<!DOCTYPE html>
-<html>
+function cutOrderDocument(title: string, bodyHtml: string): string {
+  return `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
 <title>${escapeHtml(title)}</title>
 <style>
   @page { size: A4 portrait; margin: 12mm; }
@@ -123,11 +91,71 @@ export function CutOutputOrderView({ boards, orderLabel, cutResult }: CutOutputO
 </style>
 </head>
 <body>
-${html}
+${bodyHtml}
 </body>
-</html>`);
+</html>`;
+}
+
+function safeDownloadName(value: string): string {
+  return value.trim().replace(/[\\/:*?"<>|]+/g, "-") || "order";
+}
+
+function groupByCut(rows: CutOutputRow[]): CutGroup[] {
+  const groups: CutGroup[] = [];
+  for (const [index, row] of rows.entries()) {
+    const last = groups[groups.length - 1];
+    if (last && last.cutLabel === row.cutLabel) {
+      last.rows.push(row);
+    } else {
+      groups.push({ cutLabel: row.cutLabel, rows: [row], startIndex: index });
+    }
+  }
+  return groups;
+}
+
+export function CutOutputOrderView({ boards, orderLabel, cutResult }: CutOutputOrderViewProps) {
+  const { t } = useLanguage();
+  const printRef = useRef<HTMLDivElement>(null);
+
+  const { rows, totalQty, cutGroups, showGrain } = useMemo(() => {
+    const rows = buildCutOutputOrder(boards, cutResult, {
+      cut: t("cutOutputOrder.colCut"),
+      t1: t("cutOutputOrder.labelT1"),
+      recovery: t("cutOutputOrder.labelRecovery"),
+    });
+    const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
+    const showGrain = rows.some((row) => row.grainDirection !== "NONE");
+    return { rows, totalQty, cutGroups: groupByCut(rows), showGrain };
+  }, [boards, cutResult, t]);
+
+  const handlePrint = () => {
+    if (!printRef.current) return;
+    const win = window.open("", "_blank", "width=900,height=800");
+    if (!win) {
+      alert("Popup blocked — please allow popups for printing.");
+      return;
+    }
+    const title = `${t("cutOutputOrder.printTitle")} — ${orderLabel}`;
+    win.document.write(cutOrderDocument(title, printRef.current.innerHTML));
     win.document.close();
     setTimeout(() => { win.print(); win.close(); }, 400);
+  };
+
+  const handleDownload = () => {
+    if (!printRef.current) return;
+    const title = `${t("cutOutputOrder.printTitle")} — ${orderLabel}`;
+    const documentHtml = cutOrderDocument(title, printRef.current.innerHTML);
+    const blob = new Blob(["\ufeff", documentHtml], {
+      type: "application/msword;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${safeDownloadName(orderLabel)}-cut-order.doc`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
   return (
@@ -140,13 +168,22 @@ ${html}
               {rows.length} {t("cutOutputOrder.rows")} · {totalQty} {t("boardData.pcsTotal")}
             </span>
           </div>
-          <button
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-foreground text-white text-[13px] font-semibold hover:opacity-90 transition-opacity shadow-sm"
-          >
-            <Printer size={14} />
-            {t("cutOutputOrder.print")}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-foreground text-white text-[13px] font-semibold hover:opacity-90 transition-opacity shadow-sm"
+            >
+              <Printer size={14} />
+              {t("cutOutputOrder.print")}
+            </button>
+            <button
+              onClick={handleDownload}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border bg-white text-foreground text-[13px] font-semibold hover:bg-black/[0.03] transition-colors shadow-sm"
+            >
+              <Download size={14} />
+              {t("cutOutputOrder.download")}
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -160,9 +197,11 @@ ${html}
                 <tr className="bg-black/[0.02]">
                   <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide w-8 text-center">#</th>
                   <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide">{t("cutOutputOrder.colCut")}</th>
-                  <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide">{t("cutOutputOrder.colTake")}</th>
                   <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide">{t("boardData.colSize")}</th>
                   <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide">{t("boardData.colComponent")}</th>
+                  {showGrain && (
+                    <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide text-center">{t("cutOutputOrder.colGrain")}</th>
+                  )}
                   <th className="py-3 px-5 text-[11px] font-semibold text-apple-gray uppercase tracking-wide text-right">{t("boardData.colQty")}</th>
                 </tr>
               </thead>
@@ -171,16 +210,26 @@ ${html}
                   <tr key={row.key} className="hover:bg-black/[0.02] transition-colors">
                     <td className="py-3 px-5 text-[12px] text-apple-gray text-center">{i + 1}</td>
                     <td className="py-3 px-5 text-[13px] font-medium text-foreground whitespace-nowrap">{row.cutLabel}</td>
-                    <td className="py-3 px-5 text-[13px] font-mono text-apple-gray whitespace-nowrap">{row.takeLabel}</td>
                     <td className="py-3 px-5 text-[14px] font-mono font-medium text-foreground">
                       {row.width.toFixed(1)} × {row.height.toFixed(1)}
                     </td>
                     <td className="py-3 px-5 text-[13px] text-apple-gray">{row.component}</td>
+                    {showGrain && (
+                      <td className="py-3 px-5 text-center">
+                        {row.grainDirection === "NONE" ? (
+                          <span className="text-[13px] text-apple-gray">—</span>
+                        ) : (
+                          <span className="inline-flex min-w-9 justify-center rounded-md bg-apple-orange/10 px-2 py-1 font-mono text-[12px] font-bold text-apple-orange">
+                            {row.grainDirection}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-3 px-5 text-[15px] font-bold text-foreground text-right">{row.qty}</td>
                   </tr>
                 ))}
                 <tr className="bg-black/[0.03]">
-                  <td className="py-3 px-5" colSpan={5}>
+                  <td className="py-3 px-5" colSpan={showGrain ? 5 : 4}>
                     <span className="text-[13px] font-bold text-foreground">{t("boardData.total")}</span>
                   </td>
                   <td className="py-3 px-5 text-[15px] font-bold text-foreground text-right">{totalQty}</td>
@@ -212,9 +261,9 @@ ${html}
                 <thead>
                   <tr>
                     <th className="center">#</th>
-                    <th>{t("cutOutputOrder.colTake")}</th>
                     <th>{t("boardData.colSize")}</th>
                     <th>{t("boardData.colComponent")}</th>
+                    {showGrain && <th className="center">{t("cutOutputOrder.colGrain")}</th>}
                     <th className="right">{t("boardData.colQty")}</th>
                   </tr>
                 </thead>
@@ -222,9 +271,13 @@ ${html}
                   {group.rows.map((row, rowIndex) => (
                     <tr key={row.key}>
                       <td className="center">{group.startIndex + rowIndex + 1}</td>
-                      <td className="mono">{row.takeLabel}</td>
                       <td className="mono">{row.width.toFixed(1)} × {row.height.toFixed(1)}</td>
                       <td>{row.component}</td>
+                      {showGrain && (
+                        <td className="center" style={{ fontWeight: 700 }}>
+                          {row.grainDirection === "NONE" ? "—" : row.grainDirection}
+                        </td>
+                      )}
                       <td className="right" style={{ fontWeight: 700 }}>{row.qty}</td>
                     </tr>
                   ))}
