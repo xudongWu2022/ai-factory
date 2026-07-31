@@ -1,4 +1,5 @@
 import type { Board, CutResult, Part, RecoveryCuttingBoard } from "./types";
+import { isVerticalRipAlgorithm } from "@/lib/order_actions";
 import { boardFingerprint, getRipWidth } from "./utils";
 import { getCutPlanT0SheetOrder } from "./CutPlanTable";
 import { compareT1StackOrder } from "./cutPlanSequence";
@@ -27,7 +28,9 @@ function partSize(part: Part): { width: number; height: number } {
 }
 
 function isVerticalRip(cutResult?: CutResult | null): boolean {
-  return (cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm) === "vertical_rip_stack";
+  return isVerticalRipAlgorithm(
+    cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm,
+  );
 }
 
 function isT0Board(board: Board): boolean {

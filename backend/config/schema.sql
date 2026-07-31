@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS orders (
   filename text,
   status text DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'cut_done', 'failed')),
   cut_mode text NOT NULL DEFAULT 't0_start' CHECK (cut_mode IN ('inventory_first', 't0_start')),
-  cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack')),
+  cut_algorithm text NOT NULL DEFAULT 'vertical_rip_stack' CHECK (cut_algorithm IN ('efficient', 'full_sheet_stack', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack')),
   cabinet_structure text NOT NULL DEFAULT 'v2' CHECK (cabinet_structure IN ('v1', 'v2')),
   toe_kick_height_mm float NOT NULL DEFAULT 100.6,
   trim_loss_mm float DEFAULT 5,
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 -- Existing deployments may already have orders. Preserve historical rows as
--- efficient-algorithm runs, while defaulting new rows to stack efficiency.
+-- efficient-algorithm runs, while defaulting new rows to Vertical Rip Stack.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cut_algorithm text;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trim_loss_mm float;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cabinet_structure text;
@@ -121,7 +121,7 @@ ALTER TABLE orders ALTER COLUMN cut_mode SET DEFAULT 't0_start';
 UPDATE orders SET cut_algorithm = 'efficient' WHERE cut_algorithm IS NULL;
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL AND cut_algorithm = 'efficient';
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL;
-ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
+ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'vertical_rip_stack';
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
 ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 5;
 UPDATE orders SET cabinet_structure = 'v2' WHERE cabinet_structure IS NULL;
@@ -137,7 +137,7 @@ ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET NOT NULL;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_cut_algorithm_check;
 ALTER TABLE orders
   ADD CONSTRAINT orders_cut_algorithm_check
-  CHECK (cut_algorithm IN ('efficient', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack'));
+  CHECK (cut_algorithm IN ('efficient', 'full_sheet_stack', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack'));
 DO $$
 BEGIN
   IF NOT EXISTS (

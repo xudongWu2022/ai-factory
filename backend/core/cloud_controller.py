@@ -30,7 +30,8 @@ from config.supabase_client import supabase
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "30"))
 VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready"
 VERTICAL_RIP_CLAIMED_PROTOCOL = "vertical-rip-v1-claimed"
-VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v6"
+VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v7"
+FULL_SHEET_STACK_ENGINE_FINGERPRINT = "full-sheet-stack/vertical-rip-v1"
 VERTICAL_RIP_LAYOUT_ORIENTATIONS = {"landscape_long_axis", "portrait_width_axis"}
 
 
@@ -214,14 +215,17 @@ def claim_order(order: dict) -> bool:
     return False
 
 
-def _vertical_rip_contract_errors(result: dict) -> list[str]:
+def _vertical_rip_contract_errors(
+    result: dict,
+    expected_fingerprint: str = VERTICAL_RIP_ENGINE_FINGERPRINT,
+) -> list[str]:
     """Return errors when a vertical result was produced by the wrong engine."""
     errors: list[str] = []
-    if result.get("engine_fingerprint") != VERTICAL_RIP_ENGINE_FINGERPRINT:
+    if result.get("engine_fingerprint") != expected_fingerprint:
         errors.append("missing or invalid engine fingerprint")
 
     summary = result.get("summary")
-    if not isinstance(summary, dict) or summary.get("engine_fingerprint") != VERTICAL_RIP_ENGINE_FINGERPRINT:
+    if not isinstance(summary, dict) or summary.get("engine_fingerprint") != expected_fingerprint:
         errors.append("summary is missing the engine fingerprint")
 
     t0_plan = result.get("t0_plan")
@@ -404,7 +408,12 @@ def process_order(order: dict):
         cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
         # stack_stretcher = stack_efficiency + 拉条专用大板，共用同一个引擎和设置项。
         # vertical_rip_stack 也是带修边配置的叠切策略，但使用独立的纵切引擎。
-        is_stack = cut_algorithm in ("stack_efficiency", "stack_stretcher", "vertical_rip_stack")
+        is_stack = cut_algorithm in (
+            "full_sheet_stack",
+            "stack_efficiency",
+            "stack_stretcher",
+            "vertical_rip_stack",
+        )
         raw_trim_loss = _order_setting(order, upload_settings, "trim_loss_mm")
         trim_loss_mm = float(5 if raw_trim_loss is None else raw_trim_loss)
         if force_t0_start:
@@ -433,6 +442,16 @@ def process_order(order: dict):
                 force_t0_start=force_t0_start,
                 trim_loss_mm=trim_loss_mm,
             )
+        elif cut_algorithm == "full_sheet_stack":
+            print(f"  🟥 Algorithm: Full Sheet Stack (material-optimized Vertical Rip, trim={trim_loss_mm:g}mm)")
+            from cutting.stack.full_sheet_stack import run_engine as run_full_sheet_stack_engine
+            result = run_full_sheet_stack_engine(
+                parts_path=parts_path,
+                output_path=cut_result_path,
+                cabinet_breakdown=cabinet_breakdown,
+                force_t0_start=force_t0_start,
+                trim_loss_mm=trim_loss_mm,
+            )
         elif is_stack:
             # 拉条一律走专用大板，stack_efficiency 和历史的 stack_stretcher
             # 现在是同一套行为 —— 后者只作为老订单的算法名保留。
@@ -455,11 +474,16 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
             )
-        if cut_algorithm == "vertical_rip_stack":
-            contract_errors = _vertical_rip_contract_errors(result)
+        if cut_algorithm in {"vertical_rip_stack", "full_sheet_stack"}:
+            expected_fingerprint = (
+                FULL_SHEET_STACK_ENGINE_FINGERPRINT
+                if cut_algorithm == "full_sheet_stack"
+                else VERTICAL_RIP_ENGINE_FINGERPRINT
+            )
+            contract_errors = _vertical_rip_contract_errors(result, expected_fingerprint)
             if contract_errors:
                 raise ValueError(
-                    "Vertical Rip result contract violation: " + "; ".join(contract_errors)
+                    f"{cut_algorithm} result contract violation: " + "; ".join(contract_errors)
                 )
         result["cut_algorithm"] = cut_algorithm
         result["cabinet_structure"] = cabinet_structure

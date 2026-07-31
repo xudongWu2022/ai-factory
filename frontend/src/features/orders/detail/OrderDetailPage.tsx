@@ -29,7 +29,7 @@ import { CutOutputOrderView } from "./components/CutOutputOrderView";
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
 const EMPTY_INVENTORY_SHORTAGES: NonNullable<CutResult["summary"]["inventory_shortage"]> = [];
-type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 
 function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | undefined): CutAlgorithm {
   const raw = cutResult?.cut_algorithm
@@ -42,6 +42,8 @@ function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | 
 function cutAlgorithmLabelKey(algorithm: CutAlgorithm) {
   return algorithm === "stack_efficiency"
     ? "orders.algorithm.stackEfficiency" as const
+    : algorithm === "full_sheet_stack"
+      ? "orders.algorithm.fullSheetStack" as const
     : algorithm === "stack_stretcher"
       ? "orders.algorithm.stackStretcher" as const
       : algorithm === "vertical_rip_stack"
@@ -88,7 +90,7 @@ export default function OrderDetail() {
   const summary = cutResult?.summary;
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
   const cabinetStructure = resolveCabinetStructure(order, cutResult);
-  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "vertical_rip_stack" ? Columns3 : cutAlgorithm === "stack_efficiency" ? Layers : Zap;
+  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "vertical_rip_stack" ? Columns3 : cutAlgorithm === "stack_efficiency" || cutAlgorithm === "full_sheet_stack" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
   const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
 
@@ -894,7 +896,6 @@ export default function OrderDetail() {
                         layoutOrientation={sheetPlan?.layout_orientation}
                         t0SheetStack={Math.min(4, (sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1)}
                         ripStackSize={sheetPlan?.rip_stack_size || 1}
-                        sharedRipWidths={sheetPlan?.shared_rip_widths || []}
                         ripStackStages={sheetPlan?.rip_stack_stages || []}
                         fillStatus={sheetPlan?.fill_status}
                       />

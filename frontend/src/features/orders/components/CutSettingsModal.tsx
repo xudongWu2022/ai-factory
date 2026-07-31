@@ -24,9 +24,10 @@ type AlgorithmOption = {
 };
 
 const ALGORITHMS: AlgorithmOption[] = [
-  { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
   { value: "vertical_rip_stack", Icon: Columns3, labelKey: "orders.algorithm.verticalRipStack" },
   { value: "efficient", Icon: Zap, labelKey: "orders.algorithm.efficient" },
+  { value: "full_sheet_stack", Icon: Layers, labelKey: "orders.algorithm.fullSheetStack" },
+  { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
 ];
 
 interface CutSettingsModalProps {
@@ -75,6 +76,7 @@ export default function CutSettingsModal({
     ...prev,
     boardThicknessMm: normalizeBoardThickness(value),
   }));
+  const usesEfficientTrim = settings.cutAlgorithm === "efficient";
 
   const handleBackdrop = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -189,7 +191,7 @@ export default function CutSettingsModal({
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.algorithm")}
             </div>
-            <div className="grid grid-cols-3 gap-1 rounded-full bg-black/5 p-1">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1 rounded-2xl md:rounded-full bg-black/5 p-1">
               {ALGORITHMS.map(({ value, Icon, labelKey }) => (
                 <button
                   key={value}
@@ -254,13 +256,13 @@ export default function CutSettingsModal({
                 max={10}
                 step={0.5}
                 value={settings.trimLossMm}
-                disabled={settings.cutAlgorithm === "efficient"}
+                disabled={usesEfficientTrim}
                 onChange={(e) => setTrim(Number(e.target.value))}
                 className="w-28 rounded-xl bg-black/[0.04] border border-transparent px-4 py-2.5 text-[14px] font-semibold focus:outline-none focus:bg-white focus:border-apple-blue/30 disabled:opacity-50"
               />
               <span className="text-[14px] font-medium text-apple-gray">mm</span>
             </div>
-            {settings.cutAlgorithm === "efficient" && (
+            {usesEfficientTrim && (
               <p className="text-[12px] text-apple-gray mt-2">{t("orders.trim.efficientDisabled")}</p>
             )}
           </div>

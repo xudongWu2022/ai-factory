@@ -16,11 +16,14 @@ export type CutMode = "inventory_first" | "t0_start";
 // stack_stretcher = stack_efficiency + 拉条专用大板（后端同一个引擎，一个开关）。
 // 判叠切专属 UI 一律用 isStackAlgorithm，别写 === "stack_efficiency" —— 漏一处
 // 就会把新算法的订单当成 efficient，叠切分组显示直接消失。
-export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
-export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
+export type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+export const STACK_ALGORITHMS = ["full_sheet_stack", "stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
+export const VERTICAL_RIP_ALGORITHMS = ["full_sheet_stack", "vertical_rip_stack"] as const;
 export const VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready";
 export const isStackAlgorithm = (algorithm?: string | null): boolean =>
   !!algorithm && (STACK_ALGORITHMS as readonly string[]).includes(algorithm);
+export const isVerticalRipAlgorithm = (algorithm?: string | null): boolean =>
+  !!algorithm && (VERTICAL_RIP_ALGORITHMS as readonly string[]).includes(algorithm);
 export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
   raw === "efficient" || (STACK_ALGORITHMS as readonly string[]).includes(raw || "")
     ? (raw as CutAlgorithm)
@@ -46,7 +49,7 @@ export interface UploadSettings {
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
-  cutAlgorithm: "stack_efficiency",
+  cutAlgorithm: "vertical_rip_stack",
   cutMode: "t0_start",
   trimLossMm: 5,
   cabinetStructure: "v2",

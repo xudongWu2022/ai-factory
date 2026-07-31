@@ -27,7 +27,7 @@ function displayPartLabel(label: string, compact: boolean): string {
   return compact ? compactCutPlanPartLabel(label) : label;
 }
 
-export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis", ripStackSize = 1, sharedRipWidths = [], ripStackStages = [], fillStatus }: {
+export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patternNumbering, stackLookup, ripStackLookup, hideLegend = false, hideDirectionArrow = false, hidePatternLabels = false, rotatePartLabels = false, textCutPlan = false, prioritizeStacked = false, bare = false, t0SheetStack = 1, layoutOrientation = "portrait_width_axis", ripStackSize = 1, ripStackStages = [], fillStatus }: {
   sheetId: string;
   strips: { board: Board; index: number }[];
   onBoardClick: (b: Board) => void;
@@ -48,7 +48,6 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
   layoutOrientation?: "portrait_width_axis" | "landscape_long_axis";
   /** Common raw-sheet rip only (共同叠切); sheets separate afterward. */
   ripStackSize?: number;
-  sharedRipWidths?: number[];
   ripStackStages?: T0RipStackStage[];
   fillStatus?: string;
 }) {
@@ -132,11 +131,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
             )}
             {(ripStackStages.length > 0 || ripStackSize > 1) && !textCutPlan && (
               <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[9px] font-bold text-amber-700">
-                {t("orderDetail.sharedRipBadge")} {ripStackStages.length > 0
-                  ? ripStackStages.map((stage) => (
-                    `×${Math.min(4, stage.stack_size)} · ${stage.shared_rip_widths.map((width) => `${width}mm`).join("+")}`
-                  )).join(" → ")
-                  : `×${Math.min(4, ripStackSize)}${sharedRipWidths.length > 0 ? ` · ${sharedRipWidths.map((width) => `${width}mm`).join("+")}` : ""}`}
+                {t("orderDetail.sharedRipBadge")} ×{Math.min(4, ripStackStages[0]?.stack_size || ripStackSize)}
               </span>
             )}
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}

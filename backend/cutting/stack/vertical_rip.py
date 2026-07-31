@@ -42,7 +42,7 @@ from .t0_packer import (
 
 LANDSCAPE_ORIENTATION = "landscape_long_axis"
 PORTRAIT_ORIENTATION = "portrait_width_axis"
-ENGINE_FINGERPRINT = "vertical-rip-stack/v6"
+ENGINE_FINGERPRINT = "vertical-rip-stack/v7"
 
 
 def _is_stretcher(part: dict) -> bool:
@@ -1029,12 +1029,12 @@ def optimize_vertical_t0_lanes(
     trim_loss: float,
     baseline_lanes: list[dict],
 ) -> tuple[list[dict], dict]:
-    """Choose rotations and mixed lanes only when they save physical T0s.
+    """Material-first candidate used by the opt-in Full Sheet Stack strategy.
 
-    Equal dimension families rotate together so repeat patterns remain
-    stackable. The bounded coordinate search is deterministic and deliberately
-    falls back to the exact-length baseline whenever material count does not
-    improve; ordinary small jobs therefore keep their simpler two-stage plan.
+    Normal ``vertical_rip_stack`` deliberately does not call this helper:
+    mixed-length lanes save material at the cost of individual end cuts. The
+    separate ``full_sheet_stack`` entry point enables it and adopts a candidate
+    only when at least one physical T0 is removed.
     """
     baseline_sheets = [
         *pack_vertical_t0_lanes(
@@ -1396,7 +1396,17 @@ def _board_from_vertical_lane(lane: dict, board_type: str, index: int, trim_loss
         "layout_orientation": LANDSCAPE_ORIENTATION,
         "stack_pattern_key": lane.get("stack_pattern_key") or lane.get("pattern_key"),
     }
-    for key in ("rip_from", "rip_leftover"):
+    for key in (
+        "rip_from",
+        "rip_leftover",
+        "material_optimized",
+        "mixed_length_lane",
+        "long_edge_trim_parts",
+        "long_edge_trim_count",
+        "long_edge_trim_area",
+        "full_length_mixed",
+        "no_rip_trim",
+    ):
         if key in lane:
             board[key] = lane[key]
     return board
@@ -1460,8 +1470,18 @@ def run_engine(
     cabinet_breakdown: dict | None = None,
     force_t0_start: bool = False,
     trim_loss_mm: float = 5,
+    *,
+    enable_material_optimization: bool = False,
+    algorithm_name: str = "vertical_rip_stack",
+    engine_fingerprint: str = ENGINE_FINGERPRINT,
 ):
-    """Run the landscape long-axis vertical-rip strategy."""
+    """Run the landscape long-axis vertical-rip strategy.
+
+    ``vertical_rip_stack`` keeps exact dimensions together.  The separate
+    ``full_sheet_stack`` entry point opts into the legacy material-first
+    candidate described in :func:`optimize_vertical_t0_lanes`; sharing this
+    geometry engine does not make either strategy an Efficient variant.
+    """
     trim_loss = max(0.0, float(trim_loss_mm))
     parts, skipped_rows = load_parts(parts_path)
     grain_expected_parts = list(parts)
@@ -1505,22 +1525,30 @@ def run_engine(
             "rotated_parts": 0,
             "mixed_length_lanes": 0,
             "long_edge_trim_parts": 0,
+            "policy": "exact_dimensions_first",
+            "mixed_length_lanes_enabled": False,
         }
-        # Mixed-length lanes are a raw-sheet optimization. Inventory-first
-        # keeps its exact T1 matching contract; T0-start may safely compare the
-        # dense shelf candidate against the existing exact-length plan.
-        if force_t0_start and not color_oversized:
+        # Full Sheet Stack is the material-optimized Vertical Rip variant from
+        # the proven 47→39-sheet job.  It may rotate an entire equal-dimension
+        # family and nest short pieces in a longer lane, but only when the
+        # resulting plan physically removes at least one T0. Inventory-first
+        # retains exact T1 matching, exactly as that strategy specified.
+        if enable_material_optimization and force_t0_start and not color_oversized:
             lanes, optimization = optimize_vertical_t0_lanes(
                 normal_parts,
                 color,
                 trim_loss,
                 lanes,
             )
-        material_optimizations.append({
-            "color": color,
-            "thickness": thickness,
-            **optimization,
-        })
+            optimization.update({
+                "policy": "material_first_only_when_t0_saved",
+                "mixed_length_lanes_enabled": True,
+            })
+        elif enable_material_optimization:
+            optimization.update({
+                "policy": "inventory_first_exact_t1",
+                "mixed_length_lanes_enabled": False,
+            })
         inventory_lanes, t0_lanes, color_inventory_used = allocate_vertical_lanes(
             lanes,
             color_inventory,
@@ -1571,6 +1599,15 @@ def run_engine(
             trim_loss,
             no_rip_trim=True,
         )
+        exact_sheet_count = len(normal_t0_sheets) + len(full_length_t0_sheets)
+        if not optimization["applied"]:
+            optimization["baseline_t0_sheets"] = exact_sheet_count
+            optimization["optimized_t0_sheets"] = exact_sheet_count
+        material_optimizations.append({
+            "color": color,
+            "thickness": thickness,
+            **optimization,
+        })
         dedicated_stretcher_sheets, color_unplaced_stretchers = plan_sequential_stretcher_boards(
             stretcher_parts, color, trim_loss
         )
@@ -1784,8 +1821,8 @@ def run_engine(
         "config_trim_loss_mm": trim_loss,
         "config_saw_kerf_mm": SAW_KERF,
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
-        "cut_algorithm": "vertical_rip_stack",
-        "engine_fingerprint": ENGINE_FINGERPRINT,
+        "cut_algorithm": algorithm_name,
+        "engine_fingerprint": engine_fingerprint,
         "max_stack": MAX_STACK,
         "stack_groups": len(stack_groups),
         "stack_passes": len(stack_groups),
@@ -1796,10 +1833,14 @@ def run_engine(
         "width_rip_recovered_count": 0,
         "production_flow": [
             "pack_regular_vertical_lanes",
-            "optimize_sparse_lane_residuals",
+            (
+                "adopt_rotated_mixed_length_plan_only_when_t0_saved"
+                if enable_material_optimization
+                else "group_equal_dimensions_into_one_cut_sequence"
+            ),
             "pack_all_stretchers_on_dedicated_sheets",
             "fill_one_stretcher_sheet_before_next",
-            "stretcher_layout_without_stacking",
+            "group_equal_stretcher_dimensions_into_one_cut_sequence",
         ],
         "material_optimization": {
             "applied": any(item["applied"] for item in material_optimizations),
@@ -1845,7 +1886,7 @@ def run_engine(
     }
     output = {
         "summary": summary,
-        "engine_fingerprint": ENGINE_FINGERPRINT,
+        "engine_fingerprint": engine_fingerprint,
         "issues": issues,
         "boards": boards,
         "t0_plan": t0_plan,
@@ -1853,7 +1894,7 @@ def run_engine(
         "recovered_inventory": [],
         "cabinet_breakdown": cabinet_breakdown or {},
         "cut_mode": "t0_start" if force_t0_start else "inventory_first",
-        "cut_algorithm": "vertical_rip_stack",
+        "cut_algorithm": algorithm_name,
     }
 
     valid_parts_required = total_parts_required - len(oversized_parts)

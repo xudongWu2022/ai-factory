@@ -2,7 +2,7 @@
 
 import React, { useMemo, useRef } from "react";
 import { Printer } from "lucide-react";
-import { isStackAlgorithm } from "@/lib/order_actions";
+import { isStackAlgorithm, isVerticalRipAlgorithm } from "@/lib/order_actions";
 import type { Board, CutResult, RecoveryCuttingBoard, T0RipStackStage, WasteBlock } from "./types";
 import { boardFingerprint, getRipWidth, nominalStockWidthForBoard, parseBoardDims } from "./utils";
 import { T0SheetCard } from "./T0SheetCard";
@@ -632,11 +632,14 @@ function widthGroupsForRequestedWidths(widthGroups: WidthGroup[], requestedWidth
 }
 
 function isStackEfficiencyResult(cutResult?: CutResult | null) {
-  return isStackAlgorithm(cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm);
+  const algorithm = cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm;
+  return isStackAlgorithm(algorithm);
 }
 
 function isVerticalRipResult(cutResult?: CutResult | null) {
-  return (cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm) === "vertical_rip_stack";
+  return isVerticalRipAlgorithm(
+    cutResult?.cut_algorithm || cutResult?.summary?.cut_algorithm,
+  );
 }
 
 function productionLengthBoardType(board: Board, mergeStandardPool: boolean) {
@@ -1681,10 +1684,19 @@ export function CutPlanTable({
     widthStep?: CutPlanStep;
     secondaryWidthSteps: CutPlanStep[];
     cutGroups: T1CutPlanGroup[];
+    planOrder: number;
   };
 
-  const t0Batches = useMemo<T0Batch[]>(() => planBlocks.rawBlocks.map((block) => {
-    const sheet = t0Sheets.find((entry) => entry.sheet_id === block.sheetId);
+  const t0SheetLayoutById = useMemo(() => {
+    const map = new Map<string, CutPlanT0Sheet>();
+    for (const sheet of (cutResult?.t0_plan?.t0_sheets || [])) {
+      if (sheet.sheet_id) map.set(sheet.sheet_id, sheet as CutPlanT0Sheet);
+    }
+    return map;
+  }, [cutResult?.t0_plan?.t0_sheets]);
+
+  const t0Batches = useMemo<T0Batch[]>(() => planBlocks.rawBlocks.map((block, planOrder) => {
+    const sheet = block.sheetId ? t0SheetLayoutById.get(block.sheetId) : undefined;
     const blockIsVerticalRip = (
       sheet?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
     ) === "landscape_long_axis";
@@ -1694,8 +1706,9 @@ export function CutPlanTable({
       widthStep: block.steps.find((step) => isPrimaryRipStep(step, lc, blockIsVerticalRip)),
       secondaryWidthSteps: secondaryWidthRipSteps(block, lc, blockIsVerticalRip),
       cutGroups: buildT1CutPlanGroups([block], lc, blockIsVerticalRip),
+      planOrder,
     };
-  }), [isVerticalRip, lc, planBlocks.rawBlocks, t0Sheets]);
+  }), [isVerticalRip, lc, planBlocks.rawBlocks, t0SheetLayoutById]);
 
   const sharedT0RipGroups = useMemo(() => {
     const fromPlan = (cutResult?.t0_plan as { rip_stack_groups?: SharedT0RipGroup[] } | undefined)
@@ -1752,7 +1765,7 @@ export function CutPlanTable({
 
     const emitted = new Set<string>();
     const grouped = sharedT0RipGroups.map((group) => {
-      const batches = group.sheet_ids.flatMap((sheetId) => {
+      const sourceBatches = group.sheet_ids.flatMap((sheetId) => {
         if (emitted.has(sheetId) || lastStackGroupBySheetId.get(sheetId) !== group.group_id) {
           return [];
         }
@@ -1761,7 +1774,8 @@ export function CutPlanTable({
         emitted.add(sheetId);
         return [batch];
       });
-      return { group, batches };
+
+      return { group, batches: sourceBatches };
     });
     const standalone = normalT0Batches.filter((batch) => (
       !batch.block.sheetId || !emitted.has(batch.block.sheetId)
@@ -1789,14 +1803,6 @@ export function CutPlanTable({
     byFingerprint: {},
     total: boards.length,
   }), [boards]);
-
-  const t0SheetLayoutById = useMemo(() => {
-    const map = new Map<string, CutPlanT0Sheet>();
-    for (const sheet of (cutResult?.t0_plan?.t0_sheets || [])) {
-      if (sheet.sheet_id) map.set(sheet.sheet_id, sheet as CutPlanT0Sheet);
-    }
-    return map;
-  }, [cutResult?.t0_plan?.t0_sheets]);
 
   const selectedColor = boards[0]?.color || DEFAULT_BOX_COLOR;
 
@@ -2192,13 +2198,7 @@ export function CutPlanTable({
     widthStep,
     secondaryWidthSteps,
     cutGroups,
-  }: {
-    block: CutPlanBlock;
-    blockIsVerticalRip: boolean;
-    widthStep?: CutPlanStep;
-    secondaryWidthSteps: CutPlanStep[];
-    cutGroups: T1CutPlanGroup[];
-  }, batchIndex: number, cutLabel?: string) => {
+  }: T0Batch, batchIndex: number, cutLabel?: string) => {
     const layoutOrientation = block.sheetId
       ? t0SheetLayoutById.get(block.sheetId)?.layout_orientation ?? (isVerticalRip ? "landscape_long_axis" : "portrait_width_axis")
       : "portrait_width_axis";
@@ -2214,9 +2214,16 @@ export function CutPlanTable({
     >
       <div className="cut-plan-batch-top">
         <div className="cut-plan-batch-heading px-4 pt-6 pb-3">
-          <h3 className="text-[18px] font-bold text-foreground">
-            {formatCutHeading(cutLabel || `${lc.cut} ${batchIndex + 1}`, blockIsVerticalRip)}
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[18px] font-bold text-foreground">
+              {formatCutHeading(cutLabel || `${lc.cut} ${batchIndex + 1}`, blockIsVerticalRip)}
+            </h3>
+            {cappedSheetStack > 1 && (
+              <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[12px] font-bold text-red-700">
+                {lc.stack} ×{cappedSheetStack}
+              </span>
+            )}
+          </div>
         </div>
         {block.sheetId && boards.some((board) => board.t0_sheet_id === block.sheetId) && (
           <div className="cut-plan-layout px-4 pb-2">
@@ -2244,7 +2251,6 @@ export function CutPlanTable({
                   layoutOrientation={layoutOrientation}
                   t0SheetStack={cappedSheetStack}
                   ripStackSize={t0SheetLayoutById.get(block.sheetId)?.rip_stack_size || 1}
-                  sharedRipWidths={t0SheetLayoutById.get(block.sheetId)?.shared_rip_widths || []}
                   ripStackStages={t0SheetLayoutById.get(block.sheetId)?.rip_stack_stages || []}
                   fillStatus={t0SheetLayoutById.get(block.sheetId)?.fill_status}
                   />
@@ -2370,14 +2376,14 @@ export function CutPlanTable({
             {renderSharedT0RipGroup(group, groupIndex)}
             {batches.map((batch, batchIndex) => renderT0Batch(
               batch,
-              normalT0Batches.indexOf(batch),
+              batch.planOrder,
               `Cut ${groupIndex + 1}-${batchIndex + 1}`,
             ))}
           </React.Fragment>
         ))}
 
         {normalT0Workflow.standalone.map((batch) => (
-          renderT0Batch(batch, normalT0Batches.indexOf(batch))
+          renderT0Batch(batch, batch.planOrder)
         ))}
 
         {(stockWidthSteps.length > 0 || stockT1CutGroups.length > 0) && (

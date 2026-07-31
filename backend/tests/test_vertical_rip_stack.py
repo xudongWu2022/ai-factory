@@ -125,7 +125,7 @@ def test_mixed_lane_candidate_is_rejected_when_it_saves_no_raw_sheet():
     assert all(not lane.get("mixed_length_lane") for lane in optimized)
 
 
-def test_vertical_result_emits_material_optimization_and_end_trim_plan(tmp_path, monkeypatch):
+def test_vertical_result_keeps_exact_lengths_separate_without_extra_end_trims(tmp_path, monkeypatch):
     import cutting.stack.vertical_rip as vertical_rip
 
     order_parts = [
@@ -147,12 +147,23 @@ def test_vertical_result_emits_material_optimization_and_end_trim_plan(tmp_path,
 
     optimization = result["summary"]["material_optimization"]
     assert result["summary"]["all_parts_cut"] is True
-    assert result["summary"]["t0_sheets_used"] == 1
-    assert optimization["applied"] is True
-    assert optimization["t0_sheets_saved"] == 1
-    assert optimization["long_edge_trim_parts"] == 1
+    assert result["summary"]["t0_sheets_used"] == 2
+    assert optimization["applied"] is False
+    assert optimization["t0_sheets_saved"] == 0
+    assert optimization["long_edge_trim_parts"] == 0
+    assert optimization["by_material"][0]["policy"] == "exact_dimensions_first"
+    assert optimization["by_material"][0]["mixed_length_lanes_enabled"] is False
     assert result["t0_plan"]["material_optimization"] == optimization
-    assert result["t0_plan"]["t0_sheets"][0]["lanes"][0]["mixed_length_lane"] is True
+    assert all(
+        not lane.get("mixed_length_lane")
+        for sheet in result["t0_plan"]["t0_sheets"]
+        for lane in sheet["lanes"]
+    )
+    assert {
+        lane["lane_width"]
+        for sheet in result["t0_plan"]["t0_sheets"]
+        for lane in sheet["lanes"]
+    } == {1800.0, 700.0}
 
 
 def test_stack_residual_absorbs_matching_orphan_lanes():
@@ -361,7 +372,7 @@ def test_dedicated_stretcher_phase_fills_one_sheet_before_opening_the_next():
     assert remaining == []
 
 
-def test_vertical_result_keeps_all_stretchers_on_sequential_unstacked_sheets(tmp_path, monkeypatch):
+def test_vertical_result_groups_equal_stretcher_dimensions_into_one_cut_sequence(tmp_path, monkeypatch):
     import cutting.stack.vertical_rip as vertical_rip
 
     stretchers = [
@@ -418,8 +429,19 @@ def test_vertical_result_keeps_all_stretchers_on_sequential_unstacked_sheets(tmp
     ]
     assert sum(len(board["parts"]) for board in stretcher_boards) == len(stretchers)
     assert all(board["t0_sheet_id"] in dedicated_ids for board in stretcher_boards)
-    assert all(board["stack_size"] == 1 for board in stretcher_boards)
-    assert result["summary"]["production_flow"][-1] == "stretcher_layout_without_stacking"
+    # These are side-by-side synchronized lanes, not physically piled sheets:
+    # all eleven equal lanes on the first T0 share one fence sequence.
+    first_sheet_boards = [
+        board for board in stretcher_boards
+        if board["t0_sheet_id"] == stretcher_sheets[0]["sheet_id"]
+    ]
+    assert len(first_sheet_boards) == 11
+    assert len({board["stack_group_id"] for board in first_sheet_boards}) == 1
+    assert all(board["stack_layers"] == 1 for board in first_sheet_boards)
+    assert all(board["stack_gang"] == 11 for board in first_sheet_boards)
+    assert result["summary"]["production_flow"][-1] == (
+        "group_equal_stretcher_dimensions_into_one_cut_sequence"
+    )
     assert result["issues"].get("integrity", []) == []
 
 
@@ -439,8 +461,8 @@ def test_vertical_result_keeps_the_standard_sheet_and_board_contract(tmp_path, m
 
     assert result["cut_algorithm"] == "vertical_rip_stack"
     assert result["summary"]["cut_algorithm"] == "vertical_rip_stack"
-    assert result["engine_fingerprint"] == "vertical-rip-stack/v6"
-    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v6"
+    assert result["engine_fingerprint"] == "vertical-rip-stack/v7"
+    assert result["summary"]["engine_fingerprint"] == "vertical-rip-stack/v7"
     assert result["t0_plan"]["t0_sheets"][0]["layout_orientation"] == "landscape_long_axis"
     assert result["boards"][0]["layout_orientation"] == "landscape_long_axis"
     assert all(

@@ -41,6 +41,8 @@ backend.core.cloud_controller
       │     default FFD + inventory-first / T0-start cutting
       ├── cutting.stack.run_engine()
       │     stack-efficiency strategy for repeated machine cuts
+      ├── cutting.stack.full_sheet_stack.run_engine()
+      │     material-optimized Vertical Rip variant
       └── writes cut_result_json, cabinet summary, BOM history back to Supabase
 ```
 
@@ -48,6 +50,8 @@ backend.core.cloud_controller
 
 - `efficient`: `backend/cutting/efficient/`
 - `stack_efficiency`: `backend/cutting/stack/`
+- `vertical_rip_stack`: `backend/cutting/stack/vertical_rip.py`
+- `full_sheet_stack`: `backend/cutting/stack/full_sheet_stack.py`
 
 ## Backend Structure
 
@@ -75,6 +79,8 @@ backend/
 │   │   ├── recovery.py
 │   │   ├── t0_packer.py
 │   │   ├── allocation.py
+│   │   ├── vertical_rip.py
+│   │   ├── full_sheet_stack.py
 │   │   └── engine.py
 │   └── t0/
 │       ├── packer.py
@@ -146,6 +152,18 @@ Stack algorithm:
 Two shop rules the stack strategies (`stack_efficiency` and
 `vertical_rip_stack`) enforce, both deliberately trading material yield for
 fewer machine inputs and simpler handling:
+
+- **Vertical Rip keeps exact dimensions together.** Its production path does
+  not nest a shorter part into a longer lane when that would require a later
+  individual end cut. Parts with the same cut width and cut length retain one
+  repeated fence sequence, even when mixed-length nesting could save a T0.
+
+- **Full Sheet Stack is the opt-in material-optimized Vertical Rip variant.**
+  It is not an Efficient wrapper. In T0-start mode it may rotate an entire
+  equal-dimension family and place shorter parts in the cross-width gap of a
+  longer lane, but adopts that candidate only when it reduces the physical T0
+  count. The added end trims remain explicit in Cut Plan. Inventory-first keeps
+  exact T1 matching, and stretcher handling stays identical to Vertical Rip.
 
 - **Stretchers always get their own sheet.** `split_stretchers()` no longer
   returns them to the main layout when there are too few to fill a board — two

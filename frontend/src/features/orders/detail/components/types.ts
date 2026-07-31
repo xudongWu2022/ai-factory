@@ -2,7 +2,7 @@
 
 import { resolveCabinetStructureMetadata } from "@/lib/cabinet_structure_settings.mjs";
 
-export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+export type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 
 export interface T0RipStackStage {
   group_id: string;
@@ -116,6 +116,17 @@ export interface Board {
   t0_remaining_width?: number;
   actual_strip_width?: number;
   layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
+  /** Full Sheet Stack chose the material-saving mixed-lane candidate. */
+  material_optimized?: boolean;
+  /** Parts of different lengths share one rip lane and need final end cuts. */
+  mixed_length_lane?: boolean;
+  long_edge_trim_parts?: {
+    part_id?: string;
+    cut_length: number;
+    cut_width: number;
+  }[];
+  long_edge_trim_count?: number;
+  long_edge_trim_area?: number;
   t0_rip_stack_group_id?: string;
   t0_rip_stack_size?: number;
   t0_rip_stack_layer?: number;

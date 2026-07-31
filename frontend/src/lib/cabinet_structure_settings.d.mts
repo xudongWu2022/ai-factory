@@ -14,14 +14,14 @@ export function resolveCabinetStructureMetadata(
   } | null | undefined,
 ): "v1" | "v2";
 export function buildSettingsPayload(settings: {
-  cutAlgorithm: "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+  cutAlgorithm: "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
   cutMode?: "inventory_first" | "t0_start";
   trimLossMm: number;
   cabinetStructure?: unknown;
   toeKickHeightMm?: unknown;
   boardThicknessMm?: unknown;
 }): {
-  cut_algorithm: "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+  cut_algorithm: "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
   cabinet_structure: "v1" | "v2";
   trim_loss_mm: number;
   toe_kick_height_mm: number;
