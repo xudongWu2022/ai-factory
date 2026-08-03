@@ -709,7 +709,9 @@ def calculate_panels(
 
     # ── Side Panels (左右侧板) ── always 2; front edge banded
     side_depth = D - t if structure == "v1" else D
-    side_height = H - toe_kick_height_mm if cab_type == "tall" else H
+    # 2026-08-03 C26224 裁决: 高柜侧板实物 1828.8 = 全高 (TP307218T, 72"),
+    # 不扣踢脚 —— 踢脚是侧板下部开缺口, 不缩板高。原「tall 扣踢脚」零实物出现。
+    side_height = H
     parts.append({
         "component": "Side Panel",
         "length": r1(side_height),
@@ -742,7 +744,9 @@ def calculate_panels(
 
     # ── Back Panel (背板) ── all types, +6mm for grooves; no banding
     back_width = W if structure == "v1" else W - t * 2 + g * 2
-    back_height = H - toe_kick_height_mm if cab_type in ("base", "tall") else H
+    # 2026-08-03 C26224 裁决: 只有 base 背板止于踢脚上沿 (762.0 = 876.3 - 114.3);
+    # tall 背板实物 1828.8 = 全高。原「base/tall 都扣」中 tall 那半零实物出现。
+    back_height = H - toe_kick_height_mm if cab_type == "base" else H
     parts.append({
         "component": "Back Panel",
         "length": r1(back_height),

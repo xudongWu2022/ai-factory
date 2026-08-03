@@ -88,8 +88,11 @@ def test_base_back_panel_reduces_by_configured_toe_kick_height_for_both_structur
         assert side["length"] == 876.3
 
 
-def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
-    for cab_type, expected_height in (("tall", 775.7), ("wall", 876.3)):
+def test_only_base_back_reduces_by_toe_kick():
+    """2026-08-03 C26224 裁决: tall 背板全高 (TP307218T 实物 1828.8 = H),
+    只有 base 背板止于踢脚上沿。原「tall 也扣」零实物出现。"""
+    for cab_type, expected_height in (("tall", 876.3), ("wall", 876.3),
+                                      ("base", 876.3 - 114.3)):
         parts = calculate_panels(
             width_mm=762.0,
             depth_mm=609.6,
@@ -98,7 +101,6 @@ def test_tall_back_panel_also_reduces_by_toe_kick_but_wall_does_not():
             adj_shelf=0,
             fixed_shelf=0,
             structure="v1",
-            toe_kick_height_mm=100.6,
         )
         back = next(p for p in parts if p["component"] == "Back Panel")
         assert back["length"] == expected_height

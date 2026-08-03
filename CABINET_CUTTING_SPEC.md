@@ -64,10 +64,10 @@
 
 | 部件 | 数量 | 成品 Length × Width | cut length × cut width | 封边 / 备注 |
 |---|---:|---|---|---|
-| 侧板 | 2 | `side_height × side_depth` | `(side_height - wall_cut) × (side_depth - eb)` | 前沿封边；`side_depth` 见结构版本；高柜 `side_height = H - toe_kick`，其他为 `H` |
+| 侧板 | 2 | `side_height × side_depth` | `(side_height - wall_cut) × (side_depth - eb)` | 前沿封边；`side_depth` 见结构版本；`side_height = H`（全部柜型；2026-08-03 C26224 裁决，高柜不再扣踢脚） |
 | 顶板（wall/tall） | 1 | `(W - 2t) × (D - t)` | `(W - 2t) × (D - t - eb)` | 前沿封边 |
 | 底板（全部） | 1 | `(W - 2t) × (D - t)` | `(W - 2t) × (D - t - eb)` | 前沿封边 |
-| 背板 | 1 | `back_height × back_width` | `(back_height - wall_cut) × back_width` | 不封边；`back_width` 见结构版本；base/tall 的 `back_height = H - toe_kick`，wall 为 `H` |
+| 背板 | 1 | `back_height × back_width` | `(back_height - wall_cut) × back_width` | 不封边；`back_width` 见结构版本；仅 base 的 `back_height = H - toe_kick`，wall/tall 为 `H`（2026-08-03 C26224 裁决） |
 | 拉条（base） | 2 | `(W - 2t) × 100.6` | `(W - 2t) × 100.6` | 不封边 |
 | 活动层板 | n | `(W - 2t) × (D - t - 20)` | `(W - 2t - 2eb - 2) × (D - t - 20 - 2eb)` | 四边封边；`2` 为总侧向安装余量 |
 | 固定层板 | n | `(W - 2t) × (D - t)` | `(W - 2t) × (D - t - eb)` | 前沿封边 |
