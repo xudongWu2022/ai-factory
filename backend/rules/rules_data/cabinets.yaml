@@ -33,6 +33,7 @@ constants:
   g: 3.0               # back-panel groove depth per side
   eb: 1.0              # edge-band thickness allowance
   adj_setback: 20.0    # adjustable shelf front setback
+  adjustable_shelf_side_clearance: 2.0  # total side clearance for installation
   # 4" − 1mm 封边。2026-08-03 由 C26224 电子锯排版图裁决:实物 100.6 出现 25 片,
   # 76.2 零出现。此前的 76.2 (3", 据 Salice 顶板=W×3 推得) 是错的。
   # 证据: kabi-docs/05-生产文件-C26224/排版图与标签-机器打印件.md
@@ -76,10 +77,12 @@ part_catalog:
     cut_width: "stretcher_depth"
     edges: none
   adjustable_shelf:
-    length: "W - 2*t"
-    width: "D - t - adj_setback"
-    cut_length: "W - 2*t - 2*eb"
-    cut_width: "D - t - adj_setback - 2*eb"
+    length: "W - 2*t - adjustable_shelf_side_clearance"
+    # Front closure consumes one additional panel thickness; leave 2mm total
+    # side clearance so the shelf can be installed without binding.
+    width: "D - 2*t - adj_setback"
+    cut_length: "W - 2*t - 2*eb - adjustable_shelf_side_clearance"
+    cut_width: "D - 2*t - adj_setback - 2*eb"
     edges: all
   fixed_shelf:
     length: "W - 2*t"
@@ -340,6 +343,7 @@ special_families:
     formulas:
       leg_short: {LSCB: 225.0, WAC: 83.0}   # 地柜 225mm / 吊柜 83mm,固定值
       leg_long: "W - D - t"                 # 例 914.4 - 609.6 - 18 = 286.8
+    partial_ready: true                       # 先出确定的侧板和两块背板
     ready: false
     missing:
       - 完整件表:侧板数量与各自深度、大小背板各几块、L 形底板/顶板怎么切
@@ -411,7 +415,7 @@ special_families:
 # prefix 匹配规则不变:最长前缀优先,同长按 sort_order 大者优先。
 # ---------------------------------------------------------------------------
 item_rules:
-  - {prefix: WAC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: skip, sort_order: 10, skip_reason: Corner wall cabinet requires custom BOM}
+  - {prefix: WAC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: allow, sort_order: 10}
   - {prefix: WBC, cab_type: wall, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 20, carcass: wall}
   - {prefix: WDC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: skip, sort_order: 30, skip_reason: Diagonal corner wall cabinet requires custom BOM}
   - {prefix: WES, cab_type: wall, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 40, skip_reason: Wall end shelf requires custom BOM}
@@ -423,7 +427,7 @@ item_rules:
   - {prefix: W, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 1000, carcass: wall}
   - {prefix: CSB, cab_type: base, cab_shape: special_corner_sink, cut_policy: skip, sort_order: 200, skip_reason: Corner sink base requires custom BOM}
   - {prefix: BCB, cab_type: base, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 210, carcass: base}
-  - {prefix: LSCB, cab_type: base, cab_shape: special_lazy_susan, cut_policy: skip, sort_order: 220, skip_reason: Lazy Susan corner base requires custom BOM}
+  - {prefix: LSCB, cab_type: base, cab_shape: special_lazy_susan, cut_policy: allow, sort_order: 220}
   - {prefix: ESB, cab_type: base, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 230, skip_reason: Base end shelf requires custom BOM}
   - {prefix: OSB, cab_type: base, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 240, carcass: base}
   - {prefix: MB, cab_type: base, cab_shape: special_microwave, cut_policy: allow, sort_order: 250, carcass: micro_base}

@@ -45,9 +45,8 @@ MIN_BOARD_THICKNESS = 3.0
 MAX_BOARD_THICKNESS = 50.0
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
-# 2026-08-03 由 C26224 电子锯排版图裁决: 活动层板裁切长实物 724.0 = W-2t-2eb
-# (出现 24 次), 加了这 2mm 会得到 722.0 —— 零出现。故置 0。
-ADJUSTABLE_SHELF_SIDE_CLEARANCE = 0.0  # 活动层板左右合计安装余量 (实物无此余量)
+# 活动层板裁切长度还要额外让 2mm，避免装配时卡住。
+ADJUSTABLE_SHELF_SIDE_CLEARANCE = 2.0
 STRETCHER_DEPTH = 100.6      # 拉条深度 (4" − 1mm 封边),同 608.6/303.8 的扣封边规则
 # 踢脚线高度 4.5"。曾默认跟拉条同高 (100.6), 2026-08-03 由 C26224 裁决为 114.3:
 # 地柜背板高实物 762.0 = 876.3 - 114.3 (出现 7 次); 按 100.6 会得到 775.7, 零出现。
@@ -790,14 +789,14 @@ def calculate_panels(
             "qty": 2,
         })
 
-    # ── Adjustable Shelves (活动层板) ── 20mm inset; all 4 edges banded; 2mm total side clearance
+    # ── Adjustable Shelves (活动层板) ── 20mm inset; front closure consumes one t; all 4 edges banded; 2mm total side clearance
     if adj_shelf > 0 and wants("Adjustable Shelf"):
         parts.append({
             "component": "Adjustable Shelf",
-            "length": r1(W - t * 2),           # W - 2t
-            "width": r1(D - t - SHELF_INSET),   # D - t - 20
+            "length": r1(W - t * 2 - ADJUSTABLE_SHELF_SIDE_CLEARANCE), # W - 2t - 2mm clearance
+            "width": r1(D - t * 2 - SHELF_INSET), # D - 2t - 20 (front closure)
             "cut_length": r1(W - t * 2 - 2 * eb - ADJUSTABLE_SHELF_SIDE_CLEARANCE),
-            "cut_width": r1(D - t - SHELF_INSET - 2 * eb),
+            "cut_width": r1(D - t * 2 - SHELF_INSET - 2 * eb),
             "qty": adj_shelf,
         })
 
@@ -1129,7 +1128,21 @@ def process_order(
         cnc_components = _read_cnc_components(row)
         row_thickness = _read_thickness(row)
 
+        # L-shaped special cabinets: emit confirmed side/back panels and keep
+        # unresolved L-shaped panels visible instead of silently dropping the row.
+        partial_special = None
+        if matched_prefix in {"WAC", "LSCB"}:
+            from rules.special import decompose_partial_special
+            partial_special = decompose_partial_special(
+                item,
+                W_mm,
+                D_mm,
+                H_mm,
+                structure=structure,
+            )
+
         # ── Per-instance: distinct cab_id + its own panel set ──
+        partial_notice_added = False
         for q_idx in range(qty):
             if item:
                 item_seen[item] = item_seen.get(item, 0) + 1
@@ -1140,6 +1153,83 @@ def process_order(
                     inst_cab_id = item
             else:
                 inst_cab_id = f"C{cab_no}({q_idx + 1})" if qty > 1 else f"C{cab_no}"
+
+            if partial_special is not None:
+                if not partial_notice_added:
+                    skipped_items.append({
+                        "cab_id": report_cab_id,
+                        "item": item,
+                        "type": cab_type,
+                        "shape": cab_shape,
+                        "cut_policy": "partial",
+                        "status": "partial",
+                        "matched_prefix": matched_prefix,
+                        "row": int(idx) + 2,
+                        "reason": "；".join(partial_special["unresolved"]),
+                    })
+                    partial_notice_added = True
+                for special_panel in partial_special["parts"]:
+                    component = special_panel["component"]
+                    panel = {
+                        "component": component,
+                        "length": special_panel["length"],
+                        "width": special_panel["width"],
+                        "cut_length": special_panel["cut_length"],
+                        "cut_width": special_panel["cut_width"],
+                        "qty": special_panel["qty"],
+                        "cab_type": cab_type,
+                        "cab_id": inst_cab_id,
+                        "color": color_key,
+                        "thickness": row_thickness,
+                    }
+                    if has_grain:
+                        is_vertical = component == "Side Panel" or component.startswith("Back Panel")
+                        resolved_direction = (
+                            grain_overrides.get("Back Panel", row_grain_direction)
+                            if component.startswith("Back Panel")
+                            else grain_overrides.get(component, row_grain_direction if is_vertical else GRAIN_LG)
+                        )
+                        panel.update({
+                            "has_grain": True,
+                            "grain_direction": resolved_direction,
+                            "grain_axis": "length" if resolved_direction == GRAIN_LG else "width",
+                            "grain_locked": True,
+                            "grain_rotated": False,
+                        })
+                    else:
+                        panel.update({
+                            "has_grain": False,
+                            "grain_direction": GRAIN_NONE,
+                            "grain_axis": "none",
+                            "grain_locked": False,
+                            "grain_rotated": False,
+                        })
+                    if (
+                        component in cnc_components
+                        or (component.startswith("Back Panel") and "Back Panel" in cnc_components)
+                    ):
+                        for _ in range(panel["qty"]):
+                            cnc_parts.append({
+                                "part_id": f"CNC{len(cnc_parts) + 1:04d}",
+                                "cab_id": inst_cab_id,
+                                "cab_type": cab_type,
+                                "component": component,
+                                "Height": panel["length"],
+                                "Width": panel["width"],
+                                "cut_length": panel["cut_length"],
+                                "cut_width": panel["cut_width"],
+                                "color": color_key,
+                                "thickness": row_thickness,
+                                "has_grain": panel["has_grain"],
+                                "grain_direction": panel["grain_direction"],
+                                "grain_axis": panel["grain_axis"],
+                                "grain_locked": panel["grain_locked"],
+                                "grain_rotated": panel["grain_rotated"],
+                                "reason": "Special-cabinet confirmed panel excluded from saw-cut plan",
+                            })
+                    else:
+                        all_parts.append(panel)
+                continue
 
             panels = calculate_panels(
                 width_mm=W_mm,
@@ -1405,13 +1495,18 @@ def process_order(
         print(f"  ⚠️  Standalone board rows rejected: {len(standalone_rejected)}")
     print(f"{'─' * 60}")
 
-    # Skipped-type summary
-    if skipped_items:
-        print(f"  SKIPPED: {len(skipped_items)} cabinet/item row(s)")
-        for s in skipped_items:
-            shape = f", shape='{s['shape']}'" if s.get("shape") else ""
-            reason = f" — {s['reason']}" if s.get("reason") else ""
-            print(f"    • row {s['row']} {s['cab_id']} (type='{s['type']}'{shape}){reason}")
+    # Partial and skipped row summary
+    partial_items = [s for s in skipped_items if s.get("status") == "partial"]
+    hard_skipped_items = [s for s in skipped_items if s.get("status") != "partial"]
+    if partial_items:
+        print(f"  PARTIAL: {len(partial_items)} cabinet/item row(s)")
+    if hard_skipped_items:
+        print(f"  SKIPPED: {len(hard_skipped_items)} cabinet/item row(s)")
+    for s in skipped_items:
+        shape = f", shape='{s['shape']}'" if s.get("shape") else ""
+        reason = f" — {s['reason']}" if s.get("reason") else ""
+        label = "PARTIAL" if s.get("status") == "partial" else "SKIPPED"
+        print(f"    • {label} row {s['row']} {s['cab_id']} (type='{s['type']}'{shape}){reason}")
 
     # Per-type summary
     for ctype in ("wall", "base", "tall"):

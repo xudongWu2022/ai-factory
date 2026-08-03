@@ -113,6 +113,87 @@ def decompose_special(
     return parts
 
 
+def decompose_partial_special(
+    code: str,
+    width_mm: float,
+    depth_mm: float,
+    height_mm: float,
+    *,
+    structure: str = "v2",
+) -> dict:
+    """Return the geometries that are known for an unfinished special family.
+
+    This is intentionally different from :func:`decompose_special`: unresolved
+    L-shaped panels are not emitted as rectangular saw parts.  The caller can
+    still cut the confirmed side/back panels and surface the unresolved work.
+    """
+    name, fam = family_for(code)
+    if name != "l_corner" or fam is None:
+        raise SpecialNotReady(f"{code} has no partial special-cabinet rule")
+
+    doc = _doc()
+    prefix = _prefix_of(code, fam)
+    carcass_name = fam["carcass"][prefix]
+    rule = doc["cabinets"][carcass_name]
+    constants = doc["constants"]
+    t = float(constants["t"])
+    eb = float(constants["eb"])
+    vr = float(rule.get("vr", 0.0))
+    tkr = float(rule.get("tkr", 0.0))
+    short_leg = float(fam["formulas"]["leg_short"][prefix])
+    long_leg = evaluate(fam["formulas"]["leg_long"], {
+        "W": width_mm,
+        "D": depth_mm,
+        "H": height_mm,
+        "t": t,
+    })
+    side_depth = depth_mm - t if structure == "v1" else depth_mm
+    back_height = height_mm - tkr
+
+    parts = [
+        {
+            "part": "side",
+            "component": "Side Panel",
+            "qty": 2,
+            "length": round(height_mm, 1),
+            "width": round(side_depth, 1),
+            "cut_length": round(height_mm - vr, 1),
+            "cut_width": round(side_depth - eb, 1),
+            "edges": "front",
+        },
+        {
+            "part": "back_short",
+            "component": "Back Panel - Short",
+            "qty": 1,
+            "length": round(back_height, 1),
+            "width": round(short_leg, 1),
+            "cut_length": round(back_height - vr, 1),
+            "cut_width": round(short_leg, 1),
+            "edges": "none",
+        },
+        {
+            "part": "back_long",
+            "component": "Back Panel - Long",
+            "qty": 1,
+            "length": round(back_height, 1),
+            "width": round(long_leg, 1),
+            "cut_length": round(back_height - vr, 1),
+            "cut_width": round(long_leg, 1),
+            "edges": "none",
+        },
+    ]
+    return {
+        "family": name,
+        "prefix": prefix,
+        "carcass": carcass_name,
+        "parts": parts,
+        "unresolved": [
+            "L-shaped top and bottom panel geometry is not resolved; do not cut as rectangles",
+            "Adjustable shelf / turntable geometry and the lower-right cut remain unresolved",
+        ],
+    }
+
+
 def _dropped_parts(overrides: list[str]) -> set[str]:
     """修饰器 -> 要去掉的板。门本来就不在箱体件表里,no_door 不去任何板。"""
     table = {

@@ -388,8 +388,12 @@ def process_order(order: dict):
                     parts_list.append(f"{counts[t]}{t[0].upper()}")
             if parts_list:
                 cab_summary = f"{len(order_df)} ({'/'.join(parts_list)})"
-        if skipped_items:
-            cab_summary = f"{cab_summary} + {len(skipped_items)} skipped"
+        partial_items = [s for s in skipped_items if s.get("status") == "partial"]
+        hard_skipped_items = [s for s in skipped_items if s.get("status") != "partial"]
+        if partial_items:
+            cab_summary = f"{cab_summary} + {len(partial_items)} partial"
+        if hard_skipped_items:
+            cab_summary = f"{cab_summary} + {len(hard_skipped_items)} skipped"
         color_summary = _summarize_box_colors(cabinet_breakdown)
         if color_summary:
             cab_summary = f"{cab_summary} | {color_summary}"
@@ -522,8 +526,9 @@ def process_order(order: dict):
             issues = result.setdefault("issues", {})
             integrity_list = issues.setdefault("integrity", [])
             for s in skipped_items:
-                code = "SKIPPED_ORDER_ROW"
-                msg = f"Row {s['row']} ({s['cab_id']}): skipped"
+                is_partial = s.get("status") == "partial"
+                code = "PARTIAL_ORDER_ROW" if is_partial else "SKIPPED_ORDER_ROW"
+                msg = f"Row {s['row']} ({s['cab_id']}): partial output" if is_partial else f"Row {s['row']} ({s['cab_id']}): skipped"
                 if s.get("reason"):
                     msg = f"{msg} — {s['reason']}"
                 elif s.get("type"):

@@ -48,8 +48,27 @@ def test_v1_wrap_structure_changes_side_and_back_only(cab_type):
     assert parts["Bottom Panel"]["length"] == 726.0
     assert parts["Bottom Panel"]["width"] == 591.6
     assert parts["Bottom Panel"]["cut_width"] == 590.6
-    assert parts["Adjustable Shelf"]["width"] == 571.6
+    assert parts["Adjustable Shelf"]["width"] == 553.6
     assert parts["Fixed Shelf"]["width"] == 591.6
+
+
+def test_adjustable_shelf_has_front_closure_and_install_clearance():
+    shelf = next(
+        p for p in calculate_panels(
+            width_mm=762.0,
+            depth_mm=609.6,
+            height_mm=876.3,
+            cab_type="base",
+            adj_shelf=1,
+            fixed_shelf=0,
+            structure="v1",
+        )
+        if p["component"] == "Adjustable Shelf"
+    )
+    assert shelf["width"] == 553.6       # D - 2t - 20
+    assert shelf["length"] == 724.0      # W - 2t - 2mm clearance
+    assert shelf["cut_length"] == 722.0  # W - 2t - 2mm edge band - 2mm clearance
+    assert shelf["cut_width"] == 551.6   # finished width - 2mm edge band
 
 
 def test_wall_vertical_cut_reduction_applies_to_both_structures():

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES, resolve_cabinet_item_rule
 from rules.drawers import IN, SlideUndetermined, drawer_box, get_drawer_rules, select_slide
-from rules.special import SpecialNotReady, decompose_special
+from rules.special import SpecialNotReady, decompose_partial_special, decompose_special
 from rules.special import _doc as _rules_doc
 
 
@@ -271,9 +271,26 @@ def test_opened_codes_reach_the_main_path(code, carcass):
     assert r["cut_policy"] == "allow" and r["carcass"] == carcass
 
 
-@pytest.mark.parametrize("code", ["LSCB33R", "WAC2440R", "WDC2440L", "CSB36", "ESB18"])
+@pytest.mark.parametrize("code", ["WDC2440L", "CSB36", "ESB18"])
 def test_unopened_codes_still_skip_in_main_path(code):
     assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip"
+
+
+@pytest.mark.parametrize("code,carcass", [("WAC2440R", "wall"), ("LSCB33R", "base")])
+def test_l_corner_codes_allow_partial_output(code, carcass):
+    rule = resolve_cabinet_item_rule(code)
+    assert rule["cut_policy"] == "allow"
+    assert rule["carcass"] is None
+
+
+def test_l_corner_partial_output_keeps_confirmed_panels_only():
+    result = decompose_partial_special("WAC2430", 609.6, 304.8, 762.0, structure="v1")
+    assert [p["component"] for p in result["parts"]] == [
+        "Side Panel", "Back Panel - Short", "Back Panel - Long"
+    ]
+    assert result["parts"][1]["width"] == 83.0
+    assert result["parts"][2]["width"] == 286.8
+    assert result["unresolved"]
 
 
 # ── 订单备注防线 ───────────────────────────────────────────────────────────

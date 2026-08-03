@@ -283,8 +283,8 @@ ON CONFLICT (key) DO NOTHING;
 -- Cabinet Item Rules: longest prefix wins. Only standard + allow rows are cut.
 INSERT INTO cabinet_item_rules (prefix, cab_type, cab_shape, cut_policy, skip_reason, sort_order)
 VALUES
-  ('WAC', 'wall', 'special_diagonal_corner', 'skip', 'Corner wall cabinet requires custom BOM', 10),
-  ('WBC', 'wall', 'special_blind_corner', 'skip', 'Blind corner wall cabinet requires custom BOM', 20),
+  ('WAC', 'wall', 'special_diagonal_corner', 'allow', NULL, 10),
+  ('WBC', 'wall', 'special_blind_corner', 'allow', NULL, 20),
   ('WDC', 'wall', 'special_diagonal_corner', 'skip', 'Diagonal corner wall cabinet requires custom BOM', 30),
   ('WES', 'wall', 'special_end_shelf', 'skip', 'Wall end shelf requires custom BOM', 40),
   ('WOS', 'wall', 'special_open_shelf', 'skip', 'Wall open shelf requires custom BOM', 50),
@@ -294,8 +294,8 @@ VALUES
   ('WBF', 'wall', 'standard', 'allow', NULL, 120),
   ('W', 'wall', 'standard', 'allow', NULL, 1000),
   ('CSB', 'base', 'special_corner_sink', 'skip', 'Corner sink base requires custom BOM', 200),
-  ('BCB', 'base', 'special_blind_corner', 'skip', 'Blind corner base requires custom BOM', 210),
-  ('LSCB', 'base', 'special_lazy_susan', 'skip', 'Lazy Susan corner base requires custom BOM', 220),
+  ('BCB', 'base', 'special_blind_corner', 'allow', NULL, 210),
+  ('LSCB', 'base', 'special_lazy_susan', 'allow', NULL, 220),
   ('ESB', 'base', 'special_end_shelf', 'skip', 'Base end shelf requires custom BOM', 230),
   ('OSB', 'base', 'special_open_shelf', 'skip', 'Base open shelf requires custom BOM', 240),
   ('MB', 'base', 'special_microwave', 'skip', 'Base microwave cabinet requires custom BOM', 250),
