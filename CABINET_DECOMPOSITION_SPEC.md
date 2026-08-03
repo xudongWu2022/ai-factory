@@ -24,10 +24,10 @@
 | 踢脚高 | 100.6 | **114.3** | 背板高 `762.0` ×7 = 876.3 − 114.3；`775.7` **零出现** | ✅ **module-2** |
 | 活动层板 cut length | `W−2t−2eb−2` = 722.0 | `W−2t−2eb` = **724.0** | `724.0` ×24；`722.0` **零出现** | ✅ **module-2** |
 
-### 各自要改什么
+### 各自改了什么（均已实装）
 
-- **ai-factory**：`DEFAULT_TOE_KICK_HEIGHT` 不能等于 `STRETCHER_DEPTH`。拉条 100.6 保留，踢脚要独立成 114.3。活动层板的额外 2mm 侧向余量要去掉。
-- **module-2 + weekly-cut-optimizer**：`stretcher_depth` 76.2 → **100.6**。踢脚和活动层板不动。
+- **ai-factory**：踢脚独立成 114.3（不再 = `STRETCHER_DEPTH`），活动层板 2mm 侧向余量删除；另按产线裁决把高柜侧板/背板的踢脚扣减一并移除（仅 base 背板扣）。
+- **module-2 + weekly-cut-optimizer**：`stretcher_depth` 76.2 → **100.6**。
 
 ### 读这类数据的前提
 
@@ -171,7 +171,7 @@ dh = 抽面高查表 × 25.4            抽帮高
 
 抽屉底板不封边，所以不进 `.ban`；锯排版图里也认不出来（无部件名）。嵌槽与槽深的结论仍只有厂家资料支撑，无实物验证。
 
-> **待办**：`drawers.yaml` 的 `box.construction` 要么改成 `front_through`，要么工厂确认 C26224 那批做法是错的。现在文档与产线相反。
+> **已裁决（2026-08-03）**：用户拍板以生产订单为准，`drawers.yaml` 已改 `front_through`，各轨厂家 `side_length_rule` 删除（口径统一 `NL − 2×dt`），`test_all_slides_share_one_construction` + C26224 金样守门。
 
 **底板嵌槽是硬件逼出来的，槽深却只能工厂定。**四家托底轨都要求底板下表面离侧板下沿留 10–13mm，挂钩伸进这个空间从下面抓底板——钉底会让这个距离变 0，挂钩无处安放。但槽深和底板厚滑轨厂不管，AWI 规范明写 `Drawer Construction Technique: As recommended by fabricator`，底板厚只给下限 1/2″。现行暂定槽深 `6.0` / 底板厚 `12.7`，件表带 `provisional` 标记。
 
@@ -187,7 +187,7 @@ dh = 抽面高查表 × 25.4            抽帮高
 
 `2DRB363518T` 和 `2DRB303518T` 的板件只有 SL/SR + B，外加抽屉盒件和抽面。**weekly-cut-optimizer 对**——它的注释「C26224 的 2DRB 实物验证过」属实。
 
-**module-2 要加全抽柜特例**：`door_qty == 0 且 drawer_qty > 0` 时从 base 件表去掉 `bottom` / `stretcher` / `adjustable_shelf`。不加的话一个 3DRB 多出 4 块板。门加抽的柜子不受影响（门那一段需要底板和拉档）。
+**module-2 已加全抽柜特例**（2026-08-03）：`door_qty == 0 且 drawer_qty > 0` 时从 base 件表去掉 `bottom` / `stretcher` / `adjustable_shelf`，与 weekly-cut-optimizer 同位置（`engineer()` 调用处），测试守门。门加抽的柜子不受影响。
 
 ### 2.6 抽面板 · 宽度已定，缝隙有一个确定样本
 
