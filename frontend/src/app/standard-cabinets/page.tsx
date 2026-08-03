@@ -19,6 +19,10 @@ import type { SheetData } from "write-excel-file/browser";
 import { normalizeCabinetItem, resolveCabinetDimensions } from "@/lib/cabinet_catalog";
 import type { CabinetCatalogRecord, CabinetDimensionResolution } from "@/lib/cabinet_catalog";
 import { submitOrder, UploadSettings } from "@/lib/order_actions";
+import {
+  isUnsupportedEmptyInlineStringError,
+  normalizeEmptyInlineStringsForUpload,
+} from "@/lib/xlsx_compat";
 import CutSettingsModal from "@/features/orders/components/CutSettingsModal";
 
 type ResolvedOrderStatus = "ready" | "skip" | "error";
@@ -1006,7 +1010,16 @@ export default function StandardCabinetsPage() {
     setMissingSaveError(null);
 
     try {
-      const sheets = await readXlsxFile(file);
+      let sheets;
+      try {
+        sheets = await readXlsxFile(file);
+      } catch (error) {
+        if (!isUnsupportedEmptyInlineStringError(error)) throw error;
+
+        const compatibleFile = await normalizeEmptyInlineStringsForUpload(file);
+        if (compatibleFile === file) throw error;
+        sheets = await readXlsxFile(compatibleFile);
+      }
       const preCutSheet = sheets.find((sheet) => normalizeHeader(sheet.sheet) === "precutparts");
       const standaloneSheet = sheets.find((sheet) => STANDALONE_BOARD_SHEET_ALIASES.has(normalizeHeader(sheet.sheet)));
       // read-excel-file does not preserve the workbook's sheet order, so the order

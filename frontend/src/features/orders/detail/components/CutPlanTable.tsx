@@ -14,6 +14,7 @@ import {
   flattenCutPlanT1BoardOrder,
   type CuttingLayoutOrder,
 } from "./cuttingLayoutOrder";
+import { buildChainedEndTrimTakes } from "./cutPlanEndTrim";
 
 const PRINT_FONT_STACK = [
   '"PingFang SC"',
@@ -106,6 +107,8 @@ interface CutPlanInputRow {
   key: string;
   rowNo: number | string;
   value: number;
+  /** Width of the short strip that becomes the input for a final end trim. */
+  sourceWidth?: number;
   sizeLabel?: string;
   pieces: number;
   note?: string;
@@ -123,6 +126,8 @@ interface CutPlanStep {
   cutLabel: string;
   rows: CutPlanInputRow[];
   sourceBoardIds?: string[];
+  operationKind?: "end_trim";
+  parentStepKey?: string;
 }
 
 interface CutPlanBlock {
@@ -166,6 +171,14 @@ interface T1CutPlanGroup {
     passCount: number;
     rows: CutPlanInputRow[];
     boardIds: string[];
+    chainedTakes: Array<{
+      key: string;
+      width: number;
+      stackQty: number;
+      passIndex: number;
+      passCount: number;
+      rows: CutPlanInputRow[];
+    }>;
   }>;
 }
 
@@ -209,6 +222,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    summaryQty: "Qty",
 	    ripWidth: "Cut Width",
 	    cutWidth: "Cut Width",
+	    cutSize: "Cut Size",
 	    widthCut: "W",
 	    cutLength: "Cut Length",
 	    lengthCut: "L",
@@ -271,6 +285,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    summaryQty: "数量",
 	    ripWidth: "裁切宽度",
 	    cutWidth: "裁切宽度",
+	    cutSize: "裁切尺寸",
 	    widthCut: "W",
 	    cutLength: "裁切长度",
 	    lengthCut: "L",
@@ -333,6 +348,7 @@ const copy: Record<LocaleKey, Record<string, string>> = {
 	    summaryQty: "Cant.",
 	    ripWidth: "Cortar Ancho",
 	    cutWidth: "Cortar Ancho",
+	    cutSize: "Tamaño de Corte",
 	    widthCut: "W",
 	    cutLength: "Longitud Corte",
 	    lengthCut: "L",
@@ -822,6 +838,7 @@ function rowsForVerticalLongEdgeTrims(
       key: `${keyPrefix}-${rows.size}`,
       rowNo: rows.size + 1,
       value: cutLength,
+      sourceWidth: cutWidth,
       sizeLabel: `${fmt(cutWidth)} mm strip`,
       pieces: 1,
       components: part.component ? [part.component] : [],
@@ -1230,15 +1247,28 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
   // different layouts (the old behaviour) summed their pieces, so a take could look
   // like it packed far more than a 2438.4 mm strip can hold. Strips that share one
   // layout are stacked in machine passes of at most 4.
+  const endTrimStepsByParent = new Map<string, CutPlanStep[]>();
+  for (const block of blocks) {
+    for (const step of block.steps) {
+      if (step.operationKind !== "end_trim" || !step.parentStepKey) continue;
+      const matching = endTrimStepsByParent.get(step.parentStepKey) || [];
+      matching.push(step);
+      endTrimStepsByParent.set(step.parentStepKey, matching);
+    }
+  }
+
   const layoutMap = new Map<string, {
     width: number;
     order: number;
     rows: CutPlanInputRow[];
-    boards: number;
-    boardIds: string[];
+    layers: Array<{
+      boardId?: string;
+      endTrimRows: CutPlanInputRow[];
+    }>;
   }>();
   for (const block of blocks) {
     for (const step of block.steps) {
+      if (step.operationKind === "end_trim") continue;
       if (isPrimaryRipStep(step, lc, isVerticalRip)) continue;
       const width = cutPlanWidthFromTake(step.take);
       if (width === null) continue;
@@ -1249,37 +1279,66 @@ function buildT1CutPlanGroups(blocks: CutPlanBlock[], lc: Record<string, string>
       if (!layout) {
         // Longest cut first within each strip.
         const strippedRows = rows.map((row) => ({ ...row })).sort((x, y) => y.value - x.value);
-        layout = { width, order: layoutMap.size, rows: strippedRows, boards: 0, boardIds: [] };
+        layout = { width, order: layoutMap.size, rows: strippedRows, layers: [] };
         layoutMap.set(key, layout);
       }
-      // step.stackQty strips in this block share this exact layout.
-      layout.boards += Math.max(1, step.stackQty);
-      layout.boardIds.push(...(step.sourceBoardIds || []));
+      // Keep one layer record per physical strip so the short strips produced
+      // by this pass can immediately become the next stacked take.
+      const layerCount = Math.max(1, step.stackQty);
+      const endTrimRows = (endTrimStepsByParent.get(step.key) || [])
+        .flatMap((endTrimStep) => endTrimStep.rows)
+        .filter((row) => !row.isLeftover);
+      for (let layerIndex = 0; layerIndex < layerCount; layerIndex += 1) {
+        layout.layers.push({
+          boardId: step.sourceBoardIds?.[layerIndex],
+          endTrimRows: endTrimRows.map((row) => ({ ...row })),
+        });
+      }
     }
   }
   const groups = Array.from(layoutMap.values())
     .sort((a, b) => a.width - b.width || (b.rows[0]?.value || 0) - (a.rows[0]?.value || 0) || a.order - b.order)
     .map((layout) => {
       // Split the strips sharing this layout into stacking passes of at most 4.
-      const passCount = Math.max(1, Math.ceil(layout.boards / MACHINE_MAX_STACK_QTY));
+      const passCount = Math.max(1, Math.ceil(layout.layers.length / MACHINE_MAX_STACK_QTY));
       const entries: T1CutPlanGroup["entries"] = [];
-      let remaining = layout.boards;
-      let passIdx = 0;
-      while (remaining > 0) {
-        const stackQty = Math.min(MACHINE_MAX_STACK_QTY, remaining);
+      for (let passIdx = 0; passIdx < passCount; passIdx += 1) {
+        const passLayers = layout.layers.slice(
+          passIdx * MACHINE_MAX_STACK_QTY,
+          (passIdx + 1) * MACHINE_MAX_STACK_QTY,
+        );
+        const chainedTakes = buildChainedEndTrimTakes(passLayers.flatMap((layer) => (
+          layer.endTrimRows.map((row) => ({
+            sourceWidth: row.sourceWidth || parseFloat(row.sizeLabel || ""),
+            targetLength: row.value,
+            pieces: row.pieces,
+            components: row.components,
+          }))
+        ))).map((take, takeIndex) => ({
+          key: `take-${numericKey(layout.width)}-${layout.order}-${passIdx}-end-${takeIndex}-${take.key}`,
+          width: take.sourceWidth,
+          stackQty: take.stackQty,
+          passIndex: take.passIndex,
+          passCount: take.passCount,
+          rows: [{
+            key: `take-${numericKey(layout.width)}-${layout.order}-${passIdx}-end-row-${takeIndex}`,
+            rowNo: 1,
+            value: take.targetLength,
+            pieces: 1,
+            components: take.components,
+          }],
+        }));
         entries.push({
           key: `take-${numericKey(layout.width)}-${layout.order}-${passIdx}`,
-          stackQty,
+          stackQty: passLayers.length,
           passIndex: passIdx,
           passCount,
           rows: layout.rows.map((row, ri) => ({ ...row, key: `${row.key}-p${passIdx}-${ri}` })),
-          boardIds: layout.boardIds.slice(
-            passIdx * MACHINE_MAX_STACK_QTY,
-            (passIdx + 1) * MACHINE_MAX_STACK_QTY,
-          ),
+          boardIds: passLayers
+            .map((layer) => layer.boardId)
+            .filter((boardId): boardId is string => !!boardId),
+          chainedTakes,
         });
-        remaining -= stackQty;
-        passIdx += 1;
       }
       return { width: layout.width, entries };
     });
@@ -1433,8 +1492,9 @@ function buildPlanBlocks({
       lengthSourceGroups.forEach((targetGroup) => {
         buildCutSections(targetGroup.boards, mergeStandardPool).forEach((section, sectionIdx) => {
           section.patterns.forEach((pattern, patternIdx) => {
+            const crossCutStepKey = `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`;
             steps.push({
-              key: `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`,
+              key: crossCutStepKey,
               stepNo: stepNo++,
               take: `W-${fmt(targetGroup.width)}`,
               stackQty: capStackQty(pattern.boardCount),
@@ -1443,8 +1503,8 @@ function buildPlanBlocks({
               inputLabel: sheetIsVerticalRip ? lc.cutWidth : lc.cutLength,
               sourceBoardIds: pattern.boards.map((board) => board.board_id),
               rows: sheetIsVerticalRip
-                ? rowsForCutWidths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey)
-                : rowsForCutLengths(pattern, `raw-${sheetIdx}-length-${widthGroup.rowNo}-${targetGroup.rowNo}-${sectionIdx}-${patternIdx}`, targetGroup.width, localeKey),
+                ? rowsForCutWidths(pattern, crossCutStepKey, targetGroup.width, localeKey)
+                : rowsForCutLengths(pattern, crossCutStepKey, targetGroup.width, localeKey),
             });
             if (sheetIsVerticalRip) {
               const endTrimRows = rowsForVerticalLongEdgeTrims(
@@ -1463,6 +1523,8 @@ function buildPlanBlocks({
                   inputLabel: lc.cutLength,
                   sourceBoardIds: pattern.boards.map((board) => board.board_id),
                   rows: endTrimRows,
+                  operationKind: "end_trim",
+                  parentStepKey: crossCutStepKey,
                 });
               }
             }
@@ -2292,7 +2354,11 @@ export function CutPlanTable({
     );
   };
 
-  const renderT1ToT2 = (groups: T1CutPlanGroup[], groupIsVerticalRip = isVerticalRip) => (
+  const renderT1ToT2 = (groups: T1CutPlanGroup[], groupIsVerticalRip = isVerticalRip) => {
+    const hasChainedTakes = groups.some((group) => (
+      group.entries.some((entry) => entry.chainedTakes.length > 0)
+    ));
+    return (
     <div className="border-t border-border/40">
       <div className="overflow-x-auto">
         <table className="w-full table-fixed text-left text-[13px]">
@@ -2305,7 +2371,9 @@ export function CutPlanTable({
           <thead>
             <tr className="border-b border-border/40 bg-black/[0.02]">
               <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{lc.step}</th>
-              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">{crossCutSizeHeader(lc, groupIsVerticalRip)}</th>
+              <th className="px-4 py-2.5 text-center font-semibold text-apple-gray">
+                {hasChainedTakes ? `${lc.cutSize} (mm)` : crossCutSizeHeader(lc, groupIsVerticalRip)}
+              </th>
               <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.stackHint}>{lc.stack}</th>
               <th className="px-4 py-2.5 text-center font-semibold text-apple-gray" title={lc.piecesHint}>{lc.pieces}</th>
             </tr>
@@ -2321,6 +2389,11 @@ export function CutPlanTable({
                       <td />
                       <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">
                         take {fmt(group.width)}
+                        {entry.chainedTakes.length > 0 && (
+                          <span className="ml-2 text-[12px] font-sans font-semibold text-apple-gray">
+                            {lc.cutWidth}
+                          </span>
+                        )}
                         {entry.passCount > 1 && (
                           <span className="ml-2 text-[12px] text-apple-gray">
                             · {formatStackPass(lc, entry.passIndex, entry.passCount)}
@@ -2344,7 +2417,42 @@ export function CutPlanTable({
                       </tr>
                     );
                   });
-                  return [takeRow, ...rows];
+                  const chainedRows = entry.chainedTakes.flatMap((chainedTake) => {
+                    const chainedTakeRow = (
+                      <tr key={`${chainedTake.key}-take`} className="border-b border-border/20 bg-amber-50/50">
+                        <td />
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">
+                          <span className="mr-1 text-amber-700">↳</span>
+                          take {fmt(chainedTake.width)}
+                          <span className="ml-2 text-[12px] font-sans font-semibold text-amber-700">
+                            {lc.cutLength}
+                          </span>
+                          {chainedTake.passCount > 1 && (
+                            <span className="ml-2 text-[12px] font-sans text-apple-gray">
+                              · {formatStackPass(lc, chainedTake.passIndex, chainedTake.passCount)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 text-center font-mono font-semibold text-apple-red">
+                          {chainedTake.stackQty}
+                        </td>
+                        <td />
+                      </tr>
+                    );
+                    const followUpRows = chainedTake.rows.map((row) => {
+                      operationNo += 1;
+                      return (
+                        <tr key={`${chainedTake.key}-${row.key}`} className="border-b border-border/20 last:border-0">
+                          <td className="px-4 py-2.5 text-center font-mono text-apple-gray">{operationNo}</td>
+                          <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{fmt(row.value)}</td>
+                          <td />
+                          <td className="px-4 py-2.5 text-center font-mono font-semibold text-foreground">{row.pieces}</td>
+                        </tr>
+                      );
+                    });
+                    return [chainedTakeRow, ...followUpRows];
+                  });
+                  return [takeRow, ...rows, ...chainedRows];
                 }),
               ];
             })}
@@ -2352,7 +2460,8 @@ export function CutPlanTable({
         </table>
       </div>
     </div>
-  );
+    );
+  };
 
   const unplacedStretchers = (cutResult?.issues?.unmatched_parts || [])
     .map((part) => part as Record<string, unknown>)
