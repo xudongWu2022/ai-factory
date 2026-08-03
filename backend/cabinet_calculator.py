@@ -41,10 +41,14 @@ MIN_BOARD_THICKNESS = 3.0
 MAX_BOARD_THICKNESS = 50.0
 GROOVE_DEPTH = 3.0           # 通槽深度 (each side)
 SHELF_INSET = 20.0           # 活动层板前方内缩
-ADJUSTABLE_SHELF_SIDE_CLEARANCE = 2.0  # 活动层板左右合计安装余量
+# 2026-08-03 由 C26224 电子锯排版图裁决: 活动层板裁切长实物 724.0 = W-2t-2eb
+# (出现 24 次), 加了这 2mm 会得到 722.0 —— 零出现。故置 0。
+ADJUSTABLE_SHELF_SIDE_CLEARANCE = 0.0  # 活动层板左右合计安装余量 (实物无此余量)
 STRETCHER_DEPTH = 100.6      # 拉条深度 (4" − 1mm 封边),同 608.6/303.8 的扣封边规则
-# 踢脚线高度默认跟拉条同高。全厂只认 100.6 这一个 4" 值,不留 101.6。
-DEFAULT_TOE_KICK_HEIGHT = STRETCHER_DEPTH
+# 踢脚线高度 4.5"。曾默认跟拉条同高 (100.6), 2026-08-03 由 C26224 裁决为 114.3:
+# 地柜背板高实物 762.0 = 876.3 - 114.3 (出现 7 次); 按 100.6 会得到 775.7, 零出现。
+# 拉条仍是 100.6 —— 两者本来就不是同一个尺寸。
+DEFAULT_TOE_KICK_HEIGHT = 114.3
 INCHES_TO_MM = 25.4
 WALL_VERTICAL_CUT_REDUCTION = 2.0  # wall side/back panels are cut 2mm short in height
 # Edge-banding allowance: loaded from config/board_config.json
