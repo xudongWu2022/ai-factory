@@ -157,7 +157,6 @@ def test_open_shelf_matches_standard_carcass_exactly():
 @pytest.mark.parametrize("code,why", [
     ("ESB18", "端头斜切"),          # 同族但未开闸
     ("WES1230", "端头斜切"),
-    ("BCB36R", "W 长的边"),         # 同族但未开闸(WBC 已开)
     ("LSCB36", "件表"),
     ("WDC2430", "宽度清单"),
     ("W3012L", "不是特殊柜"),
@@ -183,17 +182,35 @@ def test_wbc_opened_door_height_turned_out_irrelevant():
     既不在面积也不在封边里。原来卡在「门板高度未定义」是把参考量当成了件表。
     """
     fam = _families()["blind"]
-    assert fam["ready"] is True and fam["ready_codes"] == ["WBC"]
+    assert fam["ready"] is True and set(fam["ready_codes"]) == {"WBC", "BCB"}
     parts = decompose_special("WBC2430L", 609.6, 304.8, 762.0, adjustable_shelves=1)
     assert {p["part"] for p in parts} == {"side", "top", "bottom", "back",
                                           "adjustable_shelf"}
     assert not any("filler" in p["part"] for p in parts), "前封板不该进件表"
 
 
-def test_bcb_still_blocked_by_its_own_extra_edge():
-    """BCB 与 WBC 同族但封边比标准地柜多一条 W 长的边(面积却相同) —— 多的是哪块板未知。"""
-    with pytest.raises(SpecialNotReady, match="W 长的边"):
-        decompose_special("BCB30L", 762.0, 609.6, 876.3)
+def test_bcb_opened_by_per_panel_bom():
+    """BCB 2026-08-03 开闸:C26224-S 物料清单有逐块板面积,14/14 吻合标准地柜。
+
+    一字盲柜是直线矩形柜(盲区靠相邻柜遮住,柜体本身不异形),名义面积 = 实际。
+    遗留:封边比标准地柜多一条 W 长的边,是哪块未知 —— 封边不改裁切尺寸,不阻塞。
+    """
+    parts = decompose_special("BCB45L", 1143.0, 609.6, 876.3, adjustable_shelves=1)
+    assert {p["part"] for p in parts} == {"side", "bottom", "back", "stretcher",
+                                          "adjustable_shelf"}
+
+
+@pytest.mark.parametrize("code,why", [
+    # 逐块面积拿到了,但都不足以出料 —— 理由各不相同,写在 missing 里
+    ("LSCB33R", "L 形"),      # L 板整块切还是拼两块,面积说不出
+    ("WAC2440R", "L 形"),
+    ("WDC2440L", "切角"),     # 表里是外接矩形,斜切没建模
+    ("CSB36", "切角"),
+])
+def test_corner_families_stay_blocked_despite_having_areas(code, why):
+    """有逐块面积 ≠ 能出料:非矩形柜的名义面积是外接矩形或形状不定,照它出料会装不上。"""
+    with pytest.raises(SpecialNotReady, match=why):
+        decompose_special(code, 838.2, 609.6, 876.3)
 
 
 def test_reference_formulas_are_not_cut_list():

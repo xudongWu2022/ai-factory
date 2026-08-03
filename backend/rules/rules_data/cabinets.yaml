@@ -304,14 +304,23 @@ special_families:
       front_filler_width: "D + blind_setback + door_gap - 2*eb - door_gap - eb"
       front_filler_edges: one_side
     ready: true
-    ready_codes: [WBC]
-    missing:
-      - "BCB:封边比标准地柜多一条 W 长的边(面积相同),多的是哪块板未知 —— WBC 已于 2026-08-03 开闸"
+    ready_codes: [WBC, BCB]
+    missing: []
+    # BCB 于 2026-08-03 开闸。依据:C26224-S 物料清单「标准柜信息」工作表有**逐块板面积**
+    # (左侧/右侧/顶/底/背/层板)。BCB 14/14 逐块吻合标准地柜:
+    #   侧板 H×D ×2 · 顶 W×3(拉条) · 底 W×D · 背 W×(H−4.5) · 层板 sh×W×D
+    # 一字盲柜是直线矩形柜(盲区靠相邻柜遮住,柜体本身不异形),名义面积 = 实际。
+    # 遗留:BCB 的 edgeBand 比标准地柜多一条 W 长的边(逐块面积里看不出是哪块)。
+    # 封边是修饰工序不改裁切尺寸,故不阻塞出料,但下次问工厂时要带上。
 
   # B. L 型转角柜 — 平面是 L 形,短边为固定切角值,长边随柜宽柜深变化。
   #    LSCB 与 WAC 算法完全相同,只是地柜/吊柜取不同的固定值。
   l_corner:
     label: L型转角柜
+    # 2026-08-03 从 C26224-S 物料清单逐块面积拟合,10/10 吻合(存证,未放行):
+    #   侧板 H×D ×2 · 顶/底 = L 形 W·D+(W−D)·D · **背板 2 块**各 W×(H−4.5) · 层板 W×D
+    #   L 形已确定:外廓 W×W,两条腿深度都是 D (外接正方 900 vs 实际 864,表是形状感知的)
+    # 仍不放行:L 形顶/底板是整块 CNC 切还是拼两块矩形,面积说不出来 -> 板件数不确定。
     codes: [LSCB, WAC]
     carcass: {LSCB: base, WAC: wall}
     box: l_shaped
@@ -327,6 +336,11 @@ special_families:
   # C. 斜角柜 / 五角柜 — 45° 斜切,目前工厂只做一个宽度。
   diagonal:
     label: 斜角柜/五角柜
+    # 2026-08-03 从 C26224-S 物料清单逐块面积拟合(存证,**不可用于出料**):
+    #   顶板 = W×D 正好是**外接矩形** —— 五角形的斜切完全没算进去。
+    #   这张表对 WDC 用的是外接矩形口径,拿它出料会得到矩形板,装不上。
+    #   (对照:同表对 LSCB 用的是真实 L 形面积,说明只有 WDC 这族没建模)
+    # 另:WDC2430R 背板记 1440,同规格 L 版记 720 —— 该行数据有误,别当依据。
     codes: [WDC, CSB]
     carcass: {WDC: wall, CSB: base}         # CSB 是斜角问题,水槽部分按 base
     box: pentagon
@@ -350,6 +364,9 @@ special_families:
     # 结论:开放柜 = 标准箱体去掉门。门是引用件,箱体件表本来就没有 -> 零新几何。
     #
     # WOS/OSB 已开闸;ESB/WES 仍缺端头斜切角度/圆角半径,故本族按码分别处理。
+    # 2026-08-03 补:C26224-S 物料清单逐块面积印证 WOS/OSB = 标准箱体(与 areas.box 一致)。
+    #   WAC 虽不同族,顺带记录:顶板只有 W×3 的条、底板却是 W×D 整块,顶底不对称,
+    #   形状不明 -> WAC 属 l_corner 族,同样未放行。
     codes: [WOS, OSB, ESB, WES]
     carcass: {WOS: wall, OSB: base, ESB: base, WES: wall}
     box: standard
