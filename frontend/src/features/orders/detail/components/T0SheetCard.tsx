@@ -119,9 +119,9 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
     <div className={bare ? "t0-sheet-card space-y-4" : "rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-sm"}>
 
 
-      <div className="flex justify-center pt-1">
-        <div className="w-full max-w-[340px]">
-          <div className="flex flex-wrap items-center justify-center gap-2 mb-2">
+      <div className="cut-plan-sheet-center flex justify-center pt-1">
+        <div className="cut-plan-sheet-inner w-full max-w-[340px]">
+          <div className="cut-plan-sheet-axis-header flex flex-wrap items-center justify-center gap-2 mb-2">
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
             <span className={`text-[10px] font-mono ${textCutPlan ? "text-gray-700" : "text-slate-500"}`}>{horizontalAxisMm} mm</span>
             {cappedT0SheetStack > 1 && !textCutPlan && (
@@ -137,11 +137,11 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
             {!textCutPlan && <div className="h-px bg-slate-200 flex-1" />}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="cut-plan-sheet-body flex items-center gap-2">
             <div
-              className={`relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
+              className={`cut-plan-sheet-canvas relative w-full min-h-[360px] max-h-[520px] rounded-sm border-2 overflow-visible ${textCutPlan ? "border-gray-500 bg-white" : "border-slate-300 bg-slate-50"}`}
               style={{
-                backgroundImage: hasGrain
+                backgroundImage: hasGrain && !textCutPlan
                   ? `repeating-linear-gradient(90deg, rgba(146, 96, 51, 0.20) 0, rgba(146, 96, 51, 0.20) 1px, transparent 1px, transparent 13px), ${wastePattern}`
                   : wastePattern,
                 aspectRatio: sheetAspect,
@@ -181,7 +181,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                     key={`${board.board_id}-${idx}`}
                     data-pattern-no={patternNumbering.byIndex[idx] ?? undefined}
                     onClick={() => onBoardClick(board)}
-                    className="absolute text-left overflow-hidden focus:outline-none focus:ring-2 focus:ring-apple-blue/40"
+                    className="cut-plan-sheet-strip absolute text-left overflow-hidden focus:outline-none focus:ring-2 focus:ring-apple-blue/40"
                     title={`${board.board_id} · ${ripW}mm`}
                     style={{
                       ...(isHorizontalRip ? {
@@ -214,7 +214,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                       return (
                         <React.Fragment key={`${part.part_id}-${partIdx}`}>
                           <div
-                            className="absolute overflow-hidden flex items-center justify-center"
+                            className="cut-plan-sheet-part absolute overflow-hidden flex items-center justify-center"
                             style={{
                               ...(isHorizontalRip ? {
                                 left: `${posPct}%`,
@@ -232,7 +232,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                                 borderRight: `1px solid ${stripColor.border}`,
                               }),
                               backgroundColor: stripColor.bg,
-                              backgroundImage: part.grain_locked
+                              backgroundImage: part.grain_locked && !textCutPlan
                                 ? "repeating-linear-gradient(90deg, rgba(120,78,40,.22) 0, rgba(120,78,40,.22) 1px, transparent 1px, transparent 11px)"
                                 : undefined,
                             }}
@@ -256,7 +256,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                           </div>
                           {fillPct < 99 && (
                             <div
-                              className="absolute"
+                              className="cut-plan-sheet-part-waste absolute"
                               style={{
                                 ...(isHorizontalRip ? {
                                   left: `${posPct}%`,
@@ -279,7 +279,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                     })}
                     {y < partAxisMm && (
                       <div
-                        className="absolute"
+                        className="cut-plan-sheet-residual absolute"
                         style={{
                           ...(isHorizontalRip ? {
                             left: `${clamp((y / partAxisMm) * 100, 0, 100)}%`,
@@ -338,7 +338,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                 return (
                   <div
                     key={`recovered-${rIdx}`}
-                    className={`absolute ${isHorizontalRip ? 'left-0 w-full' : 'top-0 h-full'} flex items-center justify-center ${textCutPlan ? `bg-white ${isHorizontalRip ? 'border-y' : 'border-x'} border-gray-500` : `bg-[#a1f2c6] ${isHorizontalRip ? 'border-y' : 'border-x'} border-emerald-500`}`}
+                    className={`cut-plan-sheet-recovered absolute ${isHorizontalRip ? 'left-0 w-full' : 'top-0 h-full'} flex items-center justify-center ${textCutPlan ? `bg-white ${isHorizontalRip ? 'border-y' : 'border-x'} border-gray-500` : `bg-[#a1f2c6] ${isHorizontalRip ? 'border-y' : 'border-x'} border-emerald-500`}`}
                     title={`${rs.board_type} · ${rs.width}mm`}
                     style={isHorizontalRip ? { top: `${leftPct}%`, height: `${widthPct}%` } : { left: `${leftPct}%`, width: `${widthPct}%` }}
                   >
@@ -352,7 +352,7 @@ export function T0SheetCard({ strips, onBoardClick, recoveredStrips = [], patter
                 );
               })}
             </div>
-            <div className={`flex items-center gap-1 text-[10px] font-mono whitespace-nowrap ${textCutPlan ? "text-gray-700 rotate-90" : "text-slate-500 -rotate-90"} w-6`}>
+            <div className={`cut-plan-sheet-axis-side flex items-center gap-1 text-[10px] font-mono whitespace-nowrap ${textCutPlan ? "text-gray-700 rotate-90" : "text-slate-500 -rotate-90"} w-6`}>
               {!textCutPlan && <span>{verticalAxisMm} mm</span>}
               {textCutPlan && cappedT0SheetStack > 1 && (
                 <span className="rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-red-600 border-2 border-red-500">×{cappedT0SheetStack}</span>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="110" viewBox="0 0 1200 110"
+     role="img" aria-labelledby="s3t"><title id="s3t">Section 03 — Quick start</title>
+  <rect width="1200" height="110" rx="14" fill="#101416" stroke="#1E2427" stroke-width="1.2"/>
+  <rect x="64" y="30" width="4" height="56" rx="2" fill="#E8A33D"/>
+  <text x="88" y="50" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="17" letter-spacing="2" fill="#6E767B">03</text>
+  <text x="88" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="38" font-weight="700" fill="#F2F0EC">QUICK START</text>
+  <text x="1136" y="86" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="19" fill="#838B90">install · configure · run</text>
+</svg>

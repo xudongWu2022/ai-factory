@@ -11,6 +11,12 @@ import { useLanguage } from "@/lib/i18n";
 import { compareT0RipOrder, compareT1StackOrder, strongestStackQty } from "./cutPlanSequence";
 import { sharedRipGroupPrintStyle } from "./cutPlanPrintPagination";
 import {
+  countBladeActionsInGroups,
+  countBladeActionsInRows,
+  countBladeActionsInSteps,
+  countSharedRipBladeActions,
+} from "./cutPlanBladeActions";
+import {
   flattenCutPlanT1BoardOrder,
   type CuttingLayoutOrder,
 } from "./cuttingLayoutOrder";
@@ -34,6 +40,39 @@ const PRINT_FONT_STACK = [
   "Arial",
   "sans-serif",
 ].join(", ");
+
+async function waitForPrintWindowReady(printWindow: Window): Promise<void> {
+  const styleLinks = Array.from(
+    printWindow.document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+  );
+  await Promise.all(styleLinks.map((link) => new Promise<void>((resolve) => {
+    if (link.sheet) {
+      resolve();
+      return;
+    }
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      printWindow.clearTimeout(timeoutId);
+      resolve();
+    };
+    const timeoutId = printWindow.setTimeout(finish, 3000);
+    link.addEventListener("load", finish, { once: true });
+    link.addEventListener("error", finish, { once: true });
+  })));
+
+  if (printWindow.document.fonts) {
+    await Promise.race([
+      printWindow.document.fonts.ready,
+      new Promise<void>((resolve) => printWindow.setTimeout(resolve, 1500)),
+    ]);
+  }
+
+  await new Promise<void>((resolve) => {
+    printWindow.requestAnimationFrame(() => printWindow.requestAnimationFrame(() => resolve()));
+  });
+}
 
 const T0_RAW_LENGTH_MM = 2438.4;
 const T0_RAW_WIDTH_MM = 1219.2;
@@ -188,6 +227,8 @@ const copy: Record<LocaleKey, Record<string, string>> = {
     print: "Print",
     orderNo: "Order No.",
     color: "Color",
+    t0FullPanels: "T0 Full Panels",
+    totalSawCuts: "Total Saw Cuts",
     cabinets: "Cabinets",
     setups: "Machine Setups",
     boards: "Boards",
@@ -251,6 +292,8 @@ const copy: Record<LocaleKey, Record<string, string>> = {
     print: "打印",
     orderNo: "订单号",
     color: "颜色",
+    t0FullPanels: "T0 整板消耗",
+    totalSawCuts: "总动刀数",
     cabinets: "Cabinets",
     setups: "机器设置",
     boards: "板数",
@@ -314,6 +357,8 @@ const copy: Record<LocaleKey, Record<string, string>> = {
     print: "Imprimir",
     orderNo: "No. de Pedido",
     color: "Color",
+    t0FullPanels: "Paneles T0 completos",
+    totalSawCuts: "Cortes totales",
     cabinets: "Cabinets",
     setups: "Configuraciones",
     boards: "Tableros",
@@ -874,6 +919,13 @@ const MACHINE_MAX_STACK_QTY = 4;
 
 function capStackQty(qty: number): number {
   return Math.max(1, Math.min(MACHINE_MAX_STACK_QTY, qty || 1));
+}
+
+function physicalT0SheetCount(sheets: CutPlanT0Sheet[]): number {
+  return sheets.reduce((total, sheet) => {
+    const stackQty = Number(sheet.t0_sheet_stack);
+    return total + (Number.isFinite(stackQty) && stackQty > 0 ? Math.trunc(stackQty) : 1);
+  }, 0);
 }
 
 /** Pile height for 叠切 badges — prefer stack_layers; never exceed max stack.
@@ -1727,6 +1779,7 @@ export function CutPlanTable({
   const isVerticalRip = isVerticalRipResult(cutResult);
   const mergeStandardPool = isStackEfficiencyResult(cutResult);
   const t0Sheets = useMemo<CutPlanT0Sheet[]>(() => resolveCutPlanT0Sheets(boards, cutResult), [boards, cutResult]);
+  const totalT0FullPanels = useMemo(() => physicalT0SheetCount(t0Sheets), [t0Sheets]);
   const planBlocks = useMemo(() => buildPlanBlocks({
     boards,
     cutResult,
@@ -1870,6 +1923,25 @@ export function CutPlanTable({
     [isVerticalRip, lc, planBlocks.stockBlocks]
   );
 
+  const totalSawCuts = useMemo(() => {
+    const sharedRipCuts = countSharedRipBladeActions(
+      normalT0Workflow.grouped.map(({ group }) => group),
+    );
+    const t0Cuts = t0Batches.reduce((total, batch) => (
+      total
+      + countBladeActionsInRows(batch.widthStep?.rows || [])
+      + countBladeActionsInSteps(batch.secondaryWidthSteps)
+      + countBladeActionsInGroups(batch.cutGroups)
+    ), 0);
+    const stockCuts = countBladeActionsInSteps(stockWidthSteps)
+      + countBladeActionsInGroups(stockT1CutGroups);
+    const recoveryCuts = recoveryBlocks.reduce(
+      (total, block) => total + countBladeActionsInSteps(block.steps),
+      0,
+    );
+    return sharedRipCuts + t0Cuts + stockCuts + recoveryCuts;
+  }, [normalT0Workflow.grouped, recoveryBlocks, stockT1CutGroups, stockWidthSteps, t0Batches]);
+
   const layoutPatternNumbering = useMemo(() => ({
     byIndex: Object.fromEntries(boards.map((_, index) => [index, index + 1])),
     byFingerprint: {},
@@ -1890,7 +1962,13 @@ export function CutPlanTable({
     clone.querySelectorAll(".cut-plan-no-print").forEach((el) => el.remove());
 
     const styleSheets = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-      .map((el) => el.cloneNode(true) as HTMLElement);
+      .map((el) => {
+        const clonedStyle = el.cloneNode(true) as HTMLElement;
+        if (el instanceof HTMLLinkElement && clonedStyle instanceof HTMLLinkElement) {
+          clonedStyle.href = el.href;
+        }
+        return clonedStyle;
+      });
 
     pw.document.open();
     pw.document.write(`<!DOCTYPE html><html lang="${locale === "zh" ? "zh-CN" : locale}"><head><meta charset="utf-8"><title>${lc.title} — ${orderLabel}</title></head><body></body></html>`);
@@ -2018,14 +2096,79 @@ export function CutPlanTable({
 	        height: 240px !important;
 	      }
 	      .cut-plan-layout-board {
+	        width: 100% !important;
 	        max-width: 400px !important;
+	        rotate: -90deg !important;
+	        transform-origin: center !important;
 	      }
-	      .cut-plan-layout-board .t0-sheet-card [class~="max-w-[340px]"] {
+	      .cut-plan-sheet-center {
+	        display: flex !important;
+	        justify-content: center !important;
+	        padding-top: 4px !important;
+	      }
+	      .cut-plan-sheet-inner {
+	        width: 100% !important;
 	        max-width: 240px !important;
 	      }
-	      .cut-plan-layout-board .t0-sheet-card [class~="min-h-[360px]"] {
+	      .cut-plan-sheet-axis-header {
+	        display: flex !important;
+	        align-items: center !important;
+	        justify-content: center !important;
+	        gap: 8px !important;
+	        margin-bottom: 8px !important;
+	      }
+	      .cut-plan-sheet-body {
+	        display: flex !important;
+	        align-items: center !important;
+	        gap: 8px !important;
+	      }
+	      .cut-plan-sheet-canvas {
+	        position: relative !important;
+	        width: 100% !important;
 	        min-height: 240px !important;
 	        max-height: 360px !important;
+	        overflow: visible !important;
+	        box-sizing: border-box !important;
+	        border: 2px solid #6b7280 !important;
+	      }
+	      .cut-plan-sheet-strip,
+	      .cut-plan-sheet-part,
+	      .cut-plan-sheet-part-waste,
+	      .cut-plan-sheet-residual,
+	      .cut-plan-sheet-recovered {
+	        position: absolute !important;
+	        box-sizing: border-box !important;
+	      }
+	      .cut-plan-sheet-strip {
+	        overflow: hidden !important;
+	        padding: 0 !important;
+	        margin: 0 !important;
+	        text-align: left !important;
+	        appearance: none !important;
+	      }
+	      .cut-plan-sheet-part,
+	      .cut-plan-sheet-recovered {
+	        display: flex !important;
+	        align-items: center !important;
+	        justify-content: center !important;
+	        overflow: hidden !important;
+	      }
+	      .cut-plan-sheet-part span {
+	        overflow: hidden !important;
+	        padding: 0 4px !important;
+	        font-size: 9px !important;
+	        font-weight: 700 !important;
+	        text-overflow: ellipsis !important;
+	        white-space: nowrap !important;
+	      }
+	      .cut-plan-sheet-axis-side {
+	        display: flex !important;
+	        width: 24px !important;
+	        align-items: center !important;
+	        gap: 4px !important;
+	        white-space: nowrap !important;
+	        font: 10px var(--font-mono) !important;
+	        rotate: 90deg !important;
 	      }
 	      .cut-plan-gap-row td {
 	        height: 5px !important;
@@ -2057,6 +2200,16 @@ export function CutPlanTable({
           overflow: visible !important;
         }
         .print-container { padding: 0; }
+	      .cut-plan-page-number {
+	        position: fixed;
+	        right: 0;
+	        bottom: -10mm;
+	        color: #6b7280;
+	        font: 700 10px ${PRINT_FONT_STACK};
+	      }
+	      .cut-plan-page-number::after {
+	        content: ${pageNumberContent};
+	      }
       }
     `;
     pw.document.head.appendChild(printStyle);
@@ -2066,9 +2219,15 @@ export function CutPlanTable({
     pageContainer.appendChild(clone);
     pw.document.body.appendChild(pageContainer);
 
-    setTimeout(() => {
+    const pageNumber = pw.document.createElement("div");
+    pageNumber.className = "cut-plan-page-number";
+    pageNumber.setAttribute("aria-hidden", "true");
+    pw.document.body.appendChild(pageNumber);
+
+    void waitForPrintWindowReady(pw).then(() => {
+      if (pw.closed) return;
       try { pw.print(); } catch {}
-    }, 1000);
+    });
   };
 
   if (boards.length === 0) {
@@ -2477,6 +2636,12 @@ export function CutPlanTable({
               {lc.color}:
               <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ backgroundColor: getColor(selectedColor).hex_color }} />
               <strong className="text-foreground font-semibold">{colorLabel(getColor(selectedColor), locale)}</strong>
+            </span>
+            <span>
+              {lc.t0FullPanels}: <strong className="text-foreground font-semibold">{totalT0FullPanels}</strong>
+            </span>
+            <span>
+              {lc.totalSawCuts}: <strong className="text-foreground font-semibold">{totalSawCuts}</strong>
             </span>
           </div>
         </div>
