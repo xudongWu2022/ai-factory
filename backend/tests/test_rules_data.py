@@ -28,14 +28,15 @@ def test_item_rules_come_from_yaml_not_hardcode():
 
 
 @pytest.mark.parametrize("code,policy,carcass", [
-    # 2026-08-03 用 module-2 证据改写的 5 条 —— 每条都是生产可见变更
+    # 2026-08-03 逐条对过证据的码
     ("WM3030", "allow", "micro_wall"),    # 电器柜 E 族开闸 (面积核对 124/124)
     ("MB24", "allow", "micro_base"),
-    ("FDRSB24L", "skip", "sink_base"),    # 水槽柜:背板开孔+6"前挡板+无底板,不是标准 base
-    ("1DRSB36", "skip", "sink_base"),
-    ("VSB30", "skip", "sink_base"),
+    # 水槽柜:42/42 面积核对 = 标准地柜(含底板),module-2 的「无底板」停用假设已撤回
+    ("FDRSB24L", "allow", "base"),
+    ("1DRSB36", "allow", "base"),
+    ("VSB30", "allow", "base"),
 ])
-def test_five_codes_rewritten_by_evidence(code, policy, carcass):
+def test_codes_resolved_by_evidence(code, policy, carcass):
     r = resolve_cabinet_item_rule(code)
     assert r["cut_policy"] == policy and r["carcass"] == carcass
 

@@ -24,7 +24,7 @@ code_prefix_to_type:
   B: base
   W: wall
   T: tall
-  S: sink_base
+  S: base          # 水槽柜按标准地柜出料 (2026-08-03 撤回停用)
 
 # Shared dimensions (mm). Values confirmed against the factory Salice item list
 # (C26061, 标准柜信息 area formulas), 2026-06-17.
@@ -205,20 +205,13 @@ cabinets:
       - {part: adjustable_shelf, qty: adjustable_shelves, default: 1}
       - {part: fixed_shelf, qty: fixed_shelves, default: 1}
 
-  # Sink base — DISABLED. The kabi-console docs (C26061 Salice 物料清单 notes) show the
-  # real construction is NOT a simple "base minus bottom": the back is CUT OUT for
-  # plumbing (margins bottom 3" / sides 4-6" / top 8"), plus a 6" front sink filler
-  # panel, a 4" toe-kick, and no bottom. That construction also differs from §17.3
-  # (toe-kick, cut-out back, 15+18mm mix) and the kabi cut rules are themselves 待确认.
-  # Leave disabled until the factory gives sink-base parts in §17.3 terms. The parts
-  # below are a PLACEHOLDER only (never reached while can_auto_decompose is false).
-  sink_base:
-    vr: 0.0
-    can_auto_decompose: false
-    parts:
-      - {part: side, qty: 2}
-      - {part: back, qty: 1}
-      - {part: stretcher, qty: 2}
+  # 水槽柜 — 曾按 kabi-console 的 Salice 物料清单注释 (背板开孔 / 6" 前挡板 / 无底板)
+  # 建成独立的停用类型。2026-08-03 用工厂目录 standard-cabinets.json 的面积口径逐个
+  # 反查 42 个水槽柜代码 (1DRSB×15 / FDRSB×11 / VSB×16),**42/42 全部等于标准地柜
+  # (含底板)**,「地柜去底板」零命中。故撤回该假设:水槽柜按 base 出料。
+  #
+  # 那段注释描述的应是装配工序 (下水开孔多为后道或现场钻),不是下料件表 ——
+  # 与电器柜同理:开孔不改变板件尺寸。sink_base 类型已删除,三个码直接指向 base。
 
 # Real cabinet-code prefix -> carcass type. Longest matching prefix wins, so e.g.
 # WBF -> wall but WBC -> blocked. Drawers/doors don't change the box, so drawer/
@@ -236,10 +229,10 @@ code_families:
   V: base         # vanity drawer base
   VF: base        # floated vanity base
   VFB: base       # vanity door base
-  # sink base (no bottom) — resolves to the disabled sink_base type above
-  FDRSB: sink_base
-  DRSB: sink_base
-  VSB: sink_base  # vanity sink base
+  # 水槽柜 — 2026-08-03 撤回「无底板」假设,按标准 base 出料 (依据见 cabinets.sink_base 注释)
+  FDRSB: base
+  DRSB: base
+  VSB: base       # vanity sink base
   # wall carcass (d~12)
   W: wall         # wall cabinet
   WBF: wall       # wall bi-fold
@@ -270,7 +263,7 @@ blocked_families:
 # ---------------------------------------------------------------------------
 # 特殊柜统一算法 (INERT — 目前无代码读取,blocked_families 仍然照常拦截)
 #
-# 拆不了的柜型 (blocked_families + sink_base 家族) 不需要一柜一套规则。
+# 拆不了的柜型 (blocked_families) 不需要一柜一套规则。
 # 它们全部等于「标准箱体 + 至多三种修饰器」:
 #
 #   decompose_special(code, W, D, H):
@@ -321,14 +314,14 @@ special_families:
   diagonal:
     label: 斜角柜/五角柜
     codes: [WDC, CSB]
-    carcass: {WDC: wall, CSB: sink_base}    # CSB 同时背 sink 族的问题
+    carcass: {WDC: wall, CSB: base}         # CSB 是斜角问题,水槽部分按 base
     box: pentagon
     overrides: []
     formulas: {}
     missing:
       - 支持的宽度清单 (现只做一个尺寸,其他尺寸需 CAD 或勾股定理)
       - 切角尺寸表 / 斜边公式 (formula.py 目前无 sqrt,需先扩)
-      - CSB 另需 sink 族全部缺项
+      - CSB 只差斜角几何 (水槽部分已按 base 解决)
 
   # D. 开放柜 — WOS/OSB 疑似就是标准箱体去掉门(本就不产出),ESB/WES 端头架前端异形。
   open:
@@ -345,20 +338,7 @@ special_families:
   # E. 电器柜 — 已于 2026-07-31 开闸,移出本表。结论:不存在「开孔高度表」,电器开孔
   #    是固定层板之间的空当,不改变任何板件尺寸。124/124 面积核对见 cabinets: 段注释。
 
-  # F. 水槽柜 — 现有 sink_base 类型已停用,原因见上方 sink_base 注释。
-  sink:
-    label: 水槽柜
-    codes: [FDRSB, DRSB, VSB]
-    carcass: {FDRSB: sink_base, DRSB: sink_base, VSB: sink_base}
-    box: standard
-    overrides: [no_bottom, back_cutout]
-    formulas:
-      back_cutout_margins: {bottom: 76.2, side: 101.6, top: 203.2}  # 3" / 4" / 8",待确认
-      front_filler_height: 152.4      # 6",待确认
-      toe_kick_height: 101.6          # 4",待确认
-    missing:
-      - kabi 切割规则本身待确认 (与 §17.3 的 15/18mm 混用口径不一致)
-      - 侧边留边 4-6" 取值不唯一
+  # F. 水槽柜 — 2026-08-03 移出本表:42/42 面积核对证明按标准地柜出料,不是特殊柜。
 
 # ---------------------------------------------------------------------------
 # 订单行分类表 (item_rules) —— 2026-08-03 由 ai-factory 的 DEFAULT_CABINET_ITEM_RULES
@@ -369,12 +349,10 @@ special_families:
 #   code_families    柜体码 -> 哪种箱体 -> 拆成哪些板、各多大
 # carcass 字段把两者接起来;没有 carcass 的行不是柜体。
 #
-# 被证据改写的 5 条 (原 ai-factory 值 -> 现值):
+# 被证据改写的 2 条 (原 ai-factory 值 -> 现值):
 #   WM     skip  -> allow   电器柜 E 族已开闸,124 个电器柜代码面积核对 124/124
 #   MB     skip  -> allow   同上
-#   FDRSB  allow -> skip  ⚠ 水槽柜构造不是「base 去掉底板」:背板要开孔、加 6" 前挡板、
-#   1DRSB  allow -> skip  ⚠ 无底板。按标准 base 出料会出错板 —— 宁可拦住等工厂给件表。
-#   VSB    allow -> skip  ⚠ 这三条会让水槽柜从「出错板」变成「不出板」,是生产可见变更。
+#   (水槽柜 FDRSB/1DRSB/VSB 一度改成 skip,2026-08-03 查证后撤回 —— 见 sink_base 段)
 #
 # prefix 匹配规则不变:最长前缀优先,同长按 sort_order 大者优先。
 # ---------------------------------------------------------------------------
@@ -397,8 +375,8 @@ item_rules:
   - {prefix: MB, cab_type: base, cab_shape: special_microwave, cut_policy: allow, sort_order: 250, carcass: micro_base}
   - {prefix: TCDRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 300, carcass: base}
   - {prefix: TCFDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 310, carcass: base}
-  - {prefix: FDRSB, cab_type: base, cab_shape: standard, cut_policy: skip, sort_order: 320, carcass: sink_base, skip_reason: sink_base 构造未确认(module-2 裁决)}
-  - {prefix: 1DRSB, cab_type: base, cab_shape: standard, cut_policy: skip, sort_order: 330, carcass: sink_base, skip_reason: sink_base 构造未确认(module-2 裁决)}
+  - {prefix: FDRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 320, carcass: base}
+  - {prefix: 1DRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 330, carcass: base}
   - {prefix: 1DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 340, carcass: base}
   - {prefix: 2DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 350, carcass: base}
   - {prefix: 3DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 360, carcass: base}
@@ -408,7 +386,7 @@ item_rules:
   - {prefix: FDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 400, carcass: base}
   - {prefix: SPB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 410, carcass: base}
   - {prefix: VFB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 420, carcass: base}
-  - {prefix: VSB, cab_type: base, cab_shape: standard, cut_policy: skip, sort_order: 430, carcass: sink_base, skip_reason: sink_base 构造未确认(module-2 裁决)}
+  - {prefix: VSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 430, carcass: base}
   - {prefix: VF2D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 440}
   - {prefix: V2D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 450}
   - {prefix: V3D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 460}
