@@ -320,6 +320,35 @@ def normalize_toe_kick_height(value) -> float:
 
 # Accepted spellings of the optional per-row thickness column, already
 # lowercased and stripped of quotes by the callers.
+# 订单备注列。备注里常写覆盖标准配置的指令,且全是中文自由文本 —— 见 has_blocking_note。
+NOTE_COLUMN_ALIASES = frozenset({
+    "备注", "备 注", "note", "notes", "remark", "remarks", "comment", "comments",
+    "说明", "特殊说明", "特殊要求", "special", "special note", "special notes",
+})
+
+
+def has_blocking_note(value) -> str | None:
+    """订单行有非空备注时返回原文,否则 None。
+
+    为什么拦:C26061 那单的备注里藏着三类会让引擎**静默出错板**的指令 ——
+      「有特殊五金不需要固定层板」 -> 层板数与目录不同
+      「修改:29"W,42"H」        -> 柜码是 33x40,实做 29x42,按码查目录会错
+      「底板开灯槽,距前沿 1 1/2",槽宽 19mm」 -> 引擎不知道的后道加工
+    这些都不报错,只是默默出错的板。
+
+    这里**不解析中文**(不可靠),只是拒绝静默通过:把原文抛给人看一眼。
+    """
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    text = str(value).replace("\n", " ").strip()
+    return text or None
+
+
 THICKNESS_COLUMN_ALIASES = frozenset({
     "thickness", "thickness (mm)", "thickness mm", "board thickness",
     "板厚", "厚度", "板材厚度", "板件厚度",
@@ -891,6 +920,8 @@ def process_order(
             col_map["CNC"] = c
         elif cl in THICKNESS_COLUMN_ALIASES:
             col_map["Thickness"] = c
+        elif cl in NOTE_COLUMN_ALIASES:
+            col_map["Note"] = c
 
     has_type_col = "Type" in col_map
     color_alias_map = load_box_colors()
@@ -992,6 +1023,21 @@ def process_order(
             cab_type = str(row[col_map["Type"]]).strip().lower()
         else:
             cab_type = detect_cabinet_type(item)
+
+        # ── 订单备注拦截 ── 有备注就不自动出料,把原文交给人判断。
+        note = has_blocking_note(row.get(col_map.get("Note", ""), "")) if "Note" in col_map else None
+        if note:
+            skipped_items.append({
+                "cab_id": report_cab_id,
+                "item": item,
+                "type": cab_type or "(blank)",
+                "shape": cab_shape,
+                "cut_policy": "note",
+                "matched_prefix": matched_prefix,
+                "row": int(idx) + 2,
+                "reason": f"订单备注需人工确认(备注会改层板数/尺寸/后道加工,引擎无法判断):{note}",
+            })
+            continue
 
         # cut_policy 才是放行开关;cab_shape 只描述外形。
         # 2026-08-03:部分 special_* 外形(开放柜、一字盲柜)已用实物证据确认

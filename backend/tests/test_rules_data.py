@@ -274,3 +274,43 @@ def test_opened_codes_reach_the_main_path(code, carcass):
 @pytest.mark.parametrize("code", ["LSCB33R", "WAC2440R", "WDC2440L", "CSB36", "ESB18"])
 def test_unopened_codes_still_skip_in_main_path(code):
     assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip"
+
+
+# ── 订单备注防线 ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("note,blocked", [
+    ("有特殊五金不需要固定层板", True),      # C26061 实例:层板数与目录不同
+    ('修改：29"W，42"H', True),              # 柜码 33x40 实做 29x42
+    ("底板开灯槽，槽宽19mm", True),          # 引擎不知道的后道加工
+    ("", False), ("   ", False), (None, False),
+])
+def test_order_note_gate(note, blocked):
+    """有备注就不自动出料。不解析中文(不可靠),只是拒绝静默通过。"""
+    from cabinet_calculator import has_blocking_note
+    assert (has_blocking_note(note) is not None) is blocked
+
+
+def test_note_gate_blocks_row_end_to_end(tmp_path):
+    """整链路:带备注的行进 skipped 且原文可见,无备注的行照常出料。"""
+    import pandas as pd
+    from cabinet_calculator import process_order
+
+    def row(no, item, w, h, d, note):
+        return {"Cabinet No.": no, "ABC Item": item, 'W"': w, 'H"': h, 'D"': d,
+                "Qty": 1, "Adjustable Shelf Qty": 1, "Fixed Shelf Qty": 0, "备注": note}
+
+    src = tmp_path / "order.xlsx"
+    pd.DataFrame([
+        row(1, "BCB42L", 42, 34.5, 24, "有特殊五金不需要固定层板"),
+        row(2, "WBC3340R", 33, 40, 12, ""),
+    ]).to_excel(src, index=False)
+    # process_order(include_skipped_items=True) -> (df, breakdown, skipped, cnc, extras)
+    parts_df, _breakdown, skipped, *_ = process_order(
+        str(src), str(tmp_path / "parts.xlsx"), include_skipped_items=True
+    )
+
+    blocked = [s for s in skipped if s["cut_policy"] == "note"]
+    assert len(blocked) == 1 and blocked[0]["item"] == "BCB42L"
+    assert "不需要固定层板" in blocked[0]["reason"], "备注原文必须可见"
+    assert set(parts_df["cab_id"]) == {"WBC3340R"}, "无备注的行应照常出料"
