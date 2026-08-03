@@ -633,6 +633,29 @@ def apply_pre_cut_parts(records: list[dict], specs: list[dict]) -> tuple[list[di
     return [record for record in records if record["part_id"] not in removed_ids], matched, unmatched
 
 
+
+# YAML 件表的 part 名 -> 本模块的 component 名
+_PART_TO_COMPONENT = {
+    "side": "Side Panel", "top": "Top Panel", "bottom": "Bottom Panel",
+    "back": "Back Panel", "stretcher": "Stretcher",
+    "adjustable_shelf": "Adjustable Shelf", "fixed_shelf": "Fixed Shelf",
+}
+
+
+@lru_cache(maxsize=None)
+def carcass_components(carcass: str | None) -> frozenset[str] | None:
+    """该箱体该出哪些板。None = 沿用按 cab_type 的老逻辑(未知箱体不改变行为)。
+
+    全抽柜就是靠这个闸门去掉底板/拉条/层板的:C26224 实物里 2DRB 只有侧板+背板。
+    """
+    if not carcass:
+        return None
+    rule = _rules_document()["cabinets"].get(carcass)
+    if rule is None:
+        return None
+    return frozenset(_PART_TO_COMPONENT[p["part"]] for p in rule["parts"])
+
+
 def calculate_panels(
     width_mm: float,
     depth_mm: float,
@@ -648,6 +671,7 @@ def calculate_panels(
     has_grain: bool = False,
     grain_direction: str = GRAIN_LG,
     grain_overrides: dict[str, str] | None = None,
+    carcass: str | None = None,
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
@@ -667,6 +691,10 @@ def calculate_panels(
     structure = normalize_cabinet_structure(structure)
     toe_kick_height_mm = normalize_toe_kick_height(toe_kick_height_mm)
     grain_overrides = grain_overrides or {}
+    # 箱体件表闸门(rules_data/cabinets.yaml)。None -> 沿用按 cab_type 的老逻辑。
+    allowed = carcass_components(carcass)
+    def wants(component: str) -> bool:
+        return allowed is None or component in allowed
 
     parts = []
     eb = EDGE_BAND_THICKNESS
@@ -687,7 +715,7 @@ def calculate_panels(
     })
 
     # ── Top Panel (顶板) ── wall & tall only; front edge banded
-    if cab_type in ("wall", "tall"):
+    if cab_type in ("wall", "tall") and wants("Top Panel"):
         parts.append({
             "component": "Top Panel",
             "length": r1(W - t * 2),           # W - 2t
@@ -698,14 +726,15 @@ def calculate_panels(
         })
 
     # ── Bottom Panel (底板) ── all types; front edge banded
-    parts.append({
-        "component": "Bottom Panel",
-        "length": r1(W - t * 2),               # W - 2t
-        "width": r1(D - t),                     # D - t
-        "cut_length": r1(W - t * 2),
-        "cut_width": r1(D - t - eb),
-        "qty": 1,
-    })
+    if wants("Bottom Panel"):
+        parts.append({
+            "component": "Bottom Panel",
+            "length": r1(W - t * 2),           # W - 2t
+            "width": r1(D - t),                 # D - t
+            "cut_length": r1(W - t * 2),
+            "cut_width": r1(D - t - eb),
+            "qty": 1,
+        })
 
     # ── Back Panel (背板) ── all types, +6mm for grooves; no banding
     back_width = W if structure == "v1" else W - t * 2 + g * 2
@@ -722,7 +751,7 @@ def calculate_panels(
     })
 
     # ── Stretcher Rails (拉条) ── base only, × 2; no banding
-    if cab_type == "base":
+    if cab_type == "base" and wants("Stretcher"):
         parts.append({
             "component": "Stretcher",
             "length": r1(W - t * 2),           # W - 2t
@@ -733,7 +762,7 @@ def calculate_panels(
         })
 
     # ── Adjustable Shelves (活动层板) ── 20mm inset; all 4 edges banded; 2mm total side clearance
-    if adj_shelf > 0:
+    if adj_shelf > 0 and wants("Adjustable Shelf"):
         parts.append({
             "component": "Adjustable Shelf",
             "length": r1(W - t * 2),           # W - 2t
@@ -744,7 +773,7 @@ def calculate_panels(
         })
 
     # ── Fixed Shelves (固定层板) ── no inset; front edge banded
-    if fixed_shelf > 0:
+    if fixed_shelf > 0 and wants("Fixed Shelf"):
         parts.append({
             "component": "Fixed Shelf",
             "length": r1(W - t * 2),           # W - 2t
@@ -951,20 +980,24 @@ def process_order(
         cut_policy = "allow"
         skip_reason = None
         matched_prefix = None
+        carcass = None
         if item_rule:
             cab_type = item_rule["cab_type"]
             cab_shape = item_rule["cab_shape"]
             cut_policy = item_rule["cut_policy"]
             skip_reason = item_rule.get("skip_reason")
             matched_prefix = item_rule.get("prefix")
+            carcass = item_rule.get("carcass")
         elif has_type_col:
             cab_type = str(row[col_map["Type"]]).strip().lower()
         else:
             cab_type = detect_cabinet_type(item)
 
+        # cut_policy 才是放行开关;cab_shape 只描述外形。
+        # 2026-08-03:部分 special_* 外形(开放柜、一字盲柜)已用实物证据确认
+        # 箱体就是标准件表,它们在 item_rules 里是 allow,不能再被 shape 挡掉。
         if (
             cut_policy != "allow"
-            or cab_shape != "standard"
             or cab_type not in CUTTABLE_CABINET_TYPES
         ):
             skipped_items.append({
@@ -1077,6 +1110,7 @@ def process_order(
                 has_grain=has_grain,
                 grain_direction=row_grain_direction,
                 grain_overrides=grain_overrides,
+                carcass=carcass,
             )
             for panel in panels:
                 if panel["component"] in cnc_components:

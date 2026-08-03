@@ -128,6 +128,18 @@ cabinets:
       - {part: adjustable_shelf, qty: adjustable_shelves, default: 4}
       - {part: fixed_shelf, qty: fixed_shelves, default: 1}
 
+  # 全抽柜 —— 箱体只有侧板 + 背板,无底板/拉条/层板。
+  # C26224 实物 (板件清单-封边ban汇总):2DRB303518T 与 2DRB363518T 两个柜子
+  # 各自只出 SL/SR(侧板) + B(背板),另加 DD(抽面) 与 DF/DH/DL/DR(抽屉盒)。
+  # 底板/拉条/层板零出现 —— 抽屉盒本身承担了这些结构。
+  drawer_base:
+    vr: 0.0
+    tkr: 114.3
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: back, qty: 1}
+
   # --- 电器柜 (E 族) --------------------------------------------------------
   # 板件几何与同规格标准箱体一致。核对方法:kabi-console/config/standard-cabinets.json
   # 的 areas.box 是「2 侧板 + 顶/底板 + 背板 + 横撑 + 每块层板 W×D」的名义面积。用该
@@ -220,8 +232,8 @@ cabinets:
 code_families:
   # base carcass (h~34.5; vanity families run at d~21, depth comes from the order)
   FDB: base       # full-height door base
-  DRB: base       # drawer base (door + drawer + shelf)
-  DB: base        # multi-drawer base
+  DRB: drawer_base   # 全抽柜:箱体只有侧板+背板 (C26224 实物)
+  DB: drawer_base    # 多抽柜,同上
   CDB: base       # cooktop / slide-in base
   TCFDB: base     # trash-can door base
   TCDRB: base     # trash-can drawer base
@@ -400,29 +412,29 @@ special_families:
 # ---------------------------------------------------------------------------
 item_rules:
   - {prefix: WAC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: skip, sort_order: 10, skip_reason: Corner wall cabinet requires custom BOM}
-  - {prefix: WBC, cab_type: wall, cab_shape: special_blind_corner, cut_policy: skip, sort_order: 20, skip_reason: Blind corner wall cabinet requires custom BOM}
+  - {prefix: WBC, cab_type: wall, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 20, carcass: wall}
   - {prefix: WDC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: skip, sort_order: 30, skip_reason: Diagonal corner wall cabinet requires custom BOM}
   - {prefix: WES, cab_type: wall, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 40, skip_reason: Wall end shelf requires custom BOM}
-  - {prefix: WOS, cab_type: wall, cab_shape: special_open_shelf, cut_policy: skip, sort_order: 50, skip_reason: Wall open shelf requires custom BOM}
+  - {prefix: WOS, cab_type: wall, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 50, carcass: wall}
   - {prefix: WM, cab_type: wall, cab_shape: special_microwave, cut_policy: allow, sort_order: 60, carcass: micro_wall}
   - {prefix: RFW, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 100, carcass: fridge_wall}
   - {prefix: WSL, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 110, carcass: wall}
   - {prefix: WBF, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 120, carcass: wall}
   - {prefix: W, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 1000, carcass: wall}
   - {prefix: CSB, cab_type: base, cab_shape: special_corner_sink, cut_policy: skip, sort_order: 200, skip_reason: Corner sink base requires custom BOM}
-  - {prefix: BCB, cab_type: base, cab_shape: special_blind_corner, cut_policy: skip, sort_order: 210, skip_reason: Blind corner base requires custom BOM}
+  - {prefix: BCB, cab_type: base, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 210, carcass: base}
   - {prefix: LSCB, cab_type: base, cab_shape: special_lazy_susan, cut_policy: skip, sort_order: 220, skip_reason: Lazy Susan corner base requires custom BOM}
   - {prefix: ESB, cab_type: base, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 230, skip_reason: Base end shelf requires custom BOM}
-  - {prefix: OSB, cab_type: base, cab_shape: special_open_shelf, cut_policy: skip, sort_order: 240, skip_reason: Base open shelf requires custom BOM}
+  - {prefix: OSB, cab_type: base, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 240, carcass: base}
   - {prefix: MB, cab_type: base, cab_shape: special_microwave, cut_policy: allow, sort_order: 250, carcass: micro_base}
   - {prefix: TCDRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 300, carcass: base}
   - {prefix: TCFDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 310, carcass: base}
   - {prefix: FDRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 320, carcass: base}
   - {prefix: 1DRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 330, carcass: base}
-  - {prefix: 1DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 340, carcass: base}
-  - {prefix: 2DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 350, carcass: base}
-  - {prefix: 3DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 360, carcass: base}
-  - {prefix: 4DB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 370, carcass: base}
+  - {prefix: 1DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 340, carcass: drawer_base}
+  - {prefix: 2DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 350, carcass: drawer_base}
+  - {prefix: 3DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 360, carcass: drawer_base}
+  - {prefix: 4DB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 370, carcass: drawer_base}
   - {prefix: 2CDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 380, carcass: base}
   - {prefix: 1CDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 390, carcass: base}
   - {prefix: FDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 400, carcass: base}

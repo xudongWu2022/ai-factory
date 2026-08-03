@@ -54,9 +54,12 @@ def test_carcass_only_on_real_cabinets():
             assert r.get("carcass") is None, r["prefix"]
 
 
-def test_corner_and_blind_cabinets_stay_blocked():
-    """转角/盲柜用成套机构,不能按直线柜出料。"""
-    for code in ("BCB36R", "WBC2430", "LSCB36", "WAC2430", "WDC2430", "CSB36"):
+def test_corner_cabinets_stay_blocked():
+    """转角/斜角柜几何未定,不能按直线柜出料。
+
+    一字盲柜(BCB/WBC)已于 2026-08-03 开闸 —— 它是直线矩形柜,不在此列。
+    """
+    for code in ("LSCB36", "WAC2430", "WDC2430", "CSB36"):
         assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip", code
 
 
@@ -220,3 +223,54 @@ def test_reference_formulas_are_not_cut_list():
     parts = decompose_special("WBC2430L", 609.6, 304.8, 762.0)
     assert all(p["part"] in {"side", "top", "bottom", "back",
                              "adjustable_shelf", "fixed_shelf"} for p in parts)
+
+
+# ── C3 全抽柜 + 主链路接通 ──────────────────────────────────────────────────
+
+
+def test_drawer_base_has_only_sides_and_back():
+    """C26224 实物:2DRB303518T / 2DRB363518T 各自只出 SL/SR(侧板) + B(背板)。
+    底板/拉条/层板零出现 —— 抽屉盒本身承担了这些结构。"""
+    from cabinet_calculator import calculate_panels
+    parts = calculate_panels(914.4, 609.6, 876.3, "base", adj_shelf=2, fixed_shelf=1,
+                             carcass="drawer_base")
+    assert {p["component"] for p in parts} == {"Side Panel", "Back Panel"}
+
+
+def test_drawer_base_differs_from_plain_base_by_four_components():
+    """同尺寸普通地柜会多出底板/拉条/层板 —— 这正是修复前每个全抽柜多出的板。"""
+    from cabinet_calculator import calculate_panels
+    kw = dict(width_mm=914.4, depth_mm=609.6, height_mm=876.3, cab_type="base",
+              adj_shelf=1, fixed_shelf=0)
+    plain = {p["component"] for p in calculate_panels(**kw, carcass="base")}
+    drawer = {p["component"] for p in calculate_panels(**kw, carcass="drawer_base")}
+    assert plain - drawer == {"Bottom Panel", "Stretcher", "Adjustable Shelf"}
+
+
+def test_unknown_carcass_keeps_legacy_behaviour():
+    """未知/缺省 carcass 不改变行为 —— 老调用方无感。"""
+    from cabinet_calculator import calculate_panels, carcass_components
+    assert carcass_components(None) is None and carcass_components("nope") is None
+    kw = dict(width_mm=914.4, depth_mm=609.6, height_mm=876.3, cab_type="base",
+              adj_shelf=1, fixed_shelf=0)
+    assert calculate_panels(**kw) == calculate_panels(**kw, carcass="nope")
+
+
+@pytest.mark.parametrize("code,carcass", [
+    ("WOS3030", "wall"), ("OSB18", "base"),        # 开放柜
+    ("WBC2430L", "wall"), ("BCB42L", "base"),      # 一字盲柜
+    ("3DRB36T", "drawer_base"),                    # 全抽柜
+])
+def test_opened_codes_reach_the_main_path(code, carcass):
+    """开闸不能只写在 special_families 里 —— 主链路的 item_rules 必须同步放行。
+
+    坑:原来的跳过条件带 `cab_shape != "standard"`,会把 special_* 外形挡掉,
+    即使 cut_policy 已是 allow。cut_policy 才是放行开关,shape 只描述外形。
+    """
+    r = resolve_cabinet_item_rule(code)
+    assert r["cut_policy"] == "allow" and r["carcass"] == carcass
+
+
+@pytest.mark.parametrize("code", ["LSCB33R", "WAC2440R", "WDC2440L", "CSB36", "ESB18"])
+def test_unopened_codes_still_skip_in_main_path(code):
+    assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip"
