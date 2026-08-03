@@ -40,6 +40,9 @@ constants:
   stretcher_depth: 100.6
   door_gap: 3.0        # 门板与前封板之间的缝隙,定值 (拆解规则 §二.1)
   blind_setback: 50.8  # 2" — 一字盲柜门板让位量 (拆解规则 §二.1)
+  sqrt2: 1.4142135623730951
+  door_edge_band: 2.0
+  front_filler_edge_band: 1.0
 
 # Part geometry: finished length/width feed the BOM; cut_* (edge-band allowance
 # removed) feed actual cutting. edges = front | all | none.
@@ -313,10 +316,10 @@ special_families:
     carcass: {BCB: base, WBC: wall}
     box: standard
     overrides: []
-    # 参考量,不进件表 —— 求值器不读 formulas,只按 carcass 出标准箱体
+    # 参考尺寸,不进箱体件表；求值器会计算并挂到柜体摘要
     formulas:
       door_width: "W - D - blind_setback - door_gap"
-      front_filler_width: "D + blind_setback + door_gap - 2*eb - door_gap - eb"
+      front_filler_width: "W - door_width - door_edge_band - door_gap - front_filler_edge_band"
       front_filler_edges: one_side
     ready: true
     ready_codes: [WBC, BCB]
@@ -342,7 +345,7 @@ special_families:
     overrides: []
     formulas:
       leg_short: {LSCB: 225.0, WAC: 83.0}   # 地柜 225mm / 吊柜 83mm,固定值
-      leg_long: "W - D - t"                 # 例 914.4 - 609.6 - 18 = 286.8
+      leg_long: "W - t - fixed_leg / sqrt2"
     partial_ready: true                       # 先出确定的侧板和两块背板
     ready: false
     missing:

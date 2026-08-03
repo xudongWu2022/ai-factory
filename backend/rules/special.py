@@ -46,6 +46,44 @@ def family_for(code: str) -> tuple[str, dict] | tuple[None, None]:
     return (best, best_fam) if best else (None, None)
 
 
+def blind_reference_dimensions(
+    code: str,
+    width_mm: float,
+    depth_mm: float,
+    height_mm: float,
+    *,
+    door_width_mm: float | None = None,
+) -> dict:
+    """Calculate the blind-cabinet door and front-filler reference sizes.
+
+    Doors and fillers remain reference items rather than box parts, but the
+    dimensions are evaluated here so the order summary can expose the same
+    rules used for manual quoting.
+    """
+    name, fam = family_for(code)
+    if name != "blind" or fam is None:
+        raise SpecialNotReady(f"{code} has no blind-cabinet reference rule")
+
+    constants = _doc()["constants"]
+    formulas = fam["formulas"]
+    ns = {
+        "W": width_mm,
+        "D": depth_mm,
+        "H": height_mm,
+        **constants,
+    }
+    calculated_door_width = evaluate(formulas["door_width"], ns)
+    door_width = calculated_door_width if door_width_mm is None else float(door_width_mm)
+    filler_ns = {**ns, "door_width": door_width}
+    front_filler_width = evaluate(formulas["front_filler_width"], filler_ns)
+    return {
+        "door_width": round(door_width, 1),
+        "front_filler_width": round(front_filler_width, 1),
+        "door_width_formula": formulas["door_width"],
+        "front_filler_width_formula": formulas["front_filler_width"],
+    }
+
+
 def _prefix_of(code: str, fam: dict) -> str:
     code = code.upper()
     return max((p for p in fam["codes"] if code.startswith(p)), key=len)
@@ -146,9 +184,12 @@ def decompose_partial_special(
         "D": depth_mm,
         "H": height_mm,
         "t": t,
+        "fixed_leg": short_leg,
+        "sqrt2": float(constants["sqrt2"]),
     })
     side_depth = depth_mm - t if structure == "v1" else depth_mm
-    back_height = height_mm - tkr
+    short_back_height = height_mm
+    long_back_height = height_mm - tkr
 
     parts = [
         {
@@ -165,9 +206,9 @@ def decompose_partial_special(
             "part": "back_short",
             "component": "Back Panel - Short",
             "qty": 1,
-            "length": round(back_height, 1),
+            "length": round(short_back_height, 1),
             "width": round(short_leg, 1),
-            "cut_length": round(back_height - vr, 1),
+            "cut_length": round(short_back_height - vr, 1),
             "cut_width": round(short_leg, 1),
             "edges": "none",
         },
@@ -175,9 +216,9 @@ def decompose_partial_special(
             "part": "back_long",
             "component": "Back Panel - Long",
             "qty": 1,
-            "length": round(back_height, 1),
+            "length": round(long_back_height, 1),
             "width": round(long_leg, 1),
-            "cut_length": round(back_height - vr, 1),
+            "cut_length": round(long_back_height - vr, 1),
             "cut_width": round(long_leg, 1),
             "edges": "none",
         },

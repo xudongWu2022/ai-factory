@@ -1131,6 +1131,15 @@ def process_order(
         # L-shaped special cabinets: emit confirmed side/back panels and keep
         # unresolved L-shaped panels visible instead of silently dropping the row.
         partial_special = None
+        blind_references = None
+        if matched_prefix in {"WBC", "BCB"}:
+            from rules.special import blind_reference_dimensions
+            blind_references = blind_reference_dimensions(
+                item,
+                W_mm,
+                D_mm,
+                H_mm,
+            )
         if matched_prefix in {"WAC", "LSCB"}:
             from rules.special import decompose_partial_special
             partial_special = decompose_partial_special(
@@ -1248,6 +1257,9 @@ def process_order(
                 grain_overrides=grain_overrides,
                 carcass=carcass,
             )
+            if blind_references is not None:
+                for panel in panels:
+                    panel["special_references"] = blind_references
             for panel in panels:
                 if panel["component"] in cnc_components:
                     for _ in range(panel["qty"]):
@@ -1306,6 +1318,8 @@ def process_order(
                 "parts": [],
                 "cnc_parts": [],
             })
+            if p.get("special_references") is not None:
+                cb["special_references"] = p["special_references"]
             cb["count"] += 1
             cb["parts"].append({
                 "part_id": pid,

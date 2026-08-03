@@ -14,7 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES, resolve_cabinet_item_rule
 from rules.drawers import IN, SlideUndetermined, drawer_box, get_drawer_rules, select_slide
-from rules.special import SpecialNotReady, decompose_partial_special, decompose_special
+from rules.special import (
+    SpecialNotReady,
+    blind_reference_dimensions,
+    decompose_partial_special,
+    decompose_special,
+)
 from rules.special import _doc as _rules_doc
 
 
@@ -216,10 +221,13 @@ def test_corner_families_stay_blocked_despite_having_areas(code, why):
         decompose_special(code, 838.2, 609.6, 876.3)
 
 
-def test_reference_formulas_are_not_cut_list():
-    """door_width / front_filler_width 是参考量(供下单订前封板),求值器不读 formulas。"""
+def test_reference_formulas_are_evaluated_but_not_cut_list():
+    """door_width / front_filler_width are exposed as references, not box parts."""
     fam = _families()["blind"]
     assert "door_width" in fam["formulas"]
+    refs = blind_reference_dimensions("WBC2942R", 736.6, 304.8, 1066.8)
+    assert refs["door_width"] == 378.0
+    assert refs["front_filler_width"] == 352.6
     parts = decompose_special("WBC2430L", 609.6, 304.8, 762.0)
     assert all(p["part"] in {"side", "top", "bottom", "back",
                              "adjustable_shelf", "fixed_shelf"} for p in parts)
@@ -289,8 +297,21 @@ def test_l_corner_partial_output_keeps_confirmed_panels_only():
         "Side Panel", "Back Panel - Short", "Back Panel - Long"
     ]
     assert result["parts"][1]["width"] == 83.0
-    assert result["parts"][2]["width"] == 286.8
+    assert result["parts"][2]["width"] == 532.9
     assert result["unresolved"]
+
+
+def test_lscb_long_back_uses_fixed_leg_projection_and_small_back_keeps_full_height():
+    result = decompose_partial_special(
+        "LSCB36L", 914.4, 609.6, 876.3, structure="v1"
+    )
+    short_back = result["parts"][1]
+    long_back = result["parts"][2]
+    assert short_back["length"] == 876.3
+    assert short_back["cut_length"] == 876.3
+    assert long_back["length"] == 762.0
+    assert long_back["cut_length"] == 762.0
+    assert long_back["width"] == 737.3
 
 
 # ── 订单备注防线 ───────────────────────────────────────────────────────────
