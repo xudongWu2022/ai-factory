@@ -28,8 +28,12 @@ or per order row — drawers typically run 15mm):
 
 import os
 import re
-import pandas as pd
+from functools import lru_cache
+from pathlib import Path
 from typing import Literal
+
+import pandas as pd
+import yaml
 
 # ─── Constants (mm) ─────────────────────────────────────
 DEFAULT_BOARD_THICKNESS = 18.0   # 板材厚度默认值 (柜体标准 18mm)
@@ -337,79 +341,37 @@ def normalize_board_thickness(value, default: float | None = DEFAULT_BOARD_THICK
         return default
     return round(thickness, 1)
 
-DEFAULT_CABINET_ITEM_RULES = [
-    # Special wall cabinets: identify them, but do not generate production parts yet.
-    {"prefix": "WAC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Corner wall cabinet requires custom BOM", "sort_order": 10},
-    {"prefix": "WBC", "cab_type": "wall", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner wall cabinet requires custom BOM", "sort_order": 20},
-    {"prefix": "WDC", "cab_type": "wall", "cab_shape": "special_diagonal_corner", "cut_policy": "skip", "skip_reason": "Diagonal corner wall cabinet requires custom BOM", "sort_order": 30},
-    {"prefix": "WES", "cab_type": "wall", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Wall end shelf requires custom BOM", "sort_order": 40},
-    {"prefix": "WOS", "cab_type": "wall", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Wall open shelf requires custom BOM", "sort_order": 50},
-    {"prefix": "WM", "cab_type": "wall", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Wall microwave cabinet requires custom BOM", "sort_order": 60},
-    {"prefix": "RFW", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 100},
-    {"prefix": "WSL", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 110},
-    {"prefix": "WBF", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 120},
-    {"prefix": "W", "cab_type": "wall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 1000},
+# 订单行分类表 —— 单一真相在 rules/rules_data/cabinets.yaml 的 `item_rules`。
+# 2026-08-03 从本文件的硬编码列表迁出:三个引擎各存一份常数已经漂移过一次
+# (拉条深 76.2 vs 100.6),规则改成数据 + 测试守门,避免第二次。
+_RULES_YAML = Path(__file__).parent / "rules" / "rules_data" / "cabinets.yaml"
 
-    # Special base cabinets: identify them, but do not generate production parts yet.
-    {"prefix": "CSB", "cab_type": "base", "cab_shape": "special_corner_sink", "cut_policy": "skip", "skip_reason": "Corner sink base requires custom BOM", "sort_order": 200},
-    {"prefix": "BCB", "cab_type": "base", "cab_shape": "special_blind_corner", "cut_policy": "skip", "skip_reason": "Blind corner base requires custom BOM", "sort_order": 210},
-    {"prefix": "LSCB", "cab_type": "base", "cab_shape": "special_lazy_susan", "cut_policy": "skip", "skip_reason": "Lazy Susan corner base requires custom BOM", "sort_order": 220},
-    {"prefix": "ESB", "cab_type": "base", "cab_shape": "special_end_shelf", "cut_policy": "skip", "skip_reason": "Base end shelf requires custom BOM", "sort_order": 230},
-    {"prefix": "OSB", "cab_type": "base", "cab_shape": "special_open_shelf", "cut_policy": "skip", "skip_reason": "Base open shelf requires custom BOM", "sort_order": 240},
-    {"prefix": "MB", "cab_type": "base", "cab_shape": "special_microwave", "cut_policy": "skip", "skip_reason": "Base microwave cabinet requires custom BOM", "sort_order": 250},
-    {"prefix": "TCDRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 300},
-    {"prefix": "TCFDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 310},
-    {"prefix": "FDRSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 320},
-    {"prefix": "1DRSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 330},
-    {"prefix": "1DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 340},
-    {"prefix": "2DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 350},
-    {"prefix": "3DRB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 360},
-    {"prefix": "4DB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 370},
-    {"prefix": "2CDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 380},
-    {"prefix": "1CDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 390},
-    {"prefix": "FDB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 400},
-    {"prefix": "SPB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 410},
-    {"prefix": "VFB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 420},
-    {"prefix": "VSB", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 430},
-    {"prefix": "VF2D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 440},
-    {"prefix": "V2D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 450},
-    {"prefix": "V3D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 460},
-    {"prefix": "V4D", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 470},
-    {"prefix": "VKD", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 480},
-    {"prefix": "VF", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 490},
-    {"prefix": "V", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 500},
-    {"prefix": "B", "cab_type": "base", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 1000},
 
-    # Standard tall cabinets.
-    {"prefix": "SO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 600},
-    {"prefix": "DO", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 610},
-    {"prefix": "TP", "cab_type": "tall", "cab_shape": "standard", "cut_policy": "allow", "skip_reason": None, "sort_order": 620},
-    # Tall panel items (not cabinet boxes — no depth, no L/R/T suffix).
-    # These longer prefixes take priority over the generic "TP" rule above.
-    {"prefix": "TP1275", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 621},
-    {"prefix": "TP1296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 622},
-    {"prefix": "TP2572", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 623},
-    {"prefix": "TP2584", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 624},
-    {"prefix": "TP2590", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 625},
-    {"prefix": "TP2594", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 626},
-    {"prefix": "TP2596", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 627},
-    {"prefix": "TP25108", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 628},
-    {"prefix": "TP3296", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall panel is not a cabinet box", "sort_order": 629},
+@lru_cache(maxsize=1)
+def _rules_document() -> dict:
+    with _RULES_YAML.open(encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
 
-    # Accessories, fillers, and panels are not cabinet boxes.
-    {"prefix": "FLOATING-SHELF", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Floating shelf is not a cabinet box", "sort_order": 700},
-    {"prefix": "DWP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Decorative panel is not a cabinet box", "sort_order": 710},
-    {"prefix": "RFP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Refrigerator panel is not a cabinet box", "sort_order": 720},
-    {"prefix": "BF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base filler is not a cabinet box", "sort_order": 730},
-    {"prefix": "BP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Base panel is not a cabinet box", "sort_order": 740},
-    {"prefix": "TF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Tall filler is not a cabinet box", "sort_order": 750},
-    {"prefix": "WF", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall filler is not a cabinet box", "sort_order": 760},
-    {"prefix": "WP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Wall panel is not a cabinet box", "sort_order": 770},
-    {"prefix": "VP", "cab_type": "skip", "cab_shape": "filler_panel", "cut_policy": "skip", "skip_reason": "Vanity panel/filler is not a cabinet box", "sort_order": 780},
-    {"prefix": "IP", "cab_type": "skip", "cab_shape": "panel", "cut_policy": "skip", "skip_reason": "Panel item is not a cabinet box", "sort_order": 790},
-    {"prefix": "RT", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Roll out tray is not a cabinet box", "sort_order": 800},
-    {"prefix": "TK", "cab_type": "skip", "cab_shape": "accessory", "cut_policy": "skip", "skip_reason": "Toe kick is not a cabinet box", "sort_order": 810},
-]
+
+def _default_cabinet_item_rules() -> list[dict]:
+    """YAML 的 item_rules 转成本模块历来的 dict 形状 (调用方无感)。"""
+    return [
+        {
+            "prefix": r["prefix"],
+            "cab_type": r["cab_type"],
+            "cab_shape": r["cab_shape"],
+            "cut_policy": r["cut_policy"],
+            "skip_reason": r.get("skip_reason"),
+            "sort_order": r["sort_order"],
+            # carcass: 该码对应哪种箱体 (拆板规则见 cabinets.yaml 的 cabinets 段)。
+            # 非柜体行 (filler/panel/accessory) 没有这个字段。
+            "carcass": r.get("carcass"),
+        }
+        for r in _rules_document()["item_rules"]
+    ]
+
+
+DEFAULT_CABINET_ITEM_RULES = _default_cabinet_item_rules()
 
 
 def _normalize_rule_prefix(value: str) -> str:
@@ -455,6 +417,9 @@ def resolve_cabinet_item_rule(abc_item: str, rules: list[dict] | None = None) ->
                 "cab_shape": str(rule.get("cab_shape", "standard")).strip().lower(),
                 "cut_policy": str(rule.get("cut_policy", "allow")).strip().lower(),
                 "skip_reason": rule.get("skip_reason"),
+                # 该码对应哪种箱体 (cabinets.yaml 的 cabinets 段)。非柜体行为 None。
+                # Supabase 覆盖行没有这一列 -> 也是 None,与迁出前行为一致。
+                "carcass": rule.get("carcass"),
             }
     return None
 

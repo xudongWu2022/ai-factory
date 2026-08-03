@@ -33,8 +33,10 @@ archive/
 failed_orders/
 incoming_orders/
 
-# Temporary test scripts and dumps
+# Temporary test scripts and dumps (仓库根目录的临时脚本,不是测试套件)
 test_*.py
+# 正式测试套件不受上一条影响
+!backend/tests/test_*.py
 fetch_*.py
 dump*.json
 parts_dump.json

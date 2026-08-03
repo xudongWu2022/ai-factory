@@ -1,0 +1,121 @@
+"""规则数据守门 —— 从 module-2 迁入 (2026-08-03,module-2 已废弃)。
+
+这些测试盯的是**规则是否准确**,不是代码是否跑通:
+每一条都把一个常数或一条公式钉在它的出处上 (厂家目录 / C26224 实物 / 知识库裁决)。
+改了 rules_data/*.yaml 里的数而没有新证据,这里会炸。
+"""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES, resolve_cabinet_item_rule
+from rules.drawers import IN, SlideUndetermined, drawer_box, get_drawer_rules, select_slide
+
+RULES = get_drawer_rules()
+
+
+# ── 订单行分类表 ────────────────────────────────────────────────────────────
+
+
+def test_item_rules_come_from_yaml_not_hardcode():
+    """单一真相:表在 cabinets.yaml,不在 .py 里。三引擎常数漂移过一次,别再来。"""
+    assert len(DEFAULT_CABINET_ITEM_RULES) == 62
+    assert all(r.get("sort_order") is not None for r in DEFAULT_CABINET_ITEM_RULES)
+
+
+@pytest.mark.parametrize("code,policy,carcass", [
+    # 2026-08-03 用 module-2 证据改写的 5 条 —— 每条都是生产可见变更
+    ("WM3030", "allow", "micro_wall"),    # 电器柜 E 族开闸 (面积核对 124/124)
+    ("MB24", "allow", "micro_base"),
+    ("FDRSB24L", "skip", "sink_base"),    # 水槽柜:背板开孔+6"前挡板+无底板,不是标准 base
+    ("1DRSB36", "skip", "sink_base"),
+    ("VSB30", "skip", "sink_base"),
+])
+def test_five_codes_rewritten_by_evidence(code, policy, carcass):
+    r = resolve_cabinet_item_rule(code)
+    assert r["cut_policy"] == policy and r["carcass"] == carcass
+
+
+def test_carcass_only_on_real_cabinets():
+    """非柜体行 (filler / panel / accessory) 不该有 carcass。"""
+    for r in DEFAULT_CABINET_ITEM_RULES:
+        if r["cab_type"] == "skip":
+            assert r.get("carcass") is None, r["prefix"]
+
+
+def test_corner_and_blind_cabinets_stay_blocked():
+    """转角/盲柜用成套机构,不能按直线柜出料。"""
+    for code in ("BCB36R", "WBC2430", "LSCB36", "WAC2430", "WDC2430", "CSB36"):
+        assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip", code
+
+
+# ── 抽屉盒 ─────────────────────────────────────────────────────────────────
+
+
+def test_blum_deduction_table_reproduced():
+    """Blum MOVENTO p4 四档扣减表。模型 外宽 = (开口−42) + 2×dt 必须逐档命中。"""
+    for dt, deduct in {16.0: 10.0, 15.0: 12.0, 13.0: 16.0, 12.0: 18.0}.items():
+        opening = 800.0
+        inner = opening - RULES["slides"]["blum_movento"]["inner_clearance"]
+        assert inner + 2 * dt == pytest.approx(opening - deduct)
+
+
+def test_salice_deduction_table_reproduced():
+    """Salice F70 目录 p24 五档表 (比 Blum 多一行 14→14)。15mm→12 正是工厂给的公式。"""
+    for dt, deduct in {16: 10, 15: 12, 14: 14, 13: 16, 12: 18}.items():
+        icw = 800.0
+        inner = icw - RULES["slides"]["salice_f70"]["inner_clearance"]
+        assert inner + 2 * dt == pytest.approx(icw - deduct)
+
+
+def test_construction_is_front_through_per_production_ruling():
+    """2026-08-03 产线裁决:前后板通长,侧板夹中间 —— 与四家厂家目录配图相反,以产线为准。
+
+    C26224 实物 2DRB363518T:前后板 866.4 = OW,侧板 351.0 = 381 − 2×15。
+    """
+    assert RULES["box"]["construction"] == "front_through"
+    box = drawer_box("salice_a7555", 15, 878.4, 15, "A")
+    by = {p["part"]: p for p in box["parts"]}
+    assert by["drawer_front"]["length"] == pytest.approx(866.4, abs=0.1)
+    assert by["drawer_side"]["length"] == pytest.approx(351.0, abs=0.1)
+
+
+def test_face_stacks_fill_the_30in_opening():
+    """每种抽面配置之和 = 30" = 地柜 34.5" − 踢脚 4.5"。加新配置时这里守门。"""
+    for name, stack in RULES["face_stacks"].items():
+        assert sum(stack) == pytest.approx(30.0), name
+
+
+def test_slide_selection_table():
+    """《五金_滑轨选型规则》「已确认的普通柜组合」。"""
+    for w, hinge, slide in [(36, "salice", "salice_f70"), (36, "sh", "salice_f70"),
+                            (30, "salice", "salice_a7555"), (24, "sh", "sh_standard")]:
+        assert select_slide(w, hinge)[0] == slide, (w, hinge)
+
+
+def test_corner_cabinets_refuse_linear_slide():
+    for code in ("BCB36R", "LSCB36", "WAC2430"):
+        with pytest.raises(SlideUndetermined):
+            select_slide(36, "salice", cabinet_code=code)
+
+
+def test_bottom_is_grooved_and_flagged_provisional():
+    """底板必须嵌槽 (四家托底轨都要 10–13mm 离底空间给挂钩);
+    槽深/板厚是暂定值 —— 件表带 provisional,拿到工厂确认前不许当准数用。"""
+    b = RULES["bottom"]
+    assert b["joinery"] == "grooved" and b["provisional"] is True
+    bottom = next(p for p in drawer_box("salice_a7555", 18, 564, 10, "A")["parts"]
+                  if p["part"] == "drawer_bottom")
+    assert bottom["provisional"] is True
+
+
+def test_sh_cabinet_depth_window():
+    """星徽 N3F1Y 规格表 5 行 Min/Max LT 全部 = 标称+19 / 标称+55。"""
+    lo, hi = RULES["slides"]["sh_standard"]["cabinet_depth_offset"]
+    for skl, (mn, mx) in {305: (324, 360), 381: (400, 436), 457: (476, 512),
+                          533: (552, 588), 610: (629, 665)}.items():
+        assert skl + lo == mn and skl + hi == mx, skl
