@@ -14,6 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES, resolve_cabinet_item_rule
 from rules.drawers import IN, SlideUndetermined, drawer_box, get_drawer_rules, select_slide
+from rules.special import SpecialNotReady, decompose_special
+from rules.special import _doc as _rules_doc
+
+
+def _families():
+    return _rules_doc()["special_families"]
 
 RULES = get_drawer_rules()
 
@@ -120,3 +126,51 @@ def test_sh_cabinet_depth_window():
     for skl, (mn, mx) in {305: (324, 360), 381: (400, 436), 457: (476, 512),
                           533: (552, 588), 610: (629, 665)}.items():
         assert skl + lo == mn and skl + hi == mx, skl
+
+
+# ── 特殊柜求值器 (C1) ──────────────────────────────────────────────────────
+
+
+def test_open_shelf_two_questions_answered_by_catalog():
+    """开放柜的两个是非题由工厂目录反查结清,YAML 必须记着结论。
+
+    背板留不留 -> 留 (138/138 areas.box = 含背板)
+    封几边     -> 只封前沿 (138/138 edgeBand.box = 标准柜口径 2H+NW)
+    """
+    fam = _families()["open"]
+    assert fam["ready"] is True and fam["ready_codes"] == ["WOS", "OSB"]
+    parts = decompose_special("WOS0930", 762.0, 304.8, 762.0, adjustable_shelves=2)
+    by = {p["part"]: p for p in parts}
+    assert "back" in by, "开放柜必须有背板"
+    assert by["side"]["edges"] == "front", "侧板只封前沿,不是四边"
+
+
+def test_open_shelf_matches_standard_carcass_exactly():
+    """开放柜 = 标准箱体去掉门。门是引用件 -> 件表应与同规格标准柜逐块相同。"""
+    wos = decompose_special("WOS0930", 762.0, 304.8, 762.0, adjustable_shelves=2)
+    assert {p["part"] for p in wos} == {"side", "top", "bottom", "back", "adjustable_shelf"}
+    osb = decompose_special("OSB18", 457.2, 609.6, 876.3, adjustable_shelves=1)
+    assert {p["part"] for p in osb} == {"side", "bottom", "back", "stretcher",
+                                        "adjustable_shelf"}
+
+
+@pytest.mark.parametrize("code,why", [
+    ("ESB18", "端头斜切"),          # 同族但未开闸
+    ("WES1230", "端头斜切"),
+    ("BCB36R", "门板高"),           # 整族未 ready
+    ("LSCB36", "件表"),
+    ("WDC2430", "宽度清单"),
+    ("W3012L", "不是特殊柜"),
+])
+def test_unready_codes_refuse_to_produce_parts(code, why):
+    """规则没齐就出数等于编数 —— 必须抛异常,且异常信息说清差什么。"""
+    with pytest.raises(SpecialNotReady) as ex:
+        decompose_special(code, 762.0, 304.8, 762.0)
+    assert why in str(ex.value)
+
+
+def test_unknown_override_refuses_rather_than_ignores():
+    """求值器不认识的修饰器要炸,不能静默当没有 —— 静默会出错板。"""
+    from rules.special import _dropped_parts
+    with pytest.raises(SpecialNotReady):
+        _dropped_parts(["no_such_modifier"])

@@ -32,6 +32,8 @@ def collect() -> dict:
         "constants": y["constants"],
         "openable": [k for k, v in y["cabinets"].items() if v["can_auto_decompose"]],
         "code_count": len(covered),
+        "ready_codes": sorted({c for f in fams.values() if f.get("ready")
+                               for c in (f.get("ready_codes") or f["codes"])}),
     }
 
 
@@ -88,6 +90,7 @@ input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .codes{font:600 12.5px var(--mono);color:var(--blue);background:var(--blue-soft);
   border-radius:5px;padding:1px 8px}
 .chip{font-size:11.5px;font-weight:600;border-radius:5px;padding:1px 8px}
+.c-ok{color:var(--ok);background:var(--ok-soft)}
 .c-mid{color:var(--mid);background:var(--mid-soft)}
 .c-bad{color:var(--bad);background:var(--bad-soft)}
 .box{font-size:12.5px;color:var(--muted);margin:0 0 11px}
@@ -137,14 +140,15 @@ function render(){
   const nCodes = DATA.code_count, nMiss = fams.reduce((a,[,f])=>a+f.missing.length,0);
 
   $("tot").innerHTML = [
-    [nCodes,"个码拦着出不了料"],[fams.length,"个族"],
-    [nMiss,"条缺口待补",true],[DATA.openable.length,"种箱体已开闸"]
+    [DATA.ready_codes.length,"个码已开闸"],[nCodes-DATA.ready_codes.length,"个码仍拦着",true],
+    [fams.length,"个族"],[nMiss,"条缺口待补"]
   ].map(([n,t,bad])=>`<div class="stat${bad?" bad":""}"><b>${n}</b><span>${t}</span></div>`).join("");
 
   $("hint").innerHTML = `尺寸只影响下方<b>已确认公式</b>的代入结果；缺口项不受影响。
     默认值 914.4×609.6 = 36″×24″，是 L 型转角柜的实例尺寸。`;
 
   $("fams").innerHTML = fams.map(([key,f])=>{
+    const rc = f.ready_codes || (f.ready ? f.codes : []);
     const rows = [];
     if (key === "blind"){
       rows.push(["门板宽", f.formulas.door_width, f1(evalF(f.formulas.door_width,W,D))]);
@@ -156,12 +160,14 @@ function render(){
         rows.push([`短边（${code}）`, "固定值", f1(v)]);
       rows.push(["长边", f.formulas.leg_long, f1(evalF(f.formulas.leg_long,W,D))]);
     }
+    if (rc.length) rows.unshift(["整箱件表","= 标准箱体去掉门（零新几何）","求值器已接通"]);
     const tbl = rows.length ? `<div class="tablewrap"><table>
       <tr><th>已确认的量</th><th>公式 / 依据</th><th>代入结果 mm</th></tr>
       ${rows.map(r=>`<tr><td>${r[0]}</td><td class="f">${r[1]}</td><td class="v">${r[2]}</td></tr>`).join("")}
       </table></div>` : `<p class="box" style="color:var(--bad)">没有任何已确认的公式，一个尺寸都算不出。</p>`;
 
-    const chip = rows.length ? `<span class="chip c-mid">部分可算</span>`
+    const chip = rc.length ? `<span class="chip c-ok">已开闸 ${rc.join(" · ")}</span>`
+               : rows.length ? `<span class="chip c-mid">部分可算</span>`
                              : `<span class="chip c-bad">零公式</span>`;
     return `<section class="fam">
       <h2>${f.label} <span class="codes">${f.codes.join(" · ")}</span> ${chip}</h2>
@@ -174,10 +180,12 @@ function render(){
     </section>`;
   }).join("");
 
-  $("foot").innerHTML = `<b>为什么全都出不了料：</b>统一算法（箱体 + 修饰器 + 加板三格）躺在 YAML 里，
-    但<b>没有任何代码读它</b>——求值器还没写，${nCodes} 个码全被 <code>blocked_families</code> 拦着。<br>
-    补齐顺序上性价比最高的是<b>开放柜</b>那两个是非题（背板留不留、外露板件封几边），
-    答完几乎零新几何就能开闸 2 个码。`;
+  $("foot").innerHTML = `<b>求值器已接通</b>（<code>backend/rules/special.py</code>）：统一算法
+    （箱体 + 修饰器 + 加板三格）现在真的会出料，但只对已开闸的码 —— 规则没齐就出数等于编数，
+    其余 ${nCodes-DATA.ready_codes.length} 个码一律抛异常并说清差什么。<br>
+    <b>开放柜的两个是非题已由工厂目录反查结清：</b>背板<b>留</b>（138/138 areas.box 含背板）、
+    外露件<b>只封前沿</b>（138/138 edgeBand 与标准柜同口径）。所以开放柜 = 标准箱体去掉门，零新几何。
+    ESB/WES 仍缺端头斜切角度，同族但未开。`;
 }
 ["W","D"].forEach(id=>$(id).addEventListener("input",render));
 render();

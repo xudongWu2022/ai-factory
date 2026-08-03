@@ -1,0 +1,128 @@
+"""特殊柜统一算法求值器 (待办清单 C1)。
+
+cabinets.yaml 的 `special_families` 把六族收敛成一句话:
+
+    特殊柜 = 标准箱体 + 至多三种修饰器
+        box         箱体尺寸怎么取 (standard / l_shaped / pentagon)
+        overrides   改板:去某块板 / 换公式
+        extra_parts 加板:前封板、小背板 ...
+
+本模块把这张表接进代码。**只对 `ready: true` 的族出料** —— 其余族的 `missing`
+非空,出数就是编数,宁可拒绝。
+
+用法::
+
+    parts = decompose_special("WOS0930", W=762.0, D=304.8, H=762.0, adjustable_shelves=2)
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+from rules.formula import evaluate
+
+_RULES = Path(__file__).parent / "rules_data" / "cabinets.yaml"
+
+
+class SpecialNotReady(Exception):
+    """该族还有未决的 missing 项,不许出料。异常信息即差什么。"""
+
+
+@lru_cache(maxsize=1)
+def _doc() -> dict:
+    with _RULES.open(encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def family_for(code: str) -> tuple[str, dict] | tuple[None, None]:
+    """按最长前缀把柜码归族。非特殊柜返回 (None, None)。"""
+    code = (code or "").upper()
+    best, best_fam, best_len = None, None, -1
+    for name, fam in _doc()["special_families"].items():
+        for prefix in fam["codes"]:
+            if code.startswith(prefix) and len(prefix) > best_len:
+                best, best_fam, best_len = name, fam, len(prefix)
+    return (best, best_fam) if best else (None, None)
+
+
+def _prefix_of(code: str, fam: dict) -> str:
+    code = code.upper()
+    return max((p for p in fam["codes"] if code.startswith(p)), key=len)
+
+
+def decompose_special(
+    code: str,
+    width_mm: float,
+    depth_mm: float,
+    height_mm: float,
+    adjustable_shelves: int | None = None,
+    fixed_shelves: int | None = None,
+) -> list[dict]:
+    """一个特殊柜的板件表。尺寸 mm。
+
+    Raises:
+        SpecialNotReady: 该族 missing 非空 (缺规则),或该码不是特殊柜。
+    """
+    name, fam = family_for(code)
+    if fam is None:
+        raise SpecialNotReady(f"{code} 不在 special_families 里,不是特殊柜")
+    if not fam.get("ready"):
+        why = "；".join(fam["missing"]) or "未标记 ready"
+        raise SpecialNotReady(f"{fam['label']}({name}) 规则未齐,不出料 —— 还差:{why}")
+    # 同一族里可以只开一部分码 (开放柜:WOS/OSB 已开,ESB/WES 还缺端头斜切)
+    ready_codes = fam.get("ready_codes")
+    if ready_codes is not None and _prefix_of(code, fam) not in ready_codes:
+        why = "；".join(fam["missing"])
+        raise SpecialNotReady(f"{code} 属于 {fam['label']} 但尚未开闸 —— 还差:{why}")
+
+    doc = _doc()
+    carcass = fam["carcass"][_prefix_of(code, fam)]
+    rule = doc["cabinets"][carcass]
+    if fam["box"] != "standard":
+        # l_shaped / pentagon 的箱体尺寸不是 W×D×H,得先有几何规则
+        raise SpecialNotReady(f"{fam['label']} 的箱体 {fam['box']} 还没有几何规则")
+
+    ns = {
+        "W": width_mm, "D": depth_mm, "H": height_mm,
+        "vr": rule["vr"], "tkr": rule.get("tkr", 0.0), **doc["constants"],
+    }
+    qty_fields = {"adjustable_shelves": adjustable_shelves, "fixed_shelves": fixed_shelves}
+    dropped = _dropped_parts(fam.get("overrides", []))
+
+    parts = []
+    for tp in rule["parts"]:
+        if tp["part"] in dropped:
+            continue
+        qty = tp["qty"] if isinstance(tp["qty"], int) else (
+            qty_fields.get(tp["qty"]) if qty_fields.get(tp["qty"]) is not None
+            else tp.get("default", 0)
+        )
+        if qty <= 0:
+            continue
+        geom = doc["part_catalog"][tp["part"]]
+        parts.append({
+            "part": tp["part"],
+            "qty": qty,
+            "length": round(evaluate(geom["length"], ns), 1),
+            "width": round(evaluate(geom["width"], ns), 1),
+            "cut_length": round(evaluate(geom["cut_length"], ns), 1),
+            "cut_width": round(evaluate(geom["cut_width"], ns), 1),
+            "edges": geom["edges"],
+        })
+    return parts
+
+
+def _dropped_parts(overrides: list[str]) -> set[str]:
+    """修饰器 -> 要去掉的板。门本来就不在箱体件表里,no_door 不去任何板。"""
+    table = {
+        "no_door": set(),      # 门是引用件,箱体件表本来就没有 -> 无需去板
+        "no_back": {"back"},
+        "no_bottom": {"bottom"},
+    }
+    dropped: set[str] = set()
+    for o in overrides:
+        if o not in table:
+            raise SpecialNotReady(f"未知修饰器 {o!r},求值器不认识就不许出料")
+        dropped |= table[o]
+    return dropped

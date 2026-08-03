@@ -292,6 +292,7 @@ special_families:
       # 代入后与 W 无关: (W-door) - eb_door(2) - gap(3) - eb_self(1) = D + 47.8
       front_filler_width: "D + blind_setback + door_gap - 2*eb - door_gap - eb"
       front_filler_edges: one_side      # 只封朝门板那一侧
+    ready: false
     missing:
       - 前封板高度 (= 门板高) — 门板高度规则整体未定义
 
@@ -306,6 +307,7 @@ special_families:
     formulas:
       leg_short: {LSCB: 225.0, WAC: 83.0}   # 地柜 225mm / 吊柜 83mm,固定值
       leg_long: "W - D - t"                 # 例 914.4 - 609.6 - 18 = 286.8
+    ready: false
     missing:
       - 完整件表:侧板数量与各自深度、大小背板各几块、L 形底板/顶板怎么切
       - 门板配置 (单门/双门/转盘开门方向)
@@ -318,6 +320,7 @@ special_families:
     box: pentagon
     overrides: []
     formulas: {}
+    ready: false
     missing:
       - 支持的宽度清单 (现只做一个尺寸,其他尺寸需 CAD 或勾股定理)
       - 切角尺寸表 / 斜边公式 (formula.py 目前无 sqrt,需先扩)
@@ -326,14 +329,24 @@ special_families:
   # D. 开放柜 — WOS/OSB 疑似就是标准箱体去掉门(本就不产出),ESB/WES 端头架前端异形。
   open:
     label: 开放柜
+    # 2026-08-03 两个是非题由工厂目录 standard-cabinets.json 反查结清:
+    #   背板留不留 -> **留**。138/138 (WOS 126 + OSB 12) 的 areas.box 全部等于
+    #                 「标准箱体含背板」,「无背板」零命中。
+    #   外露件封几边 -> **只封前沿,与标准柜相同**。edgeBand.box 口径 2×H + N×W
+    #                 (标准柜 389/389 标定通过) 套到开放柜,138/138 分毫不差 ——
+    #                 四边封边会让数字明显变大,没有。
+    # 结论:开放柜 = 标准箱体去掉门。门是引用件,箱体件表本来就没有 -> 零新几何。
+    #
+    # WOS/OSB 已开闸;ESB/WES 仍缺端头斜切角度/圆角半径,故本族按码分别处理。
     codes: [WOS, OSB, ESB, WES]
     carcass: {WOS: wall, OSB: base, ESB: base, WES: wall}
     box: standard
     overrides: [no_door]
     formulas: {}
+    ready: true                 # 求值器据此放行,仅对下方 ready_codes
+    ready_codes: [WOS, OSB]
     missing:
-      - WOS/OSB:是否保留背板;外露板件是否要四边封边 (确认后即可开闸,几乎零新几何)
-      - ESB/WES:端头斜切角度或圆角半径
+      - ESB/WES:端头斜切角度或圆角半径 (WOS/OSB 已于 2026-08-03 开闸)
 
   # E. 电器柜 — 已于 2026-07-31 开闸,移出本表。结论:不存在「开孔高度表」,电器开孔
   #    是固定层板之间的空当,不改变任何板件尺寸。124/124 面积核对见 cabinets: 段注释。
