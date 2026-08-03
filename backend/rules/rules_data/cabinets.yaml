@@ -283,18 +283,30 @@ special_families:
   #    门板本身不在本模块产出 (§17.1 门板为引用件),但要先算门板宽才能得到前封板宽。
   blind:
     label: 一字盲柜
+    # 2026-08-03 用工厂目录反查,发现原来的阻塞理由站不住:
+    #
+    #   原因:missing 写着「前封板高度 (= 门板高) — 门板高度规则未定义」,整族被拦。
+    #   实测:WBC 60/60 的 areas.box **与 edgeBand.box** 都等于标准吊柜箱体 ——
+    #        前封板既不在面积里也不在封边里,说明它不在本柜的生产范围
+    #        (前封板作为独立订单行走 WF/BF 那类 filler 码)。
+    #   结论:下方 door_width / front_filler_width 是**参考量**(供下单订前封板),
+    #        不是本引擎要切的板。门板高度对 WBC 的下料没有影响 -> WBC 开闸。
+    #
+    #   BCB 例外:14/14 的 edgeBand 比标准地柜**多一条 W 长的边**(面积却相同),
+    #   说明地柜盲柜确实多一块只封前沿的板,是哪块未知 -> BCB 继续拦着。
     codes: [BCB, WBC]
     carcass: {BCB: base, WBC: wall}
-    box: standard                       # 箱体 = W x D x H,不变
+    box: standard
     overrides: []
+    # 参考量,不进件表 —— 求值器不读 formulas,只按 carcass 出标准箱体
     formulas:
       door_width: "W - D - blind_setback - door_gap"
-      # 代入后与 W 无关: (W-door) - eb_door(2) - gap(3) - eb_self(1) = D + 47.8
       front_filler_width: "D + blind_setback + door_gap - 2*eb - door_gap - eb"
-      front_filler_edges: one_side      # 只封朝门板那一侧
-    ready: false
+      front_filler_edges: one_side
+    ready: true
+    ready_codes: [WBC]
     missing:
-      - 前封板高度 (= 门板高) — 门板高度规则整体未定义
+      - "BCB:封边比标准地柜多一条 W 长的边(面积相同),多的是哪块板未知 —— WBC 已于 2026-08-03 开闸"
 
   # B. L 型转角柜 — 平面是 L 形,短边为固定切角值,长边随柜宽柜深变化。
   #    LSCB 与 WAC 算法完全相同,只是地柜/吊柜取不同的固定值。

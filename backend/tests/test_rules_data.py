@@ -157,7 +157,7 @@ def test_open_shelf_matches_standard_carcass_exactly():
 @pytest.mark.parametrize("code,why", [
     ("ESB18", "端头斜切"),          # 同族但未开闸
     ("WES1230", "端头斜切"),
-    ("BCB36R", "门板高"),           # 整族未 ready
+    ("BCB36R", "W 长的边"),         # 同族但未开闸(WBC 已开)
     ("LSCB36", "件表"),
     ("WDC2430", "宽度清单"),
     ("W3012L", "不是特殊柜"),
@@ -174,3 +174,32 @@ def test_unknown_override_refuses_rather_than_ignores():
     from rules.special import _dropped_parts
     with pytest.raises(SpecialNotReady):
         _dropped_parts(["no_such_modifier"])
+
+
+def test_wbc_opened_door_height_turned_out_irrelevant():
+    """WBC 开闸依据:前封板不在本柜生产范围,门板高对下料无影响。
+
+    60/60 的 areas.box **与** edgeBand.box 都等于标准吊柜箱体 —— 前封板
+    既不在面积也不在封边里。原来卡在「门板高度未定义」是把参考量当成了件表。
+    """
+    fam = _families()["blind"]
+    assert fam["ready"] is True and fam["ready_codes"] == ["WBC"]
+    parts = decompose_special("WBC2430L", 609.6, 304.8, 762.0, adjustable_shelves=1)
+    assert {p["part"] for p in parts} == {"side", "top", "bottom", "back",
+                                          "adjustable_shelf"}
+    assert not any("filler" in p["part"] for p in parts), "前封板不该进件表"
+
+
+def test_bcb_still_blocked_by_its_own_extra_edge():
+    """BCB 与 WBC 同族但封边比标准地柜多一条 W 长的边(面积却相同) —— 多的是哪块板未知。"""
+    with pytest.raises(SpecialNotReady, match="W 长的边"):
+        decompose_special("BCB30L", 762.0, 609.6, 876.3)
+
+
+def test_reference_formulas_are_not_cut_list():
+    """door_width / front_filler_width 是参考量(供下单订前封板),求值器不读 formulas。"""
+    fam = _families()["blind"]
+    assert "door_width" in fam["formulas"]
+    parts = decompose_special("WBC2430L", 609.6, 304.8, 762.0)
+    assert all(p["part"] in {"side", "top", "bottom", "back",
+                             "adjustable_shelf", "fixed_shelf"} for p in parts)
