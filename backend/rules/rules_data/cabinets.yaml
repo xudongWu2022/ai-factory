@@ -83,9 +83,9 @@ part_catalog:
     length: "W - 2*t - adjustable_shelf_side_clearance"
     # Front closure consumes one additional panel thickness; leave 2mm total
     # side clearance so the shelf can be installed without binding.
-    width: "D - 2*t - adj_setback"
+    width: "D - t - adj_setback"
     cut_length: "W - 2*t - 2*eb - adjustable_shelf_side_clearance"
-    cut_width: "D - 2*t - adj_setback - 2*eb"
+    cut_width: "D - t - adj_setback - 2*eb"
     edges: all
   fixed_shelf:
     length: "W - 2*t"

@@ -794,9 +794,9 @@ def calculate_panels(
         parts.append({
             "component": "Adjustable Shelf",
             "length": r1(W - t * 2 - ADJUSTABLE_SHELF_SIDE_CLEARANCE), # W - 2t - 2mm clearance
-            "width": r1(D - t * 2 - SHELF_INSET), # D - 2t - 20 (front closure)
+            "width": r1(D - t - SHELF_INSET), # D - t - 20 (one back panel + front closure)
             "cut_length": r1(W - t * 2 - 2 * eb - ADJUSTABLE_SHELF_SIDE_CLEARANCE),
-            "cut_width": r1(D - t * 2 - SHELF_INSET - 2 * eb),
+            "cut_width": r1(D - t - SHELF_INSET - 2 * eb),
             "qty": adj_shelf,
         })
 
