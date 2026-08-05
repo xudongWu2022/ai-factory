@@ -17,6 +17,7 @@ from rules.drawers import IN, SlideUndetermined, drawer_box, get_drawer_rules, s
 from rules.special import (
     SpecialNotReady,
     blind_reference_dimensions,
+    decompose_diagonal_special,
     decompose_partial_special,
     decompose_special,
 )
@@ -64,7 +65,7 @@ def test_corner_cabinets_stay_blocked():
 
     一字盲柜(BCB/WBC)已于 2026-08-03 开闸 —— 它是直线矩形柜,不在此列。
     """
-    for code in ("LSCB36", "WAC2430", "WDC2430", "CSB36"):
+    for code in ("LSCB36", "WAC2430", "CSB36"):
         assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip", code
 
 
@@ -166,7 +167,6 @@ def test_open_shelf_matches_standard_carcass_exactly():
     ("ESB18", "端头斜切"),          # 同族但未开闸
     ("WES1230", "端头斜切"),
     ("LSCB36", "件表"),
-    ("WDC2430", "宽度清单"),
     ("W3012L", "不是特殊柜"),
 ])
 def test_unready_codes_refuse_to_produce_parts(code, why):
@@ -212,7 +212,6 @@ def test_bcb_opened_by_per_panel_bom():
     # 逐块面积拿到了,但都不足以出料 —— 理由各不相同,写在 missing 里
     ("LSCB33R", "L 形"),      # L 板整块切还是拼两块,面积说不出
     ("WAC2440R", "L 形"),
-    ("WDC2440L", "切角"),     # 表里是外接矩形,斜切没建模
     ("CSB36", "切角"),
 ])
 def test_corner_families_stay_blocked_despite_having_areas(code, why):
@@ -279,7 +278,7 @@ def test_opened_codes_reach_the_main_path(code, carcass):
     assert r["cut_policy"] == "allow" and r["carcass"] == carcass
 
 
-@pytest.mark.parametrize("code", ["WDC2440L", "CSB36", "ESB18"])
+@pytest.mark.parametrize("code", ["CSB36", "ESB18"])
 def test_unopened_codes_still_skip_in_main_path(code):
     assert resolve_cabinet_item_rule(code)["cut_policy"] == "skip"
 
@@ -312,6 +311,35 @@ def test_lscb_long_back_uses_fixed_leg_projection_and_small_back_keeps_full_heig
     assert long_back["length"] == 762.0
     assert long_back["cut_length"] == 762.0
     assert long_back["width"] == 737.3
+
+
+def test_l_corner_exposes_lower_notch_measurement_reference():
+    result = decompose_partial_special(
+        "LSCB33R", 838.2, 609.6, 876.3, structure="v1"
+    )
+    assert result["references"] == {
+        "lower_notch_width": 210.6,
+        "lower_notch_formula": "W - D - t",
+    }
+
+
+def test_wdc2430_uses_configured_diagonal_formulas():
+    result = decompose_diagonal_special(
+        "WDC2430R", 609.6, 609.6, 762.0, adjustable_shelves=1
+    )
+    assert result["parts"][0]["cut_width"] == 285.8
+    assert result["parts"][2]["width"] == 532.9
+    assert result["parts"][4]["width"] == 83.0
+    assert result["references"]["diagonal_cut_edge"] == 431.1
+    assert result["references"]["top_bottom_blank"] == {
+        "length": 573.6,
+        "width": 573.6,
+        "shape": "45-degree pentagon",
+        "qty": 2,
+    }
+    assert [p["component"] for p in result["cnc_parts"]] == [
+        "Top Panel", "Bottom Panel", "Adjustable Shelf"
+    ]
 
 
 # ── 订单备注防线 ───────────────────────────────────────────────────────────

@@ -71,6 +71,24 @@ def test_adjustable_shelf_has_front_closure_and_install_clearance():
     assert shelf["cut_width"] == 569.6   # finished width - 2mm edge band
 
 
+def test_blind_cabinet_shelves_consume_an_extra_front_filler_thickness():
+    parts = calculate_panels(
+        width_mm=990.6,
+        depth_mm=609.6,
+        height_mm=876.3,
+        cab_type="base",
+        adj_shelf=1,
+        fixed_shelf=1,
+        structure="v2",
+        front_filler_present=True,
+    )
+    by_component = {p["component"]: p for p in parts}
+    assert by_component["Adjustable Shelf"]["width"] == 553.6
+    assert by_component["Adjustable Shelf"]["cut_width"] == 551.6
+    assert by_component["Fixed Shelf"]["width"] == 573.6
+    assert by_component["Fixed Shelf"]["cut_width"] == 572.6
+
+
 def test_wall_vertical_cut_reduction_applies_to_both_structures():
     for structure in ("v1", "v2"):
         parts = _parts("wall", structure)

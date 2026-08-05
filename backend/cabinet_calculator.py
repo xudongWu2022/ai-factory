@@ -700,6 +700,7 @@ def calculate_panels(
     grain_direction: str = GRAIN_LG,
     grain_overrides: dict[str, str] | None = None,
     carcass: str | None = None,
+    front_filler_present: bool = False,
 ) -> list[dict]:
     """
     Calculate all board pieces for a single cabinet.
@@ -726,6 +727,7 @@ def calculate_panels(
 
     parts = []
     eb = EDGE_BAND_THICKNESS
+    front_filler_thickness = t if front_filler_present else 0.0
     vertical_cut_reduction = WALL_VERTICAL_CUT_REDUCTION if cab_type == "wall" else 0.0
 
     # ── Side Panels (左右侧板) ── always 2; front edge banded
@@ -794,9 +796,9 @@ def calculate_panels(
         parts.append({
             "component": "Adjustable Shelf",
             "length": r1(W - t * 2 - ADJUSTABLE_SHELF_SIDE_CLEARANCE), # W - 2t - 2mm clearance
-            "width": r1(D - t - SHELF_INSET), # D - t - 20 (one back panel + front closure)
+            "width": r1(D - t - SHELF_INSET - front_filler_thickness),
             "cut_length": r1(W - t * 2 - 2 * eb - ADJUSTABLE_SHELF_SIDE_CLEARANCE),
-            "cut_width": r1(D - t - SHELF_INSET - 2 * eb),
+            "cut_width": r1(D - t - SHELF_INSET - front_filler_thickness - 2 * eb),
             "qty": adj_shelf,
         })
 
@@ -805,9 +807,9 @@ def calculate_panels(
         parts.append({
             "component": "Fixed Shelf",
             "length": r1(W - t * 2),           # W - 2t
-            "width": r1(D - t),                 # D - t
+            "width": r1(D - t - front_filler_thickness),
             "cut_length": r1(W - t * 2),
-            "cut_width": r1(D - t - eb),
+            "cut_width": r1(D - t - front_filler_thickness - eb),
             "qty": fixed_shelf,
         })
 
@@ -1149,6 +1151,27 @@ def process_order(
                 H_mm,
                 structure=structure,
             )
+        if matched_prefix == "WDC":
+            from rules.special import SpecialNotReady, decompose_diagonal_special
+            try:
+                partial_special = decompose_diagonal_special(
+                    item,
+                    W_mm,
+                    D_mm,
+                    H_mm,
+                    adjustable_shelves=adj_shelf,
+                )
+            except SpecialNotReady as exc:
+                skipped_items.append({
+                    "cab_id": report_cab_id,
+                    "item": item,
+                    "type": cab_type,
+                    "shape": cab_shape,
+                    "cut_policy": "skip",
+                    "row": int(idx) + 2,
+                    "reason": str(exc),
+                })
+                continue
 
         # ── Per-instance: distinct cab_id + its own panel set ──
         partial_notice_added = False
@@ -1191,6 +1214,7 @@ def process_order(
                         "color": color_key,
                         "thickness": row_thickness,
                     }
+                    panel["special_references"] = partial_special["references"]
                     if has_grain:
                         is_vertical = component == "Side Panel" or component.startswith("Back Panel")
                         resolved_direction = (
@@ -1238,6 +1262,29 @@ def process_order(
                             })
                     else:
                         all_parts.append(panel)
+                for special_cnc in partial_special.get("cnc_parts", []):
+                    for _ in range(special_cnc["qty"]):
+                        cnc_parts.append({
+                            "part_id": f"CNC{len(cnc_parts) + 1:04d}",
+                            "cab_id": inst_cab_id,
+                            "cab_type": cab_type,
+                            "component": special_cnc["component"],
+                            "Height": special_cnc["length"],
+                            "Width": special_cnc["width"],
+                            "cut_length": special_cnc["cut_length"],
+                            "cut_width": special_cnc["cut_width"],
+                            "color": color_key,
+                            "thickness": row_thickness,
+                            "has_grain": has_grain,
+                            "grain_direction": row_grain_direction if has_grain else GRAIN_NONE,
+                            "grain_axis": "length" if has_grain else "none",
+                            "grain_locked": has_grain,
+                            "grain_rotated": False,
+                            "shape": special_cnc["shape"],
+                            "diagonal_cut_leg": special_cnc["diagonal_cut_leg"],
+                            "diagonal_cut_edge": special_cnc["diagonal_cut_edge"],
+                            "reason": "WDC shaped panel routed by CNC; excluded from saw-cut plan",
+                        })
                 continue
 
             panels = calculate_panels(
@@ -1256,6 +1303,7 @@ def process_order(
                 grain_direction=row_grain_direction,
                 grain_overrides=grain_overrides,
                 carcass=carcass,
+                front_filler_present=matched_prefix in {"BCB", "WBC"},
             )
             if blind_references is not None:
                 for panel in panels:
@@ -1462,10 +1510,15 @@ def process_order(
             "parts": [],
             "cnc_parts": [],
         })
-        cb["cnc_parts"].append({k: cnc_part[k] for k in (
+        base_fields = (
             "part_id", "component", "Height", "Width", "cut_length", "cut_width", "color", "thickness",
             "has_grain", "grain_direction", "grain_axis", "grain_locked", "grain_rotated"
-        )})
+        )
+        optional_fields = ("shape", "diagonal_cut_leg", "diagonal_cut_edge", "reason")
+        cb["cnc_parts"].append({
+            **{k: cnc_part[k] for k in base_fields},
+            **{k: cnc_part[k] for k in optional_fields if k in cnc_part},
+        })
 
     result_df = pd.DataFrame(records, columns=[
         "part_id", "cab_id", "cab_type", "component", "Height", "Width",

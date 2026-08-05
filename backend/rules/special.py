@@ -187,6 +187,12 @@ def decompose_partial_special(
         "fixed_leg": short_leg,
         "sqrt2": float(constants["sqrt2"]),
     })
+    lower_notch_width = evaluate(fam["formulas"]["lower_notch"], {
+        "W": width_mm,
+        "D": depth_mm,
+        "H": height_mm,
+        "t": t,
+    })
     side_depth = depth_mm - t if structure == "v1" else depth_mm
     short_back_height = height_mm
     long_back_height = height_mm - tkr
@@ -228,9 +234,152 @@ def decompose_partial_special(
         "prefix": prefix,
         "carcass": carcass_name,
         "parts": parts,
+        "references": {
+            "lower_notch_width": round(lower_notch_width, 1),
+            "lower_notch_formula": fam["formulas"]["lower_notch"],
+        },
         "unresolved": [
             "L-shaped top and bottom panel geometry is not resolved; do not cut as rectangles",
-            "Adjustable shelf / turntable geometry and the lower-right cut remain unresolved",
+            "Adjustable shelf / turntable geometry and the lower-right cut remain unresolved; use lower_notch_width as the measurement reference",
+        ],
+    }
+
+
+def decompose_diagonal_special(
+    code: str,
+    width_mm: float,
+    depth_mm: float,
+    height_mm: float,
+    *,
+    adjustable_shelves: int = 0,
+) -> dict:
+    """Return confirmed WDC panels and shaped-blank references.
+
+    The factory-confirmed WDC size is 24 x 30 x 24.  Top, bottom, and
+    adjustable shelves are reported as pentagon blanks rather than ordinary
+    rectangular saw parts because their 45-degree cut is a shaped operation.
+    """
+    name, fam = family_for(code)
+    if name != "diagonal" or fam is None or _prefix_of(code, fam) != "WDC":
+        raise SpecialNotReady(f"{code} has no confirmed WDC diagonal rule")
+
+    doc = _doc()
+    prefix = _prefix_of(code, fam)
+    supported = fam.get("supported_dimensions", {}).get(prefix)
+    if supported:
+        actual = {"W": width_mm, "H": height_mm, "D": depth_mm}
+        if any(abs(actual[key] - float(supported[key])) > 0.1 for key in actual):
+            raise SpecialNotReady(
+                f"{code} dimensions are outside the confirmed WDC size; use CAD or measurement"
+            )
+
+    rule = doc["cabinets"][fam["carcass"][prefix]]
+    ns = {
+        "W": width_mm,
+        "D": depth_mm,
+        "H": height_mm,
+        "vr": rule["vr"],
+        **doc["constants"],
+    }
+    formulas = fam["formulas"]
+
+    def value(key: str) -> float:
+        return round(evaluate(formulas[key], ns), 1)
+
+    side_length = value("side_length")
+    side_width = value("side_width")
+    side_cut_length = value("side_cut_length")
+    side_cut_width = value("side_cut_width")
+    back_length = value("back_length")
+    back_cut_length = value("back_cut_length")
+    back_width = value("back_width")
+    small_back_length = value("small_back_length")
+    small_back_cut_length = value("small_back_cut_length")
+    small_back_width = value("small_back_width")
+
+    parts = []
+    for part, component in (("side_left", "Side Panel - Left"), ("side_right", "Side Panel - Right")):
+        parts.append({
+            "part": part,
+            "component": component,
+            "qty": 1,
+            "length": side_length,
+            "width": side_width,
+            "cut_length": side_cut_length,
+            "cut_width": side_cut_width,
+            "edges": "front",
+        })
+    for part, component in (("back_left", "Back Panel - Left"), ("back_right", "Back Panel - Right")):
+        parts.append({
+            "part": part,
+            "component": component,
+            "qty": 1,
+            "length": back_length,
+            "width": back_width,
+            "cut_length": back_cut_length,
+            "cut_width": back_width,
+            "edges": "none",
+        })
+    parts.append({
+        "part": "back_small",
+        "component": "Back Panel - Small",
+        "qty": 1,
+        "length": small_back_length,
+        "width": small_back_width,
+        "cut_length": small_back_cut_length,
+        "cut_width": small_back_width,
+        "edges": "none",
+    })
+
+    blank_length = value("top_bottom_length")
+    blank_width = value("top_bottom_width")
+    diagonal_cut_leg = round(float(doc["constants"]["wall_diagonal_cut"]), 1)
+    diagonal_cut_edge = value("diagonal_cut_edge")
+    cnc_parts = []
+    for component, qty in (
+        ("Top Panel", 1),
+        ("Bottom Panel", 1),
+        ("Adjustable Shelf", max(int(adjustable_shelves), 0)),
+    ):
+        if qty <= 0:
+            continue
+        cnc_parts.append({
+            "component": component,
+            "qty": qty,
+            "length": blank_length,
+            "width": blank_width,
+            "cut_length": blank_length,
+            "cut_width": blank_width,
+            "shape": "45-degree pentagon",
+            "diagonal_cut_leg": diagonal_cut_leg,
+            "diagonal_cut_edge": diagonal_cut_edge,
+        })
+    return {
+        "family": name,
+        "prefix": prefix,
+        "carcass": fam["carcass"][prefix],
+        "parts": parts,
+        "cnc_parts": cnc_parts,
+        "references": {
+            "diagonal_cut_leg": diagonal_cut_leg,
+            "diagonal_cut_edge": diagonal_cut_edge,
+            "top_bottom_blank": {
+                "length": blank_length,
+                "width": blank_width,
+                "shape": "45-degree pentagon",
+                "qty": 2,
+            },
+            "adjustable_shelf_blank": {
+                "length": blank_length,
+                "width": blank_width,
+                "shape": "45-degree pentagon",
+                "qty": adjustable_shelves,
+            },
+            "door_reference_width": value("diagonal_cut_edge"),
+        },
+        "unresolved": [
+            "Top/bottom and adjustable shelf need the 45-degree cut, not rectangular saw placement",
+            "Other WDC sizes require CAD or field measurement confirmation",
         ],
     }
 

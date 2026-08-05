@@ -43,6 +43,8 @@ constants:
   sqrt2: 1.4142135623730951
   door_edge_band: 2.0
   front_filler_edge_band: 1.0
+  wall_diagonal_cut: 304.8       # WDC fixed cut: 12in
+  wall_diagonal_fixed_leg: 83.0  # wall-cabinet fixed small-back/corner leg
 
 # Part geometry: finished length/width feed the BOM; cut_* (edge-band allowance
 # removed) feed actual cutting. edges = front | all | none.
@@ -346,6 +348,7 @@ special_families:
     formulas:
       leg_short: {LSCB: 225.0, WAC: 83.0}   # 地柜 225mm / 吊柜 83mm,固定值
       leg_long: "W - t - fixed_leg / sqrt2"
+      lower_notch: "W - D - t"              # 底部缺口参考宽度，先记录供实测
     partial_ready: true                       # 先出确定的侧板和两块背板
     ready: false
     missing:
@@ -364,8 +367,24 @@ special_families:
     carcass: {WDC: wall, CSB: base}         # CSB 是斜角问题,水槽部分按 base
     box: pentagon
     overrides: []
-    formulas: {}
-    ready: false
+    formulas:
+      side_length: "H"
+      side_width: "D - wall_diagonal_cut - t"
+      side_cut_length: "H - vr"
+      side_cut_width: "D - wall_diagonal_cut - t - eb"
+      top_bottom_length: "W - 2*t"
+      top_bottom_width: "D - 2*t"
+      back_length: "H"
+      back_cut_length: "H - vr"
+      back_width: "W - t - wall_diagonal_fixed_leg / sqrt2"
+      small_back_length: "H"
+      small_back_cut_length: "H - vr"
+      small_back_width: "wall_diagonal_fixed_leg"
+      diagonal_cut_edge: "wall_diagonal_cut * sqrt2"
+    supported_dimensions:
+      WDC: {W: 609.6, H: 762.0, D: 609.6}
+    ready: true
+    ready_codes: [WDC]
     missing:
       - 支持的宽度清单 (现只做一个尺寸,其他尺寸需 CAD 或勾股定理)
       - 切角尺寸表 / 斜边公式 (formula.py 目前无 sqrt,需先扩)
@@ -420,7 +439,7 @@ special_families:
 item_rules:
   - {prefix: WAC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: allow, sort_order: 10}
   - {prefix: WBC, cab_type: wall, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 20, carcass: wall}
-  - {prefix: WDC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: skip, sort_order: 30, skip_reason: Diagonal corner wall cabinet requires custom BOM}
+  - {prefix: WDC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: allow, sort_order: 30, carcass: wall}
   - {prefix: WES, cab_type: wall, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 40, skip_reason: Wall end shelf requires custom BOM}
   - {prefix: WOS, cab_type: wall, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 50, carcass: wall}
   - {prefix: WM, cab_type: wall, cab_shape: special_microwave, cut_policy: allow, sort_order: 60, carcass: micro_wall}
