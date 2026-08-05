@@ -11,6 +11,7 @@ export interface BoxColor {
   name_zh: string;
   name_es: string;
   hex_color: string;
+  has_grain: boolean;
   sort_order: number;
   is_active: boolean;
 }
@@ -22,6 +23,7 @@ const FALLBACK_COLORS: BoxColor[] = [
     name_zh: "白桦木胶合板",
     name_es: "Contrachapado de Abedul Blanco",
     hex_color: "#F5DEB3",
+    has_grain: false,
     sort_order: 1,
     is_active: true,
   },
@@ -31,6 +33,7 @@ const FALLBACK_COLORS: BoxColor[] = [
     name_zh: "白色三聚氰胺板",
     name_es: "Melamina Blanca",
     hex_color: "#FAFAFA",
+    has_grain: false,
     sort_order: 2,
     is_active: true,
   },
@@ -49,7 +52,10 @@ export async function fetchBoxColors(includeInactive = false): Promise<BoxColor[
   if (error || !data) {
     return FALLBACK_COLORS;
   }
-  colorCache = data as BoxColor[];
+  colorCache = (data as Array<Partial<BoxColor> & Pick<BoxColor, "key">>).map((row) => ({
+    ...row,
+    has_grain: row.has_grain ?? !["WhiteBirch", "WhiteMelamine"].includes(row.key),
+  })) as BoxColor[];
   return colorCache;
 }
 

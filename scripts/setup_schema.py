@@ -16,10 +16,13 @@ from cabinet_calculator import DEFAULT_CABINET_ITEM_RULES
 SCHEMA_SQL_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "backend", "config", "schema.sql"
 )
+MIGRATIONS_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "backend", "config", "migrations"
+)
 
 SEED_BOX_COLORS = [
-    {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "sort_order": 1},
-    {"key": "WhiteMelamine", "name_en": "White Melamine Plywood", "name_zh": "白色三聚氰胺板",   "name_es": "Melamina Blanca",                 "hex_color": "#FAFAFA", "sort_order": 2},
+    {"key": "WhiteBirch",    "name_en": "White Birch Plywood",    "name_zh": "白桦木胶合板",     "name_es": "Contrachapado de Abedul Blanco", "hex_color": "#F5DEB3", "has_grain": False, "sort_order": 1},
+    {"key": "WhiteMelamine", "name_en": "White Melamine Plywood", "name_zh": "白色三聚氰胺板",   "name_es": "Melamina Blanca",                 "hex_color": "#FAFAFA", "has_grain": False, "sort_order": 2},
 ]
 
 SEED_MATERIAL_OPTIONS = [
@@ -45,6 +48,8 @@ SEED_BOARD_SPECS = [
     {"board_type": "T0-1219.2x2438.4", "level": "T0", "name": "T0 Full Sheet", "width": 1219.2, "height": 2438.4, "thickness": 18, "is_raw": True, "is_recoverable": False, "sort_order": 0},
     {"board_type": "T1-303.8x2438.4", "level": "T1", "name": "T1 Recovered 303.8mm", "width": 303.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 10},
     {"board_type": "T1-608.6x2438.4", "level": "T1", "name": "T1 Recovered 608.6mm", "width": 608.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 20},
+    # 拉条 strip (4" − 1mm edge band); non-recoverable, the shop does not stock it.
+    {"board_type": "T1-100.6x2438.4", "level": "T1", "name": "T1 Recovered 100.6mm", "width": 100.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": False, "sort_order": 29},
     {"board_type": "T1-285.8x2438.4", "level": "T1", "name": "T1 Recovered 285.8mm", "width": 285.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 40},
     {"board_type": "T1-264.8x2438.4", "level": "T1", "name": "T1 Recovered 264.8mm", "width": 264.8, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 50},
     {"board_type": "T1-590.6x2438.4", "level": "T1", "name": "T1 Recovered 590.6mm", "width": 590.6, "height": 2438.4, "thickness": 18, "is_raw": False, "is_recoverable": True, "sort_order": 60},
@@ -169,6 +174,18 @@ def run():
     print(f"   Open {SCHEMA_SQL_PATH}")
     print("   Paste its contents into Supabase Dashboard → SQL Editor → Run")
     print()
+
+    # An already-deployed database needs the incremental migrations instead of
+    # a full schema re-run; schema.sql is CREATE-IF-NOT-EXISTS and will not
+    # alter an existing table.
+    if os.path.isdir(MIGRATIONS_DIR):
+        migrations = sorted(f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql"))
+        if migrations:
+            print("⚡ Step 1b — for an EXISTING database, apply migrations in order:")
+            for name in migrations:
+                print(f"   {os.path.join(MIGRATIONS_DIR, name)}")
+            print("   Each is idempotent; paste into SQL Editor → Run")
+            print()
     
     # Test connectivity
     print("🔗 Testing Supabase connection...")

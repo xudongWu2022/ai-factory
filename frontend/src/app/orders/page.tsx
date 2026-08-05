@@ -38,6 +38,8 @@ function orderCutAlgorithm(order: Order): CutAlgorithm {
 function algorithmLabelKey(algorithm: CutAlgorithm) {
   return algorithm === "stack_efficiency"
     ? "orders.algorithm.stackEfficiency" as const
+    : algorithm === "full_sheet_stack"
+      ? "orders.algorithm.fullSheetStack" as const
     : algorithm === "stack_stretcher"
       ? "orders.algorithm.stackStretcher" as const
       : algorithm === "vertical_rip_stack"
@@ -421,7 +423,7 @@ function OrderRow({ order, isSelected, isDeleteMode, onToggle }: { order: Order,
   const cabStr = order.cabinets_summary || "—";
   const algorithm = orderCutAlgorithm(order);
   const algorithmText = t(algorithmLabelKey(algorithm));
-  const AlgorithmIcon = algorithm === "stack_stretcher" ? Ruler : algorithm === "vertical_rip_stack" ? Columns3 : algorithm === "stack_efficiency" ? Layers : Zap;
+  const AlgorithmIcon = algorithm === "stack_stretcher" ? Ruler : algorithm === "vertical_rip_stack" ? Columns3 : algorithm === "stack_efficiency" || algorithm === "full_sheet_stack" ? Layers : Zap;
   const cabinetStructure = orderCabinetStructure(order);
   const cabinetStructureText = t(`orders.cabinetStructure.${cabinetStructure}`);
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from cutting.efficient import DEFAULT_BOX_COLOR
+from cutting.grain import is_grain_locked
 
 from .constants import (
     BOARD_HEIGHT,
@@ -18,7 +19,14 @@ from .constants import (
     STRETCHER_WIDTH,
     T0_WIDTH,
 )
-from .primitives import _cut_length, _cut_width, _normalize_part, _r1
+from .primitives import (
+    _cut_length,
+    _cut_width,
+    _material_tag,
+    _normalize_part,
+    _r1,
+    _strip_thickness,
+)
 
 
 def _parts_fit_or_rotate(parts: list[dict], trim_loss: float) -> tuple[list[dict], list[dict]]:
@@ -35,7 +43,11 @@ def _parts_fit_or_rotate(parts: list[dict], trim_loss: float) -> tuple[list[dict
 
         # Rotation is only a physical rescue path. Width matching for T1 still
         # uses the final cut_width after this step.
-        if length <= usable_width + 1e-6 and width <= BOARD_HEIGHT + 1e-6:
+        if (
+            length <= usable_width + 1e-6
+            and width <= BOARD_HEIGHT + 1e-6
+            and not is_grain_locked(part)
+        ):
             rotated = {
                 **part,
                 "Height": part["Width"],
@@ -84,7 +96,12 @@ def _orient_parts_for_packing(parts: list[dict], trim_loss: float) -> list[dict]
     oriented: list[dict] = []
     for (width, length), group in sorted(groups.items()):
         lonely = len(lengths_by_width[width]) == 1
-        if lonely and width > length + 0.05 and length <= usable + 1e-6:
+        if (
+            lonely
+            and width > length + 0.05
+            and length <= usable + 1e-6
+            and not any(is_grain_locked(part) for part in group)
+        ):
             n = len(group)
             if lanes_width(n, width, length) < lanes_width(n, length, width) - 0.05:
                 group = [{
@@ -347,7 +364,8 @@ def _board_from_strip(strip: dict, board_type: str, source: str, index: int, tri
     strip_area = strip_width * BOARD_HEIGHT
     waste_area = effective_usable * strip_width - parts_total_area - kerf_total * strip_width
     color = strip.get("color", DEFAULT_BOX_COLOR)
-    prefix = f"{board_type}-{color}-{strip_width}"
+    thickness = _strip_thickness(strip)
+    prefix = f"{board_type}-{_material_tag(color, thickness)}-{strip_width}"
 
     board = {
         "board_id": f"{prefix}-{index:03d}",
@@ -357,6 +375,7 @@ def _board_from_strip(strip: dict, board_type: str, source: str, index: int, tri
         "strip_width": strip_width,
         "rip_width": strip_width,
         "color": color,
+        "thickness": thickness,
         "parts": [_normalize_part(part, color) for part in parts],
         "trim_loss": effective_trim,
         "saw_kerf": SAW_KERF,

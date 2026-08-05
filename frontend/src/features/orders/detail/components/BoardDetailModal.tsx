@@ -5,6 +5,7 @@ import { useLanguage } from "@/lib/i18n";
 import { colorLabel, useBoxColors } from "@/lib/box_colors";
 import type { Board, SizeColor } from "./types";
 import { formatWasteDimensions } from "./utils";
+import { WASTE_PATTERN } from "./constants";
 
 export function BoardDetailModal({ board, color, onClose }: {
   board: Board; color: SizeColor; onClose: () => void;
@@ -61,11 +62,11 @@ export function BoardDetailModal({ board, color, onClose }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-black/25 backdrop-blur-sm" />
-      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.15)] border border-black/5 overflow-hidden"
+      <div className="relative bg-white w-full max-w-3xl max-h-[90vh] rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.15)] border border-black/5 overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()} style={{ animation: "modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1)" }}>
         <style>{`@keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }`}</style>
 
-        <div className="p-5 border-b border-border/40 flex items-center justify-between" style={{ backgroundColor: color.light }}>
+        <div className="p-5 border-b border-border/40 flex items-center justify-between shrink-0" style={{ backgroundColor: color.light }}>
           <div className="flex items-center gap-3">
             <span className="w-4 h-4 rounded" style={{ backgroundColor: color.bg, border: `2px solid ${color.border}` }} />
             <div>
@@ -81,7 +82,7 @@ export function BoardDetailModal({ board, color, onClose }: {
           </div>
         </div>
 
-        <div className="flex flex-col lg:flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col lg:flex-col">
           <div className="p-5 flex flex-col items-center justify-start lg:border-b border-border/30 bg-[#fafafa] shrink-0">
             <div className="flex items-center gap-1 mb-2">
               <div className="h-px bg-apple-gray/20" style={{ width: "16px" }} />
@@ -95,6 +96,9 @@ export function BoardDetailModal({ board, color, onClose }: {
               <div className="relative rounded-sm overflow-hidden" style={{
                 width: `${MODAL_W}px`, height: `${modalVisualH}px`,
                 backgroundColor: color.light, border: `2px solid ${color.border}`,
+                // Painted once on the board; the waste areas below are transparent
+                // so the hatch stays one continuous pattern.
+                backgroundImage: WASTE_PATTERN,
               }}>
                 {partLayout.map((p) => {
                   const partPxW = (p.width / 100) * MODAL_W;
@@ -121,8 +125,6 @@ export function BoardDetailModal({ board, color, onClose }: {
                       {p.height < 100 && (
                         <div className="absolute flex items-center justify-center overflow-hidden" style={{
                           left: `${lengthWasteWidth + p.left}%`, bottom: `${p.height}%`, width: `${p.width}%`, height: `${100 - p.height}%`,
-                          backgroundColor: "#ffffff",
-                          backgroundImage: "repeating-linear-gradient(45deg, #ffffff, #ffffff 4px, #f8fafc 4px, #f8fafc 8px)",
                           borderRight: `1.5px dashed #94a3b8`,
                           borderTop: `1px solid ${color.border}20`,
                         }}>
@@ -134,8 +136,6 @@ export function BoardDetailModal({ board, color, onClose }: {
                 {lengthWasteWidth > 0.5 && (
                   <div className="absolute top-0 h-full flex items-center justify-center" style={{
                     left: 0, width: `${lengthWasteWidth}%`,
-                    backgroundColor: "#ffffff",
-                    backgroundImage: "repeating-linear-gradient(45deg, #ffffff, #ffffff 4px, #f8fafc 4px, #f8fafc 8px)",
                     borderRight: `1.5px dashed #94a3b8`,
                   }}>
                     {lengthWasteWidth > 6 && <span className="text-[9px] font-bold text-slate-400">{t("orderDetail.modalWaste")} {wasteDims} mm</span>}

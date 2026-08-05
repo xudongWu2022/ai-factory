@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="396" viewBox="0 0 1200 396"
+     role="img" aria-labelledby="plTitle plDesc">
+  <title id="plTitle">Order pipeline — browser, Supabase, and the shop-floor backend</title>
+  <desc id="plDesc">The browser dashboard uploads an order spreadsheet to Supabase, where the order sits with status pending. The local Python cloud_controller polls Supabase, claims the order, runs cabinet_calculator, picks a cutting strategy, validates the result, and writes it back. The browser then reads the finished cut plan. The backend runs on a machine in the shop; only Supabase is exposed to the browser.</desc>
+
+  <rect width="1200" height="396" rx="20" fill="#0B0D0E"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="19"
+     letter-spacing="2" fill="#6E767B">
+    <text x="64" y="64">BROWSER</text>
+    <text x="440" y="64">SUPABASE</text>
+    <text x="840" y="64">FACTORY · LOCAL PYTHON</text>
+  </g>
+
+  <g fill="#101416" stroke="#232A2D" stroke-width="1.2">
+    <rect x="64" y="92" width="280" height="96" rx="12"/>
+    <rect x="64" y="228" width="280" height="96" rx="12"/>
+    <rect x="440" y="92" width="304" height="232" rx="12"/>
+    <rect x="840" y="92" width="296" height="232" rx="12"/>
+  </g>
+
+  <!-- browser -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="88" y="130" font-size="20" fill="#F2F0EC">Upload order .xlsx</text>
+    <text x="88" y="160" font-size="18" fill="#838B90">Next.js dashboard</text>
+    <text x="88" y="266" font-size="20" fill="#F2F0EC">View cut plan</text>
+    <text x="88" y="296" font-size="18" fill="#838B90">boards · stacks · BOM</text>
+  </g>
+
+  <!-- supabase -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="464" y="128" font-size="20" fill="#F2F0EC">orders</text>
+    <text x="464" y="156" font-size="18" fill="#838B90">status = pending</text>
+    <text x="464" y="180" font-size="18" fill="#838B90">cut_result_json</text>
+    <text x="464" y="228" font-size="20" fill="#F2F0EC">inventory</text>
+    <text x="464" y="256" font-size="18" fill="#838B90">inventory_transactions</text>
+    <text x="464" y="304" font-size="20" fill="#F2F0EC">bom_history</text>
+  </g>
+  <g stroke="#232A2D" stroke-width="1">
+    <path d="M464 200 L720 200"/>
+    <path d="M464 276 L720 276"/>
+  </g>
+
+  <!-- backend -->
+  <text x="864" y="128" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="20" fill="#F2F0EC">cloud_controller</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#6E767B">
+    <text x="864" y="160">1</text><text x="864" y="186">2</text><text x="864" y="212">3</text>
+    <text x="864" y="238">4</text><text x="864" y="264">5</text>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#C6CCCF">
+    <text x="888" y="160">poll + claim order</text>
+    <text x="888" y="186">cabinet_calculator</text>
+    <text x="888" y="212">cutting strategy</text>
+    <text x="888" y="238">validate result</text>
+    <text x="888" y="264">write result back</text>
+  </g>
+  <text x="864" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="18" fill="#E8A33D">strategy set per order</text>
+
+  <!-- flow -->
+  <g stroke="#4A5257" stroke-width="2" fill="none">
+    <path d="M356 140 L420 140"/>
+    <path d="M756 140 L820 140"/>
+    <path d="M828 280 L764 280"/>
+    <path d="M428 280 L364 280"/>
+  </g>
+  <g fill="#4A5257">
+    <path d="M430 140 L419 134 L419 146 Z"/>
+    <path d="M830 140 L819 134 L819 146 Z"/>
+    <path d="M754 280 L765 274 L765 286 Z"/>
+    <path d="M354 280 L365 274 L365 286 Z"/>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18"
+     fill="#6E767B" text-anchor="middle">
+    <text x="392" y="128">upload</text>
+    <text x="792" y="128">claim</text>
+    <text x="792" y="268">result</text>
+    <text x="392" y="268">read</text>
+  </g>
+
+  <text x="64" y="364" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="18" fill="#6E767B">The backend runs on a machine in the shop. Only Supabase is exposed to the browser.</text>
+</svg>

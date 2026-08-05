@@ -23,6 +23,7 @@ from .primitives import (
     _inventory_stock_for_width,
     _is_stretcher_width,
     _r1,
+    _stamp_stack_meta,
     _standard_board_type,
     _t0_board_type,
 )
@@ -129,7 +130,7 @@ def _allocate_strip_sources(
         inventory_remaining[board_type] = avail - take
         remaining = remaining[take:]
 
-    # Never rip a lone 101.6 stretcher lane out of a wider T1 board — the
+    # Never rip a lone 100.6 stretcher lane out of a wider T1 board — the
     # leftover would dwarf the lane. Stretcher lanes ride T0 templates instead.
     if remaining and not _is_stretcher_width(width):
         for src_width, src_bt, _ in _wider_inventory_widths(width, inventory, inventory_remaining):
@@ -492,7 +493,7 @@ def _simulated_direct_stretcher_slots(sheets: list[dict], trim_loss: float, limi
 
 
 def _can_host_nested_stretcher(lane: dict, part: dict, trim_loss: float) -> bool:
-    """Allow stretchers to nest below other stretchers in 101.6mm lanes."""
+    """Allow stretchers to nest below other stretchers in 100.6mm lanes."""
     if not _is_stretcher_width(lane.get("strip_width", 0)):
         return False
     return _can_append_part(lane, part, trim_loss)
@@ -737,7 +738,7 @@ def _allocate_stretcher_from_t0_width_residual(
     After the length-residual pass nests stretchers below existing parts,
     some sheets still have unused width on the right (e.g. a 1036.8mm back
     panel leaves ~170mm — too narrow for 303.8 recovery, wide enough for
-    a 101.6 stretcher rip). This phase opens new stretcher rip lanes there
+    a 100.6 stretcher rip). This phase opens new stretcher rip lanes there
     and length-nests as many same-length stretchers into each new lane as
     fit. No new T0 sheets are opened.
     """
@@ -898,13 +899,21 @@ def _stamp_recovery_cut_stacks(recovery_boards: list[dict]) -> None:
             take = min(max(STACK_PREFERENCE), len(boards) - cursor)
             stack_id = f"REC-STACK-{sig_idx:03d}-{cursor // max(STACK_PREFERENCE) + 1:02d}"
             for layer, board in enumerate(boards[cursor:cursor + take]):
-                board["stack_group_id"] = stack_id
-                board["stack_size"] = take
-                board["stack_layer"] = layer
+                _stamp_stack_meta(
+                    board,
+                    stack_group_id=stack_id,
+                    layers=take,
+                    gang=1,
+                    layer_index=layer,
+                )
                 for lane in board.get("lane_strips", []):
-                    lane["stack_group_id"] = stack_id
-                    lane["stack_size"] = take
-                    lane["stack_layer"] = layer
+                    _stamp_stack_meta(
+                        lane,
+                        stack_group_id=stack_id,
+                        layers=take,
+                        gang=1,
+                        layer_index=layer,
+                    )
                     lane["stack_context_key"] = stack_id
             cursor += take
 

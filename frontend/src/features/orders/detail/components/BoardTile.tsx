@@ -3,6 +3,7 @@ import React, { useState, useMemo } from "react";
 import { useLanguage } from "@/lib/i18n";
 import type { Board, SizeColor } from "./types";
 import { parseBoardDims, safeNum, clamp, getRipWidth } from "./utils";
+import { WASTE_BG, WASTE_PATTERN } from "./constants";
 
 export function BoardTile({ board, color, stackInfo, onClick, disableHover = false, overrideUtilNum, hideWidthWaste = false, isRotated = false, hideUtilization = false, showDimensions = false, hideStackBadge = false, hidePreviousStripShade = false, hideBoardId = false }: {
   board: Board;
@@ -57,7 +58,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
         return;
       }
       const left = clamp((x / bH) * 100, 0, 100);
-      const width = clamp((pH / bH) * 100, 0, 100);
+      const width = clamp(((pH + sk) / bH) * 100, 0, 100);
       const height = clamp((pW / bW) * 100, 0, 100);
       x += pH + sk;
       laid.push({ ...p, top: 0, left, width, height, idx });
@@ -75,9 +76,12 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
   const utilPct = overrideUtilNum !== undefined ? (overrideUtilNum * 100).toFixed(1) : (board.utilization * 100).toFixed(1);
   const utilNum = parseFloat(utilPct);
   const utilColor = utilNum > 80 ? "#10b981" : utilNum > 60 ? "#f59e0b" : "#ef4444";
-  const wastePattern = "repeating-linear-gradient(45deg, #f8fafc, #f8fafc 4px, #cbd5e1 4px, #cbd5e1 5.5px)";
+  // Painted once on the board; every waste area below is transparent so the
+  // hatch stays one continuous pattern across the whole board.
+  const wastePattern = WASTE_PATTERN;
 
   const stackOf = stackInfo?.stackOf || 1;
+  const displayStackOf = Math.min(4, stackOf);
 
   const bottomOffset = useMemo(() => {
     if (hideWidthWaste) return 0;
@@ -126,6 +130,12 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
         <div className="px-2 pt-2 pb-1 flex items-center justify-between gap-1">
           <div className="flex items-center gap-1.5 min-w-0">
             {!hideBoardId && <span className="text-[10px] font-semibold text-foreground truncate">{board.board_id}</span>}
+            {/* 非 18mm 必须标出来：同一批板子里混着 15mm 抽屉料，拿错厚度整块报废。 */}
+            {board.thickness != null && board.thickness !== 18 && (
+              <span className="shrink-0 rounded px-1 py-px text-[9px] font-bold bg-sky-100 text-sky-700 tabular-nums">
+                {board.thickness}mm
+              </span>
+            )}
           </div>
           {!hideUtilization && <span className="text-[10px] font-bold tabular-nums shrink-0" style={{ color: utilColor }}>{utilPct}%</span>}
         </div>
@@ -172,7 +182,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 width: '100%', height: '100%',
                 left: 0, top: 0
             }),
-            backgroundColor: "#f8fafc",
+            backgroundColor: WASTE_BG,
             backgroundImage: wastePattern,
             border: `1.5px solid ${color.border}`,
           }}>
@@ -182,7 +192,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 left: 0, width: '100%',
                 bottom: `${sideLeftoverHeight}%`, height: `${bottomOffset}%`,
                 backgroundColor: "#e2e8f0",
-                backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px)",
+                backgroundImage: "repeating-linear-gradient(45deg, transparent, transparent 9px, rgba(0,0,0,0.10) 9px, rgba(0,0,0,0.10) 10px)",
                 borderTop: `1px dashed ${color.border}80`,
               }} />
             )}
@@ -199,6 +209,9 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                   style={{
                     left: `${p.left}%`, bottom: `${visualBottomOffset}%`, width: `${p.width}%`, height: `${p.height}%`,
                     backgroundColor: color.bg,
+                    backgroundImage: p.grain_locked
+                      ? "repeating-linear-gradient(0deg, rgba(120,78,40,.22) 0, rgba(120,78,40,.22) 1px, transparent 1px, transparent 10px)"
+                      : undefined,
                     borderRight: `1px solid ${color.border}`,
                     borderTop: p.height < 100 ? `1px solid ${color.border}` : undefined,
                   }}
@@ -207,8 +220,6 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                 {p.height < stripHeight && (
                   <div className="absolute" style={{
                     left: `${p.left}%`, bottom: `${visualBottomOffset + p.height}%`, width: `${p.width}%`, height: `${stripHeight - p.height}%`,
-                    backgroundColor: "#f8fafc",
-                    backgroundImage: wastePattern,
                     borderRight: `1px dashed #94a3b8`,
                     borderTop: `1px solid ${color.border}20`,
                   }} />
@@ -221,9 +232,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
               <div className="absolute" style={{
                 left: `${wasteLeft}%`, width: `${lengthWasteWidth}%`,
                 bottom: `${visualBottomOffset}%`, height: `${stripHeight}%`,
-                backgroundColor: "#f8fafc",
-                backgroundImage: wastePattern,
-                borderLeft: `1.5px dashed #94a3b8`,
+                borderLeft: `1px solid ${color.border}`,
                 borderBottom: visualBottomOffset > 0 ? `1px solid ${color.border}40` : undefined,
                 borderTop: `1px solid ${color.border}`,
               }} />
@@ -231,9 +240,11 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
 
             {/* Width Leftover area (Waste or Recovered) */}
             {stripHeight < 100 && (() => {
-              const remainingWidthMm = ((100 - stripHeight) / 100) * boardDims.width;
-              // Only leftovers that maintain the full 2438.4 length (width rips) can be recovered
-              const isRecovered = remainingWidthMm >= 101.6;
+              // Follow what the engine actually did with this leftover. The old
+              // rule (any leftover ≥ one stretcher width is recoverable) painted
+              // green even when the strategy never ripped a recovery strip, and
+              // it contradicted the waste totals, which always counted it.
+              const isRecovered = !!board.rip_leftover_recovered;
               return (
                 <div className="absolute" style={{
                   left: 0, width: '100%',
@@ -242,12 +253,10 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
                   ...(isRecovered 
                     ? {
                         backgroundColor: "#a1f2c6",
-                        ...(isRotated ? { borderTop: `1.5px dashed #10b981` } : { borderBottom: `1.5px dashed #10b981` }),
+                        ...(isRotated ? { borderTop: `1px solid #10b981` } : { borderBottom: `1px solid #10b981` }),
                       }
                     : {
-                        backgroundColor: "#f8fafc",
-                        backgroundImage: wastePattern,
-                        ...(isRotated ? { borderTop: `1.5px dashed #94a3b8` } : { borderBottom: `1.5px dashed #94a3b8` }),
+                        ...(isRotated ? { borderTop: `1px solid #94a3b8` } : { borderBottom: `1px solid #94a3b8` }),
                       })
                 }} />
               );
@@ -271,7 +280,7 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
       onMouseLeave={() => !disableHover && setIsHovered(false)}
     >
       {/* Floating Badge above the card */}
-      {!hideStackBadge && stackOf > 1 && (
+      {!hideStackBadge && displayStackOf > 1 && (
         <div 
           className="absolute left-1/2 -translate-x-1/2 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] z-50 rounded-full px-2 py-0.5 pointer-events-none flex items-center shadow-sm border border-red-200 bg-red-50 text-red-600"
           style={{
@@ -280,13 +289,13 @@ export function BoardTile({ board, color, stackInfo, onClick, disableHover = fal
              opacity: activeHover ? 0 : 1
           }}
         >
-          <span className="font-bold text-[11px] whitespace-nowrap">×{stackOf} {t("orderDetail.stackCutBadge")}</span>
+          <span className="font-bold text-[11px] whitespace-nowrap">×{displayStackOf} {t("orderDetail.stackCutBadge")}</span>
         </div>
       )}
 
       {/* Backdrops for stack effect (animated on hover to fan out like cards) */}
-      {stackOf > 1 && Array.from({ length: stackOf - 1 }).map((_, domIndex) => {
-        const depth = Math.min(stackOf - 1, 4) - domIndex; 
+      {displayStackOf > 1 && Array.from({ length: displayStackOf - 1 }).map((_, domIndex) => {
+        const depth = Math.min(displayStackOf - 1, 4) - domIndex; 
         
         const baseTransform = `translate(${depth * 6}px, ${depth * 6}px) rotate(0deg) scale(1)`;
         const hoverTransform = `translate(${depth * (tileW + 16)}px, 0px) rotate(0deg) scale(1)`;

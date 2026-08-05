@@ -12,6 +12,7 @@ export interface BoardUsageRow {
   key: string;
   board_type: string;
   color: string;
+  thickness: number;
   planned: number;
 }
 
@@ -25,6 +26,7 @@ export interface InventoryMoveContext {
 interface T0SheetLike {
   sheet_id?: string;
   color?: string;
+  thickness?: number;
   strips?: Array<{ board_type?: string; strip_label?: string }>;
   /** Number of physical T0 raw sheets stacked together (叠切). */
   t0_sheet_stack?: number;
@@ -34,6 +36,7 @@ interface BoardLike {
   board?: string;
   board_type?: string;
   color?: string;
+  thickness?: number;
   source?: string;
   t0_sheet_id?: string;
   source_stock_group_id?: string;
@@ -43,6 +46,7 @@ interface BoardLike {
 interface RecoveredLike {
   board_type: string;
   color?: string;
+  thickness?: number;
   width?: number;
 }
 
@@ -52,16 +56,21 @@ interface CutResultLike {
   recovered_inventory?: RecoveredLike[];
 }
 
-function usageKey(boardType: string, color: string) {
-  return `${boardType}|${color}`;
+// Stock identity is (board_type, color, thickness): a 1219.2×2438.4 raw sheet
+// has the same board_type at 18mm and at 15mm but is a different physical board.
+const DEFAULT_THICKNESS = 18;
+
+function usageKey(boardType: string, color: string, thickness: number) {
+  return `${boardType}|${color}|${thickness}`;
 }
 
-function addUsage(map: Record<string, BoardUsageRow>, boardType?: string, color?: string, count = 1) {
+function addUsage(map: Record<string, BoardUsageRow>, boardType?: string, color?: string, count = 1, thickness?: number) {
   if (!boardType || count <= 0) return;
   const safeColor = color || DEFAULT_BOX_COLOR;
-  const key = usageKey(boardType, safeColor);
+  const safeThickness = Number(thickness ?? DEFAULT_THICKNESS);
+  const key = usageKey(boardType, safeColor, safeThickness);
   if (!map[key]) {
-    map[key] = { key, board_type: boardType, color: safeColor, planned: 0 };
+    map[key] = { key, board_type: boardType, color: safeColor, thickness: safeThickness, planned: 0 };
   }
   map[key].planned += count;
 }
@@ -77,21 +86,22 @@ export function calculatePlannedBoardUsage(cutResult: CutResultLike | null | und
     const boardType = firstStrip?.board_type || firstStrip?.strip_label || "T0-RAW";
     const color = sheet?.color || DEFAULT_BOX_COLOR;
     // Stacked T0 sheets consume multiple physical raw sheets
-    addUsage(usage, boardType, color, sheet?.t0_sheet_stack || 1);
+    addUsage(usage, boardType, color, sheet?.t0_sheet_stack || 1, sheet?.thickness);
   }
 
   for (const board of cutResult?.boards || []) {
     if (String(board?.source || "").toLowerCase() === "recovery") continue;
     const boardType = board?.board || board?.board_type;
     const color = board?.color || DEFAULT_BOX_COLOR;
+    const thickness = Number(board?.thickness ?? DEFAULT_THICKNESS);
     const sourceBoardType = board?.source_stock_board_type;
     const sourceGroupId = board?.source_stock_group_id;
     const sourceIsT0 = String(sourceBoardType || "").toUpperCase().startsWith("T0");
     if (sourceGroupId && sourceBoardType && !sourceIsT0) {
-      const groupKey = `${sourceGroupId}|${sourceBoardType}|${color}`;
+      const groupKey = `${sourceGroupId}|${sourceBoardType}|${color}|${thickness}`;
       if (!plannedT0SheetIds.has(groupKey)) {
         plannedT0SheetIds.add(groupKey);
-        addUsage(usage, sourceBoardType, color, 1);
+        addUsage(usage, sourceBoardType, color, 1, thickness);
       }
       continue;
     }
@@ -99,18 +109,19 @@ export function calculatePlannedBoardUsage(cutResult: CutResultLike | null | und
     if (isT0 && t0Sheets.length > 0) {
       if (!board?.t0_sheet_id || plannedT0SheetIds.has(board.t0_sheet_id)) continue;
     }
-    addUsage(usage, boardType, color, 1);
+    addUsage(usage, boardType, color, 1, thickness);
   }
 
   return Object.values(usage);
 }
 
-export function summarizeRecoveredInventory(cutResult: CutResultLike | null | undefined): Array<{ key: string; board_type: string; color: string; count: number; width?: number }> {
-  const counts: Record<string, { key: string; board_type: string; color: string; count: number; width?: number }> = {};
+export function summarizeRecoveredInventory(cutResult: CutResultLike | null | undefined): Array<{ key: string; board_type: string; color: string; thickness: number; count: number; width?: number }> {
+  const counts: Record<string, { key: string; board_type: string; color: string; thickness: number; count: number; width?: number }> = {};
   for (const r of cutResult?.recovered_inventory || []) {
     const color = r.color || DEFAULT_BOX_COLOR;
-    const key = usageKey(r.board_type, color);
-    if (!counts[key]) counts[key] = { key, board_type: r.board_type, color, count: 0, width: r.width };
+    const thickness = Number(r.thickness ?? DEFAULT_THICKNESS);
+    const key = usageKey(r.board_type, color, thickness);
+    if (!counts[key]) counts[key] = { key, board_type: r.board_type, color, thickness, count: 0, width: r.width };
     counts[key].count += 1;
   }
   return Object.values(counts);
@@ -130,7 +141,7 @@ async function loadBoardSpec(boardType: string) {
   return data;
 }
 
-async function createInventoryRow(boardType: string, color: string, stock: number, width?: number) {
+async function createInventoryRow(boardType: string, color: string, stock: number, width?: number, thickness?: number) {
   const spec = await loadBoardSpec(boardType);
   const safeWidth = Number(spec?.width || width || parseWidthFromBoardType(boardType) || (boardType.toUpperCase().startsWith("T0") ? 1219.2 : 0));
   const isT0 = boardType.toUpperCase().startsWith("T0");
@@ -142,7 +153,7 @@ async function createInventoryRow(boardType: string, color: string, stock: numbe
     category: "main",
     height: Number(spec?.height || 2438.4),
     width: safeWidth,
-    thickness: Number(spec?.thickness || 18),
+    thickness: Number(thickness ?? spec?.thickness ?? DEFAULT_THICKNESS),
     stock,
     threshold: isT0 ? 10 : 5,
     unit: "pcs",
@@ -154,14 +165,16 @@ export async function adjustInventoryStock(
   boardType: string,
   color: string,
   delta: number,
-  options: { width?: number; createIfMissing?: boolean } = {}
+  options: { width?: number; createIfMissing?: boolean; thickness?: number } = {}
 ) {
   const safeColor = color || DEFAULT_BOX_COLOR;
+  const safeThickness = Number(options.thickness ?? DEFAULT_THICKNESS);
   const { data } = await supabase
     .from("inventory")
     .select("stock")
     .eq("board_type", boardType)
     .eq("color", safeColor)
+    .eq("thickness", safeThickness)
     .maybeSingle();
 
   if (data) {
@@ -170,17 +183,18 @@ export async function adjustInventoryStock(
       .from("inventory")
       .update({ stock: nextStock })
       .eq("board_type", boardType)
-      .eq("color", safeColor);
+      .eq("color", safeColor)
+      .eq("thickness", safeThickness);
     if (error) throw error;
     return { before: Number(data.stock || 0), after: nextStock };
   }
 
   if (options.createIfMissing || delta > 0) {
-    await createInventoryRow(boardType, safeColor, Math.max(0, delta), options.width);
+    await createInventoryRow(boardType, safeColor, Math.max(0, delta), options.width, safeThickness);
     return { before: 0, after: Math.max(0, delta) };
   }
 
-  await createInventoryRow(boardType, safeColor, 0, options.width);
+  await createInventoryRow(boardType, safeColor, 0, options.width, safeThickness);
   return { before: 0, after: 0 };
 }
 

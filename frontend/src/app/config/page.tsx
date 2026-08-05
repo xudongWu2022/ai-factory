@@ -12,7 +12,7 @@ type ConfigTab = "colors" | "materials" | "boardSpecs";
 type ColorForm = Partial<BoxColor>;
 type MaterialForm = Partial<MaterialOption>;
 
-const emptyColor: ColorForm = { key: "", name_en: "", name_zh: "", name_es: "", hex_color: "#ffffff", sort_order: 0, is_active: true };
+const emptyColor: ColorForm = { key: "", name_en: "", name_zh: "", name_es: "", hex_color: "#ffffff", has_grain: true, sort_order: 0, is_active: true };
 const emptyMaterial: MaterialForm = { key: "", name_en: "", name_zh: "", name_es: "", sort_order: 0, is_active: true };
 
 export default function ConfigPage() {
@@ -80,6 +80,7 @@ export default function ConfigPage() {
       name_zh: form.name_zh,
       name_es: form.name_es,
       hex_color: form.hex_color || "#ffffff",
+      has_grain: form.has_grain ?? true,
       sort_order: Number(form.sort_order || 0),
       is_active: form.is_active ?? true,
     };
@@ -186,6 +187,7 @@ export default function ConfigPage() {
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">{t("colors.nameEn")}</th>
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">{t("colors.nameZh")}</th>
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">{t("colors.nameEs")}</th>
+                <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">Grain</th>
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">{t("colors.sortOrder")}</th>
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray">{t("colors.status")}</th>
                 <th className="py-3 px-4 text-[12px] uppercase text-apple-gray text-right">Actions</th>
@@ -197,6 +199,7 @@ export default function ConfigPage() {
                   <td className="py-3 px-4"><input value={newColor.name_en || ""} onChange={(e) => setNewColor({ ...newColor, name_en: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
                   <td className="py-3 px-4"><input value={newColor.name_zh || ""} onChange={(e) => setNewColor({ ...newColor, name_zh: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
                   <td className="py-3 px-4"><input value={newColor.name_es || ""} onChange={(e) => setNewColor({ ...newColor, name_es: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
+                  <td className="py-3 px-4"><label className="inline-flex items-center gap-2 text-[13px] whitespace-nowrap"><input type="checkbox" checked={newColor.has_grain ?? true} onChange={(e) => setNewColor({ ...newColor, has_grain: e.target.checked })} />Directional</label></td>
                   <td className="py-3 px-4"><input type="number" value={newColor.sort_order ?? 0} onChange={(e) => setNewColor({ ...newColor, sort_order: Number(e.target.value) })} className="w-20 bg-white border border-border rounded-lg px-2 py-1.5 text-[13px] text-center" /></td>
                   <td className="py-3 px-4"><label className="inline-flex items-center gap-2 text-[13px]"><input type="checkbox" checked={newColor.is_active ?? true} onChange={(e) => setNewColor({ ...newColor, is_active: e.target.checked })} />{t("colors.active")}</label></td>
                   <td className="py-3 px-4 text-right"><button onClick={() => saveColor()} className="p-2 rounded-full bg-apple-blue text-white"><Save size={15} /></button><button onClick={() => setAddingColor(false)} className="p-2 rounded-full bg-black/5 text-apple-gray ml-2"><X size={15} /></button></td>
@@ -211,6 +214,7 @@ export default function ConfigPage() {
                         <td className="py-3 px-4"><input value={colorForm.name_en || ""} onChange={(e) => setColorForm({ ...colorForm, name_en: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
                         <td className="py-3 px-4"><input value={colorForm.name_zh || ""} onChange={(e) => setColorForm({ ...colorForm, name_zh: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
                         <td className="py-3 px-4"><input value={colorForm.name_es || ""} onChange={(e) => setColorForm({ ...colorForm, name_es: e.target.value })} className="w-full bg-white border border-border rounded-lg px-2 py-1.5 text-[13px]" /></td>
+                        <td className="py-3 px-4"><label className="inline-flex items-center gap-2 text-[13px] whitespace-nowrap"><input type="checkbox" checked={colorForm.has_grain ?? true} onChange={(e) => setColorForm({ ...colorForm, has_grain: e.target.checked })} />Directional</label></td>
                         <td className="py-3 px-4"><input type="number" value={colorForm.sort_order ?? 0} onChange={(e) => setColorForm({ ...colorForm, sort_order: Number(e.target.value) })} className="w-20 bg-white border border-border rounded-lg px-2 py-1.5 text-[13px] text-center" /></td>
                         <td className="py-3 px-4"><label className="inline-flex items-center gap-2 text-[13px]"><input type="checkbox" checked={colorForm.is_active ?? true} onChange={(e) => setColorForm({ ...colorForm, is_active: e.target.checked })} />{t("colors.active")}</label></td>
                       </>
@@ -221,6 +225,7 @@ export default function ConfigPage() {
                         <td className="py-3 px-4 text-[14px] font-medium">{row.name_en}</td>
                         <td className="py-3 px-4 text-[14px]">{row.name_zh}</td>
                         <td className="py-3 px-4 text-[14px]">{row.name_es}</td>
+                        <td className="py-3 px-4"><span className={clsx("px-2 py-1 rounded-md text-[11px] font-semibold", row.has_grain ? "bg-amber-100 text-amber-800" : "bg-black/5 text-apple-gray")}>{row.has_grain ? "Directional" : "No grain"}</span></td>
                         <td className="py-3 px-4 text-[14px]">{row.sort_order}</td>
                         <td className="py-3 px-4"><span className={clsx("px-2 py-1 rounded-md text-[11px] font-semibold", row.is_active ? "bg-apple-green/10 text-apple-green" : "bg-black/5 text-apple-gray")}>{row.is_active ? t("colors.active") : t("colors.inactive")}</span></td>
                       </>

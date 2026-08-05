@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 T0_W, T0_L = 1219.2, 2438.4
-STRETCHER_W = 101.6
+STRETCHER_W = 100.6
 CACHE = os.path.join(ROOT, "bench", "orders")
 
 

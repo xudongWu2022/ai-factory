@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, Columns3, Layers, Package, Scissors, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Columns3, Layers, Package, Scissors, X, Zap } from "lucide-react";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import {
   CutAlgorithm,
   CutMode,
   CabinetStructure,
   DEFAULT_UPLOAD_SETTINGS,
+  normalizeBoardThickness,
   normalizeCabinetStructure,
   normalizeToeKickHeight,
   UploadSettings,
 } from "@/lib/order_actions";
+
+// 车间常备板厚。柜体走 18mm，抽屉走 15mm；其他值可以直接在输入框里填。
+const COMMON_THICKNESSES = [18, 15];
 
 type AlgorithmOption = {
   value: CutAlgorithm;
@@ -20,9 +24,10 @@ type AlgorithmOption = {
 };
 
 const ALGORITHMS: AlgorithmOption[] = [
-  { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
   { value: "vertical_rip_stack", Icon: Columns3, labelKey: "orders.algorithm.verticalRipStack" },
   { value: "efficient", Icon: Zap, labelKey: "orders.algorithm.efficient" },
+  { value: "full_sheet_stack", Icon: Layers, labelKey: "orders.algorithm.fullSheetStack" },
+  { value: "stack_efficiency", Icon: Layers, labelKey: "orders.algorithm.stackEfficiency" },
 ];
 
 interface CutSettingsModalProps {
@@ -47,6 +52,7 @@ export default function CutSettingsModal({
     ...(initialSettings ?? DEFAULT_UPLOAD_SETTINGS),
     cabinetStructure: normalizeCabinetStructure(initialSettings?.cabinetStructure),
     toeKickHeightMm: normalizeToeKickHeight(initialSettings?.toeKickHeightMm),
+    boardThicknessMm: normalizeBoardThickness(initialSettings?.boardThicknessMm),
   }));
 
   const setAlgorithm = (cutAlgorithm: CutAlgorithm) => {
@@ -66,11 +72,27 @@ export default function CutSettingsModal({
     ...prev,
     toeKickHeightMm: normalizeToeKickHeight(value),
   }));
+  const setBoardThickness = (value: number) => setSettings(prev => ({
+    ...prev,
+    boardThicknessMm: normalizeBoardThickness(value),
+  }));
+  const usesEfficientTrim = settings.cutAlgorithm === "efficient";
 
   const handleBackdrop = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!submitting) onCancel();
   };
+
+  // Escape always gets you out. The panel is tall enough on small viewports
+  // that the backdrop can be a thin strip, and there is no other way out
+  // until the footer scrolls into reach.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [submitting, onCancel]);
 
   return (
     <div
@@ -78,8 +100,10 @@ export default function CutSettingsModal({
       onClick={handleBackdrop}
     >
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" />
+      {/* Header and footer are pinned; only the settings list scrolls, so the
+          Cancel/Upload buttons stay reachable no matter how short the viewport. */}
       <div
-        className="relative bg-white w-full max-w-lg rounded-[24px] shadow-[0_8px_40px_rgba(0,0,0,0.16)] border border-black/5 p-7"
+        className="relative bg-white w-full max-w-2xl rounded-[24px] shadow-[0_8px_40px_rgba(0,0,0,0.16)] border border-black/5 flex flex-col max-h-[calc(100dvh-2rem)]"
         onClick={(e) => e.stopPropagation()}
         style={{ animation: "modalIn 0.22s cubic-bezier(0.16, 1, 0.3, 1)" }}
       >
@@ -89,14 +113,22 @@ export default function CutSettingsModal({
             to   { opacity: 1; transform: scale(1) translateY(0); }
           }
         `}</style>
-        <div className="mb-6">
-          <h3 className="text-[20px] font-semibold tracking-tight">{t("orders.uploadSettings")}</h3>
-          <p className="text-[13px] text-apple-gray mt-1 truncate">
-            {t("orders.uploadSettings.file")}: {filename}
-          </p>
+        <div className="shrink-0 px-7 pt-7 pb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-[20px] font-semibold tracking-tight">{t("orders.uploadSettings")}</h3>
+          </div>
+          <button
+            type="button"
+            aria-label={t("orders.cancel")}
+            onClick={(e) => { e.stopPropagation(); if (!submitting) onCancel(); }}
+            disabled={submitting}
+            className="shrink-0 -mr-1 -mt-1 p-2 rounded-full text-apple-gray hover:bg-black/5 hover:text-foreground transition-colors disabled:opacity-40"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <div className="space-y-5">
+        <div className="grow min-h-0 overflow-y-auto px-7 pb-1 space-y-5">
           <fieldset aria-labelledby="cabinet-structure-label">
             <legend id="cabinet-structure-label" className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.cabinetStructure")}
@@ -118,16 +150,48 @@ export default function CutSettingsModal({
                 </button>
               ))}
             </div>
-            <p className="text-[12px] text-apple-gray mt-2">
-              {t(`orders.cabinetStructure.${settings.cabinetStructure}.description`)}
-            </p>
           </fieldset>
+
+          <div>
+            <label className="text-[12px] font-semibold text-apple-gray mb-2 block">
+              {t("orders.boardThickness")}
+            </label>
+            <div className="flex items-center gap-3">
+              <div className="flex gap-1 rounded-full bg-black/5 p-1">
+                {COMMON_THICKNESSES.map((thickness) => (
+                  <button
+                    key={thickness}
+                    type="button"
+                    aria-pressed={settings.boardThicknessMm === thickness}
+                    onClick={() => setBoardThickness(thickness)}
+                    className={`rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-colors ${
+                      settings.boardThicknessMm === thickness
+                        ? "bg-white text-foreground shadow-sm"
+                        : "text-apple-gray hover:text-foreground"
+                    }`}
+                  >
+                    {thickness}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number"
+                min={3}
+                max={50}
+                step={0.1}
+                value={settings.boardThicknessMm}
+                onChange={(e) => setBoardThickness(Number(e.target.value))}
+                className="w-20 rounded-xl bg-black/[0.04] border border-transparent px-3 py-2.5 text-[14px] font-semibold focus:outline-none focus:bg-white focus:border-apple-blue/30"
+              />
+              <span className="text-[14px] font-medium text-apple-gray">mm</span>
+            </div>
+          </div>
 
           <div>
             <div className="text-[12px] font-semibold text-apple-gray mb-2">
               {t("orders.algorithm")}
             </div>
-            <div className="grid grid-cols-3 gap-1 rounded-full bg-black/5 p-1">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-1 rounded-2xl md:rounded-full bg-black/5 p-1">
               {ALGORITHMS.map(({ value, Icon, labelKey }) => (
                 <button
                   key={value}
@@ -192,13 +256,13 @@ export default function CutSettingsModal({
                 max={10}
                 step={0.5}
                 value={settings.trimLossMm}
-                disabled={settings.cutAlgorithm === "efficient"}
+                disabled={usesEfficientTrim}
                 onChange={(e) => setTrim(Number(e.target.value))}
                 className="w-28 rounded-xl bg-black/[0.04] border border-transparent px-4 py-2.5 text-[14px] font-semibold focus:outline-none focus:bg-white focus:border-apple-blue/30 disabled:opacity-50"
               />
               <span className="text-[14px] font-medium text-apple-gray">mm</span>
             </div>
-            {settings.cutAlgorithm === "efficient" && (
+            {usesEfficientTrim && (
               <p className="text-[12px] text-apple-gray mt-2">{t("orders.trim.efficientDisabled")}</p>
             )}
           </div>
@@ -219,27 +283,19 @@ export default function CutSettingsModal({
               />
               <span className="text-[14px] font-medium text-apple-gray">mm</span>
             </div>
-            <p className="text-[12px] text-apple-gray mt-2">{t("orders.toeKickHeight.description")}</p>
           </div>
-
-          <div className="rounded-2xl bg-amber-50 border border-amber-200/70 p-4">
-            <div className="text-[12px] font-semibold text-amber-900 mb-1">
-              {t("orders.cncParts")}
-            </div>
-            <p className="text-[12px] leading-5 text-amber-900/75">
-              {t("orders.cncParts.description")}
-            </p>
-          </div>
-
-          {error && (
-            <div className="p-3 rounded-xl bg-apple-red/10 text-apple-red text-[13px] font-medium flex items-start gap-2">
-              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
         </div>
 
-        <div className="flex gap-3 mt-7">
+        {/* Pinned with the footer, not inside the scroll area — a failed upload
+            must be visible next to the button that triggered it. */}
+        {error && (
+          <div className="shrink-0 mx-7 mt-4 p-3 rounded-xl bg-apple-red/10 text-apple-red text-[13px] font-medium flex items-start gap-2">
+            <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="shrink-0 flex gap-3 px-7 pt-5 pb-7 border-t border-black/5">
           <button
             onClick={(e) => { e.stopPropagation(); if (!submitting) onCancel(); }}
             disabled={submitting}

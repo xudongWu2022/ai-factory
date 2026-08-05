@@ -10,9 +10,24 @@ SAW_KERF = float(BOARD_CFG.SAW_KERF)
 STANDARD_NARROW = 303.8
 STANDARD_WIDE = 608.6
 STANDARD_WIDTHS = (STANDARD_NARROW, STANDARD_WIDE)
-STRETCHER_WIDTH = 101.6
+# 拉条 4" − 1mm 封边,与 608.6 = 24"−1mm、303.8 = 12"−1mm 同一套扣减规则。
+# 必须和 cabinet_calculator.STRETCHER_DEPTH 保持一致。
+STRETCHER_WIDTH = 100.6
 MAX_STACK = 4
 STACK_PREFERENCE = (4, 3, 2, 1)
+# Stack field contract (engines → cut_result_json → Text Cut Plan):
+#   stack_layers  = machine 叠切 pile height, always 1..MAX_STACK
+#   stack_gang    = side-by-side lanes in one layer
+#   stack_size    = total members in the group (layers × gang when uniform)
+#   t0_sheet_stack = physical T0 sheets stacked for one rip pass (≤ MAX_STACK)
+# Frontend 叠切 badges / Text Cut Plan MUST use stack_layers (or t0_sheet_stack),
+# never raw stack_size, because stack_size can exceed MAX_STACK when gang > 1.
+# 回收开关 (stack_efficiency + vertical_rip_stack)。False = 叠切策略不出回收
+# 板材,大板剖完剩下的宽度一律算废料。车间要的是「切完就走」:多剖一刀 608.6
+# 要多一个机器输入值,剖出来的条还得贴标签、入库、占位置,而下一单未必用得上
+# 这个宽度。想恢复回收把这里改回 True 即可,余量重新按 RECOVERY_WIDTHS 剖条。
+# 注意 efficient 策略走的是 cutting.t0.recover_leftover(),不受这个开关影响。
+WIDTH_RESIDUAL_RECOVERY = False
 # Widths ripped from post-stack T0 width residuals, largest-first.
 # 608.6 = 24" - 1mm edge band, 303.8 = 12" - 1mm — the two shop-standard strips.
 RECOVERY_WIDTHS = (STANDARD_WIDE, STANDARD_NARROW)

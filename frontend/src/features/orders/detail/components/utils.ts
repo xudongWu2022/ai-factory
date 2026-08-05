@@ -45,21 +45,63 @@ export function parseBoardDims(board: { board?: string; board_size?: string }):
   return { width: 0, height: 0, ok: false };
 }
 
+function roundCutMm(raw: number): number {
+  return Math.round(raw * 1000) / 1000;
+}
+
 /* ── Cut-length multiset (order-independent) for stack-cut matching ── */
 export function cutLengthMultisetSignature(board: Board): string {
   const counts = new Map<number, number>();
   for (const p of board.parts) {
     const raw = p.cut_length ?? p.Height;
-    const len = Math.round(raw * 1000) / 1000;
+    const len = roundCutMm(raw);
     counts.set(len, (counts.get(len) || 0) + 1);
   }
   const sorted = [...counts.keys()].sort((a, b) => a - b);
   return sorted.map((k) => `${k}×${counts.get(k)!}`).join("|");
 }
 
-/* Stack cutting: same board_size + identical cut-length multiset → stackable */
+/** Ordered cut sequence — stack cuts must share saw order, not just sizes. */
+export function orderedCutSignature(
+  board: Board,
+  axis: "length" | "width",
+): string {
+  return (board.parts || [])
+    .map((part) => {
+      const raw = axis === "length"
+        ? (part.cut_length ?? part.Height)
+        : (part.cut_width ?? part.Width);
+      return String(roundCutMm(safeNum(raw)));
+    })
+    .join("+");
+}
+
+/** Ordered per-part grain identity used to keep LG and SG output distinct. */
+export function orderedGrainSignature(board: Board): string {
+  return (board.parts || [])
+    .map((part) => {
+      const direction = String(part.grain_direction || "NONE").trim().toUpperCase();
+      return direction === "LG" || direction === "SG" ? direction : "NONE";
+    })
+    .join("+");
+}
+
+/**
+ * Stack cutting identity. Length alone is not enough: Vertical Rip lanes share
+ * the same cut_length (lane width) and only differ by cross-cut widths. Include
+ * both ordered axes so mismatched strips are not false-merged into Stack N.
+ */
 export function boardFingerprint(board: Board): string {
-  return `${board.board_size}|${cutLengthMultisetSignature(board)}`;
+  // Thickness leads the fingerprint: identical cut patterns at 18mm and 15mm
+  // are NOT the same board and must never merge into one ×N stack instruction.
+  const t = `T:${board.thickness ?? 18}`;
+  // Equal dimensions can still represent different finished grain directions.
+  // Keep their exact per-part sequence in both Cut Plan and Cut Order grouping.
+  const g = `G:${orderedGrainSignature(board)}`;
+  if (board.stack_pattern_key) {
+    return `${t}|${g}|${board.board_size}|P:${board.stack_pattern_key}`;
+  }
+  return `${t}|${g}|${board.board_size}|L:${orderedCutSignature(board, "length")}|W:${orderedCutSignature(board, "width")}`;
 }
 
 /** Nominal stock width from SKU label (e.g. T0-1219x2438 → 1219). Not from board_size (often strip width). */
@@ -76,17 +118,6 @@ export function nominalStockWidthForBoard(board: Board): number | null {
     if (w != null && !Number.isNaN(w)) return w;
   }
   return null;
-}
-
-export function formatStackCutSequence(sampleBoard: Board, stackSize: number, perCutLabel: string): string {
-  if (!sampleBoard.parts.length) return "—";
-  return sampleBoard.parts
-    .map((p) => {
-      const L = (p.cut_length || p.Height).toFixed(1);
-      if (stackSize <= 1) return L;
-      return `${L}（×${stackSize}${perCutLabel}）`;
-    })
-    .join(" → ");
 }
 
 export function formatWasteDimensions(board: Board): string {

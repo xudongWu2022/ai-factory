@@ -28,6 +28,11 @@ from config.supabase_client import supabase
 
 
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL_SECONDS", "30"))
+VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready"
+VERTICAL_RIP_CLAIMED_PROTOCOL = "vertical-rip-v1-claimed"
+VERTICAL_RIP_ENGINE_FINGERPRINT = "vertical-rip-stack/v7"
+FULL_SHEET_STACK_ENGINE_FINGERPRINT = "full-sheet-stack/vertical-rip-v1"
+VERTICAL_RIP_LAYOUT_ORIENTATIONS = {"landscape_long_axis", "portrait_width_axis"}
 
 
 def _shape_check_cut_result(result: dict) -> list:
@@ -115,6 +120,18 @@ def _upload_settings(order: dict) -> dict:
     return {}
 
 
+def _worker_protocol(order: dict) -> str | None:
+    payload = order.get("cut_result_json")
+    return payload.get("worker_protocol") if isinstance(payload, dict) else None
+
+
+def _is_ready_vertical_rip_order(order: dict) -> bool:
+    return (
+        order.get("status") == "processing"
+        and _worker_protocol(order) == VERTICAL_RIP_QUEUE_PROTOCOL
+    )
+
+
 def _order_setting(order: dict, upload_settings: dict, key: str, default=None):
     """Resolve an order setting, preferring explicit upload JSON over DB defaults."""
     if key in upload_settings and upload_settings.get(key) is not None:
@@ -155,31 +172,71 @@ def _progress_payload(order: dict, pct: int, msg: str) -> dict:
     settings = _upload_settings(order)
     if settings:
         payload["upload_settings"] = settings
+    protocol = _worker_protocol(order)
+    if protocol in {VERTICAL_RIP_QUEUE_PROTOCOL, VERTICAL_RIP_CLAIMED_PROTOCOL}:
+        payload["worker_protocol"] = VERTICAL_RIP_CLAIMED_PROTOCOL
     return payload
 
 
 def fetch_pending_orders():
-    """Get all pending orders from Supabase."""
-    result = supabase.table("orders").select("*").eq("status", "pending").order("created_at").execute()
-    return result.data or []
+    """Get standard pending orders plus explicitly fenced Vertical Rip jobs."""
+    pending = supabase.table("orders").select("*").eq("status", "pending").order("created_at").execute()
+    vertical_ready = (
+        supabase.table("orders")
+        .select("*")
+        .eq("status", "processing")
+        .contains("cut_result_json", {"worker_protocol": VERTICAL_RIP_QUEUE_PROTOCOL})
+        .order("created_at")
+        .execute()
+    )
+    return (pending.data or []) + (vertical_ready.data or [])
 
 
 def claim_order(order: dict) -> bool:
-    """Atomically claim a pending order so duplicate pollers do not process it."""
-    result = (
+    """Atomically claim a normal pending or explicitly-ready Vertical Rip order."""
+    expected_status = "processing" if _is_ready_vertical_rip_order(order) else "pending"
+    query = (
         supabase.table("orders")
         .update({
             "status": "processing",
             "cut_result_json": _progress_payload(order, 5, "开始处理订单..."),
         })
         .eq("id", order["id"])
-        .eq("status", "pending")
-        .execute()
+        .eq("status", expected_status)
     )
+    if expected_status == "processing":
+        query = query.contains(
+            "cut_result_json", {"worker_protocol": VERTICAL_RIP_QUEUE_PROTOCOL}
+        )
+    result = query.execute()
     if result.data:
         return True
     print(f"  ↪️  Order {order['job_id']} was already claimed by another worker; skipping")
     return False
+
+
+def _vertical_rip_contract_errors(
+    result: dict,
+    expected_fingerprint: str = VERTICAL_RIP_ENGINE_FINGERPRINT,
+) -> list[str]:
+    """Return errors when a vertical result was produced by the wrong engine."""
+    errors: list[str] = []
+    if result.get("engine_fingerprint") != expected_fingerprint:
+        errors.append("missing or invalid engine fingerprint")
+
+    summary = result.get("summary")
+    if not isinstance(summary, dict) or summary.get("engine_fingerprint") != expected_fingerprint:
+        errors.append("summary is missing the engine fingerprint")
+
+    t0_plan = result.get("t0_plan")
+    sheets = t0_plan.get("t0_sheets") if isinstance(t0_plan, dict) else None
+    if not isinstance(sheets, list):
+        errors.append("missing T0 sheet direction metadata")
+    else:
+        for index, sheet in enumerate(sheets, start=1):
+            if sheet.get("layout_orientation") not in VERTICAL_RIP_LAYOUT_ORIENTATIONS:
+                errors.append(f"T0 sheet {index} is missing a valid layout orientation")
+    return errors
 
 
 def download_order_file(order: dict) -> str | None:
@@ -221,7 +278,9 @@ def process_order(order: dict):
             "cut_result_json": _progress_payload(order, pct, msg)
         }).eq("id", order["id"]).execute()
 
-    if order.get("status") == "pending" and not claim_order(order):
+    if (
+        order.get("status") == "pending" or _is_ready_vertical_rip_order(order)
+    ) and not claim_order(order):
         return
 
     try:
@@ -261,9 +320,15 @@ def process_order(order: dict):
         raw_structure = _order_setting(order, upload_settings, "cabinet_structure")
         normalize_structure = getattr(cab_mod, "normalize_cabinet_structure", lambda value: "v1" if str(value or "").strip() == "v1" else "v2")
         cabinet_structure = normalize_structure(raw_structure)
-        normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 101.6)
+        normalize_toe_kick = getattr(cab_mod, "normalize_toe_kick_height", lambda value: 100.6)
         raw_toe_kick = _order_setting(order, upload_settings, "toe_kick_height_mm")
         toe_kick_height_mm = normalize_toe_kick(raw_toe_kick)
+        # Order-level default board thickness. Individual order rows may override
+        # it with a Thickness column, so one order can mix 18mm carcasses and
+        # 15mm drawer boxes; the cutting engines keep those on separate sheets.
+        normalize_thickness = getattr(cab_mod, "normalize_board_thickness", lambda value, default=18.0: 18.0)
+        raw_thickness = _order_setting(order, upload_settings, "board_thickness_mm")
+        board_thickness_mm = normalize_thickness(raw_thickness)
 
         parts_path = os.path.join(tempfile.gettempdir(), f"{job_id}_parts.xlsx")
         calc_kwargs = {}
@@ -273,6 +338,8 @@ def process_order(order: dict):
             calc_kwargs["structure"] = cabinet_structure
         if "toe_kick_height_mm" in inspect.signature(calc_order).parameters:
             calc_kwargs["toe_kick_height_mm"] = toe_kick_height_mm
+        if "board_thickness_mm" in inspect.signature(calc_order).parameters:
+            calc_kwargs["board_thickness_mm"] = board_thickness_mm
 
         calc_result = calc_order(order_path, parts_path, **calc_kwargs)
         cnc_parts = []
@@ -321,8 +388,12 @@ def process_order(order: dict):
                     parts_list.append(f"{counts[t]}{t[0].upper()}")
             if parts_list:
                 cab_summary = f"{len(order_df)} ({'/'.join(parts_list)})"
-        if skipped_items:
-            cab_summary = f"{cab_summary} + {len(skipped_items)} skipped"
+        partial_items = [s for s in skipped_items if s.get("status") == "partial"]
+        hard_skipped_items = [s for s in skipped_items if s.get("status") != "partial"]
+        if partial_items:
+            cab_summary = f"{cab_summary} + {len(partial_items)} partial"
+        if hard_skipped_items:
+            cab_summary = f"{cab_summary} + {len(hard_skipped_items)} skipped"
         color_summary = _summarize_box_colors(cabinet_breakdown)
         if color_summary:
             cab_summary = f"{cab_summary} | {color_summary}"
@@ -335,12 +406,18 @@ def process_order(order: dict):
         upload_settings = dict(_upload_settings(order))
         upload_settings["cabinet_structure"] = cabinet_structure
         upload_settings["toe_kick_height_mm"] = toe_kick_height_mm
+        upload_settings["board_thickness_mm"] = board_thickness_mm
         cut_mode = _order_setting(order, upload_settings, "cut_mode", "t0_start")
         force_t0_start = cut_mode == "t0_start" or bool(order.get("force_t0_start"))
         cut_algorithm = _order_setting(order, upload_settings, "cut_algorithm", "efficient")
         # stack_stretcher = stack_efficiency + 拉条专用大板，共用同一个引擎和设置项。
         # vertical_rip_stack 也是带修边配置的叠切策略，但使用独立的纵切引擎。
-        is_stack = cut_algorithm in ("stack_efficiency", "stack_stretcher", "vertical_rip_stack")
+        is_stack = cut_algorithm in (
+            "full_sheet_stack",
+            "stack_efficiency",
+            "stack_stretcher",
+            "vertical_rip_stack",
+        )
         raw_trim_loss = _order_setting(order, upload_settings, "trim_loss_mm")
         trim_loss_mm = float(5 if raw_trim_loss is None else raw_trim_loss)
         if force_t0_start:
@@ -369,12 +446,20 @@ def process_order(order: dict):
                 force_t0_start=force_t0_start,
                 trim_loss_mm=trim_loss_mm,
             )
+        elif cut_algorithm == "full_sheet_stack":
+            print(f"  🟥 Algorithm: Full Sheet Stack (material-optimized Vertical Rip, trim={trim_loss_mm:g}mm)")
+            from cutting.stack.full_sheet_stack import run_engine as run_full_sheet_stack_engine
+            result = run_full_sheet_stack_engine(
+                parts_path=parts_path,
+                output_path=cut_result_path,
+                cabinet_breakdown=cabinet_breakdown,
+                force_t0_start=force_t0_start,
+                trim_loss_mm=trim_loss_mm,
+            )
         elif is_stack:
-            # 同一个引擎，差别只有拉条走不走专用大板。分成两个可选算法是为了
-            # 同一单能跑两遍对比，不是两套代码。
-            stretcher_board = cut_algorithm == "stack_stretcher"
-            label = "Stack Efficiency" + (" + Stretcher Board" if stretcher_board else "")
-            print(f"  🟦 Algorithm: {label} (trim={trim_loss_mm:g}mm)")
+            # 拉条一律走专用大板，stack_efficiency 和历史的 stack_stretcher
+            # 现在是同一套行为 —— 后者只作为老订单的算法名保留。
+            print(f"  🟦 Algorithm: Stack Efficiency (trim={trim_loss_mm:g}mm)")
             from cutting.stack import run_engine as run_stack_engine
             result = run_stack_engine(
                 parts_path=parts_path,
@@ -382,7 +467,7 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
                 trim_loss_mm=trim_loss_mm,
-                stretcher_board=stretcher_board,
+                stretcher_board=True,
             )
         else:
             print("  🟩 Algorithm: Efficient (existing engine config)")
@@ -393,9 +478,21 @@ def process_order(order: dict):
                 cabinet_breakdown=cabinet_breakdown,
                 force_t0_start=force_t0_start,
             )
+        if cut_algorithm in {"vertical_rip_stack", "full_sheet_stack"}:
+            expected_fingerprint = (
+                FULL_SHEET_STACK_ENGINE_FINGERPRINT
+                if cut_algorithm == "full_sheet_stack"
+                else VERTICAL_RIP_ENGINE_FINGERPRINT
+            )
+            contract_errors = _vertical_rip_contract_errors(result, expected_fingerprint)
+            if contract_errors:
+                raise ValueError(
+                    f"{cut_algorithm} result contract violation: " + "; ".join(contract_errors)
+                )
         result["cut_algorithm"] = cut_algorithm
         result["cabinet_structure"] = cabinet_structure
         result["toe_kick_height_mm"] = toe_kick_height_mm
+        result["board_thickness_mm"] = board_thickness_mm
         result["upload_settings"] = upload_settings
         # CNC parts are intentionally excluded from parts.xlsx and the saw
         # cutting engine. Keep them in the result so the CNC workstation has
@@ -414,6 +511,7 @@ def process_order(order: dict):
         result.setdefault("summary", {})["cut_algorithm"] = cut_algorithm
         result["summary"]["cabinet_structure"] = cabinet_structure
         result["summary"]["toe_kick_height_mm"] = toe_kick_height_mm
+        result["summary"]["board_thickness_mm"] = board_thickness_mm
         if is_stack:
             result["summary"]["config_trim_loss_mm"] = trim_loss_mm
 
@@ -428,8 +526,9 @@ def process_order(order: dict):
             issues = result.setdefault("issues", {})
             integrity_list = issues.setdefault("integrity", [])
             for s in skipped_items:
-                code = "SKIPPED_ORDER_ROW"
-                msg = f"Row {s['row']} ({s['cab_id']}): skipped"
+                is_partial = s.get("status") == "partial"
+                code = "PARTIAL_ORDER_ROW" if is_partial else "SKIPPED_ORDER_ROW"
+                msg = f"Row {s['row']} ({s['cab_id']}): partial output" if is_partial else f"Row {s['row']} ({s['cab_id']}): skipped"
                 if s.get("reason"):
                     msg = f"{msg} — {s['reason']}"
                 elif s.get("type"):
@@ -471,6 +570,7 @@ def process_order(order: dict):
             "cut_algorithm": cut_algorithm,
             "cabinet_structure": cabinet_structure,
             "toe_kick_height_mm": toe_kick_height_mm,
+            "board_thickness_mm": board_thickness_mm,
             "trim_loss_mm": trim_loss_mm if is_stack else order.get("trim_loss_mm"),
             "completed_at": datetime.now().isoformat(),
         }
@@ -483,6 +583,7 @@ def process_order(order: dict):
             fallback_payload.pop("cut_algorithm", None)
             fallback_payload.pop("cabinet_structure", None)
             fallback_payload.pop("toe_kick_height_mm", None)
+            fallback_payload.pop("board_thickness_mm", None)
             fallback_payload.pop("trim_loss_mm", None)
             print("  ⚠️  Supabase REST schema missing order setting columns; writing settings inside cut_result_json only")
             supabase.table("orders").update(fallback_payload).eq("id", order["id"]).execute()

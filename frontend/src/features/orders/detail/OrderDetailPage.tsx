@@ -1,7 +1,7 @@
 "use client";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, ClipboardList, Database, Columns3 } from "lucide-react";
+import { ArrowLeft, Layers, AlertTriangle, Table2, LayoutGrid, Box, CheckCircle2, Ruler, Zap, Database, Columns3, ListOrdered } from "lucide-react";
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { revertCut, isStackAlgorithm, normalizeCutAlgorithm } from "@/lib/order_actions";
@@ -20,14 +20,16 @@ import { T0SheetCard } from "./components/T0SheetCard";
 import { BoardDetailModal } from "./components/BoardDetailModal";
 import { ConfirmCutModal } from "./components/ConfirmCutModal";
 import { CabinetReconciliation } from "./components/CabinetReconciliation";
-import { CutPlanTable, WorkerManual } from "./components/CutPlanTable";
+import { CutPlanTable, getCutPlanLayoutOrder } from "./components/CutPlanTable";
+import { sortByCutPlanOrder } from "./components/cuttingLayoutOrder";
 import { RecoveryCuttingBoardCard } from "./components/RecoveryCuttingBoardCard";
 import { BoardDataView } from "./components/BoardDataView";
+import { CutOutputOrderView } from "./components/CutOutputOrderView";
 
 const CabinetCanvas = dynamic(() => import("@/components/CabinetViewer"), { ssr: false });
 const EMPTY_BOARDS: Board[] = [];
 const EMPTY_INVENTORY_SHORTAGES: NonNullable<CutResult["summary"]["inventory_shortage"]> = [];
-type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
 
 function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | undefined): CutAlgorithm {
   const raw = cutResult?.cut_algorithm
@@ -40,6 +42,8 @@ function resolveCutAlgorithm(order: Order | null, cutResult: CutResult | null | 
 function cutAlgorithmLabelKey(algorithm: CutAlgorithm) {
   return algorithm === "stack_efficiency"
     ? "orders.algorithm.stackEfficiency" as const
+    : algorithm === "full_sheet_stack"
+      ? "orders.algorithm.fullSheetStack" as const
     : algorithm === "stack_stretcher"
       ? "orders.algorithm.stackStretcher" as const
       : algorithm === "vertical_rip_stack"
@@ -56,7 +60,7 @@ export default function OrderDetail() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
-  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "worker" | "data">("layout");
+  const [viewMode, setViewMode] = useState<"layout" | "table" | "cabinets" | "data" | "cutOrder">("layout");
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isReverting, setIsReverting] = useState(false);
   const [selectedCabinetId, setSelectedCabinetId] = useState<string | null>(null);
@@ -86,7 +90,7 @@ export default function OrderDetail() {
   const summary = cutResult?.summary;
   const cutAlgorithm = resolveCutAlgorithm(order, cutResult);
   const cabinetStructure = resolveCabinetStructure(order, cutResult);
-  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "vertical_rip_stack" ? Columns3 : cutAlgorithm === "stack_efficiency" ? Layers : Zap;
+  const CutAlgorithmIcon = cutAlgorithm === "stack_stretcher" ? Ruler : cutAlgorithm === "vertical_rip_stack" ? Columns3 : cutAlgorithm === "stack_efficiency" || cutAlgorithm === "full_sheet_stack" ? Layers : Zap;
   const shortages = summary?.inventory_shortage ?? EMPTY_INVENTORY_SHORTAGES;
   const orderDisplayName = formatOrderDisplayName(order?.filename, id as string);
 
@@ -110,7 +114,7 @@ export default function OrderDetail() {
       const color = entry.color || DEFAULT_BOX_COLOR;
       const stat = ensure(color);
       stat.cabinets += 1;
-      if (stat.parts === 0) stat.parts += (entry.parts?.length || 0) + (entry.pre_cut_parts?.length || 0);
+      if (stat.parts === 0) stat.parts += (entry.parts?.length || 0) + (entry.pre_cut_parts?.length || 0) + (entry.cnc_parts?.length || 0);
     }
     for (const shortage of shortages) {
       const color = shortage.color || DEFAULT_BOX_COLOR;
@@ -145,6 +149,10 @@ export default function OrderDetail() {
       } : undefined,
     };
   }, [cutResult, boards, selectedColor]);
+  const cuttingLayoutOrder = useMemo(
+    () => getCutPlanLayoutOrder(boards, selectedCutResult),
+    [boards, selectedCutResult],
+  );
   const selectedColorStats = colorOptions.find((option) => option.colorKey === selectedColor);
   const selectedExpectedParts = selectedColorStats?.parts || 0;
   const selectedHasLegacyMissingCutData = boards.length === 0 && selectedExpectedParts > 0;
@@ -217,8 +225,14 @@ export default function OrderDetail() {
       const board = boards[i];
       if (!board.t0_sheet_id) continue;
       if (board.t0_source_strip_secondary) continue;
+      if (board.stack_layers && board.stack_layers > 0) {
+        lookup[i] = { stackOf: Math.min(4, board.stack_layers), isLeader: (board.stack_layer || 0) === 0 };
+        continue;
+      }
       if (board.stack_size && board.stack_size > 0) {
-        lookup[i] = { stackOf: board.stack_size, isLeader: (board.stack_layer || 0) === 0 };
+        const gang = Math.max(1, board.stack_gang || 1);
+        const layers = Math.round(board.stack_size / gang);
+        lookup[i] = { stackOf: Math.min(4, layers), isLeader: (board.stack_layer || 0) === 0 };
         continue;
       }
       const color = board.color || DEFAULT_BOX_COLOR;
@@ -330,6 +344,15 @@ export default function OrderDetail() {
               cab_type: cabData.cab_type || "Unknown",
               color: p.color || cabColor,
               is_pre_cut: true,
+            })),
+            ...(cabData.cnc_parts || []).map((p): Part => ({
+              ...p,
+              cut_length: p.cut_length ?? p.Height,
+              cut_width: p.cut_width ?? p.Width,
+              cab_id: cabId,
+              cab_type: cabData.cab_type || "Unknown",
+              color: p.color || cabColor,
+              is_cnc: true,
             })),
           ],
           dimensions: { width: 0, height: 0, depth: 0 }
@@ -518,8 +541,10 @@ export default function OrderDetail() {
             <p className="text-[13px] text-amber-700 mt-1">{t("orderDetail.shortageDesc")}</p>
             <div className="flex flex-wrap gap-2 mt-2">
               {shortages.map(s => (
-                <span key={`${s.board_type}-${s.color || DEFAULT_BOX_COLOR}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 text-[12px] font-medium">
-                  {s.board_type} [{colorLabel(getColor(s.color), locale)}]: {t("orderDetail.need")}{s.needed} / {t("orderDetail.stock")}{s.stock} / {t("orderDetail.missing")}{s.shortage}
+                // Thickness belongs in the key as well as the label: the same
+                // board_type/colour can now be short at 18mm and at 15mm.
+                <span key={`${s.board_type}-${s.color || DEFAULT_BOX_COLOR}-${s.thickness ?? 18}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 text-amber-800 text-[12px] font-medium">
+                  {s.board_type} [{colorLabel(getColor(s.color), locale)}{s.thickness != null && s.thickness !== 18 ? ` · ${s.thickness}mm` : ""}]: {t("orderDetail.need")}{s.needed} / {t("orderDetail.stock")}{s.stock} / {t("orderDetail.missing")}{s.shortage}
                 </span>
               ))}
             </div>
@@ -569,8 +594,8 @@ export default function OrderDetail() {
               <button onClick={() => setViewMode("table")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "table" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
                 <Table2 size={14} /> {t("orderDetail.dataTable")}
               </button>
-              <button onClick={() => setViewMode("worker")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "worker" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
-                <ClipboardList size={14} /> {t("orderDetail.workerManual")}
+              <button onClick={() => setViewMode("cutOrder")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${viewMode === "cutOrder" ? "bg-white text-foreground shadow-sm" : "text-apple-gray hover:text-foreground"}`}>
+                <ListOrdered size={14} /> {t("cutOutputOrder.tabLabel")}
               </button>
             </div>
           </div>
@@ -609,13 +634,9 @@ export default function OrderDetail() {
         />
       )}
 
-      {viewMode === "worker" && selectedHasLegacyMissingCutData && (
-        <div className="bg-card rounded-xl shadow-apple border border-border/30 p-12 text-center text-apple-gray text-[15px]">
-          Reprocess this order to generate {colorLabel(getColor(selectedColor), locale)} worker manual data.
-        </div>
-      )}
-      {viewMode === "worker" && !selectedHasLegacyMissingCutData && (
-        <WorkerManual
+      {/* ── Cut Output Order (finished boards in machine sequence) ── */}
+      {viewMode === "cutOrder" && (
+        <CutOutputOrderView
           boards={boards}
           orderLabel={orderDisplayName}
           cutResult={selectedCutResult}
@@ -647,6 +668,11 @@ export default function OrderDetail() {
         const getTypeFromKey = (key: string) => key.split("|||")[1] || key;
         const getColorFromKey = (key: string) => key.split("|||")[0] || DEFAULT_BOX_COLOR;
         const t1Entries = Object.entries(typeGroups).filter(([key]) => getTypeFromKey(key).toUpperCase().includes("T1")).sort(([a], [b]) => a.localeCompare(b));
+        const orderedT1Entries = sortByCutPlanOrder(
+          t1Entries,
+          cuttingLayoutOrder.t1BoardIds,
+          ([, indices]) => indices.map((index) => boards[index].board_id),
+        );
         const t0Entries = Object.entries(typeGroups).filter(([key]) => getTypeFromKey(key).toUpperCase().includes("T0")).sort(([a], [b]) => a.localeCompare(b));
         const recoveryCuttingBoards = selectedCutResult?.recovery_cutting_boards || [];
         const wasteCategories = [
@@ -774,24 +800,28 @@ export default function OrderDetail() {
         for (const strips of Object.values(t0SheetGroups)) {
           strips.sort((a, b) => (a.board.t0_sheet_index ?? 0) - (b.board.t0_sheet_index ?? 0));
         }
+        const stretcherSheetIds = new Set(
+          (selectedCutResult?.t0_plan?.t0_sheets || [])
+            .filter((sheet) => sheet.stretcher_board === true)
+            .map((sheet) => sheet.sheet_id),
+        );
+        const orderedT0SheetGroups = sortByCutPlanOrder(
+          Object.entries(t0SheetGroups),
+          cuttingLayoutOrder.t0SheetIds,
+          ([sheetId]) => [sheetId],
+          ([sheetId]) => stretcherSheetIds.has(sheetId),
+        );
 
         const renderGroup = ([typeKey, indices]: [string, number[]]) => {
           const type = getTypeFromKey(typeKey);
           const colorKey = getColorFromKey(typeKey);
           const boxColor = getColor(colorKey);
-          const leaders = indices.filter((idx) => stackGroups.lookup[idx]?.isLeader);
+          const leaders = sortByCutPlanOrder(
+            indices.filter((idx) => stackGroups.lookup[idx]?.isLeader),
+            cuttingLayoutOrder.t1BoardIds,
+            (idx) => [boards[idx].board_id],
+          );
           if (leaders.length === 0) return null;
-
-          // Sort leaders by stack quantity (descending) so stacks appear top-left first, then by pattern number
-          leaders.sort((a, b) => {
-            const aStack = stackGroups.lookup[a]?.stackOf ?? 1;
-            const bStack = stackGroups.lookup[b]?.stackOf ?? 1;
-            if (aStack !== bStack) return bStack - aStack;
-            
-            const aPNo = patternNumbering.byIndex[a] ?? 999;
-            const bPNo = patternNumbering.byIndex[b] ?? 999;
-            return aPNo - bPNo;
-          });
 
           return (
             <div key={typeKey} className="flex flex-col gap-y-5 w-full">
@@ -835,7 +865,7 @@ export default function OrderDetail() {
               <div className="px-2">
                 <h2 className="text-[18px] font-bold text-foreground">{t("orderDetail.sectionT1")}</h2>
               </div>
-              {t1Entries.length > 0 ? t1Entries.map(renderGroup) : (
+              {orderedT1Entries.length > 0 ? orderedT1Entries.map(renderGroup) : (
                 <div className="w-full h-32 flex items-center justify-center text-apple-gray/50 text-[14px]">
                   T1 {t("orderDetail.notFound")}
                 </div>
@@ -850,7 +880,7 @@ export default function OrderDetail() {
               {t0SheetCount > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 items-start">
                   {/* T0 Sheet Groups */}
-                  {Object.entries(t0SheetGroups).map(([sheetId, strips]) => {
+                  {orderedT0SheetGroups.map(([sheetId, strips]) => {
                     const sheetPlan = selectedCutResult?.t0_plan?.t0_sheets?.find((s) => s.sheet_id === sheetId);
                     const recoveredStrips = sheetPlan?.recovered_strips || [];
                     return (
@@ -858,14 +888,16 @@ export default function OrderDetail() {
                         key={sheetId}
                         sheetId={sheetId}
                         strips={strips}
-                        sizeColorMap={sizeColorMap}
                         onBoardClick={(b) => setSelectedBoard(b)}
                         recoveredStrips={recoveredStrips}
                         patternNumbering={patternNumbering}
                         stackLookup={isStackAlgorithm(cutAlgorithm) ? stackGroups.lookup : undefined}
                         ripStackLookup={isStackAlgorithm(cutAlgorithm) ? t0RipStackGroups.lookup : undefined}
                         layoutOrientation={sheetPlan?.layout_orientation}
-                        t0SheetStack={(sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1}
+                        t0SheetStack={Math.min(4, (sheetPlan as { t0_sheet_stack?: number } | undefined)?.t0_sheet_stack || 1)}
+                        ripStackSize={sheetPlan?.rip_stack_size || 1}
+                        ripStackStages={sheetPlan?.rip_stack_stages || []}
+                        fillStatus={sheetPlan?.fill_status}
                       />
                     );
                   })}

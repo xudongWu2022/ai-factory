@@ -2,7 +2,17 @@
 
 import { resolveCabinetStructureMetadata } from "@/lib/cabinet_structure_settings.mjs";
 
-export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+export type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+
+export interface T0RipStackStage {
+  group_id: string;
+  stage_index: number;
+  stack_size: number;
+  stack_layer?: number;
+  sheet_ids: string[];
+  shared_rip_widths: number[];
+  parent_group_ids?: string[];
+}
 
 export interface Part {
   part_id: string;
@@ -14,9 +24,17 @@ export interface Part {
   cab_id: string;
   cab_type: string;
   color?: string;
+  thickness?: number;
   rotated?: boolean;
   auto_swapped?: boolean;
+  dynamic_rotated?: boolean;
+  has_grain?: boolean;
+  grain_direction?: "LG" | "SG" | "NONE";
+  grain_axis?: "length" | "width" | "none";
+  grain_locked?: boolean;
+  grain_rotated?: boolean;
   is_pre_cut?: boolean;
+  is_cnc?: boolean;
   source_row?: number;
   reason?: string;
 }
@@ -31,6 +49,9 @@ export interface IntegrityIssue {
 export interface CabinetBreakdownEntry {
   cab_type: string;
   color?: string;
+  thickness?: number;
+  has_grain?: boolean;
+  sheet_grain_axis?: "long_edge" | "none";
   count: number;
   parts: {
     part_id: string;
@@ -70,6 +91,9 @@ export interface Board {
   strip_width: number;
   rip_width?: number;
   color?: string;
+  thickness?: number;
+  has_grain?: boolean;
+  sheet_grain_axis?: "long_edge" | "none";
   parts: Part[];
   trim_loss: number;
   saw_kerf: number;
@@ -91,11 +115,34 @@ export interface Board {
   t0_all_strips?: { strip_width: number; strip_index: number }[];
   t0_remaining_width?: number;
   actual_strip_width?: number;
+  layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
+  /** Full Sheet Stack chose the material-saving mixed-lane candidate. */
+  material_optimized?: boolean;
+  /** Parts of different lengths share one rip lane and need final end cuts. */
+  mixed_length_lane?: boolean;
+  long_edge_trim_parts?: {
+    part_id?: string;
+    cut_length: number;
+    cut_width: number;
+  }[];
+  long_edge_trim_count?: number;
+  long_edge_trim_area?: number;
+  t0_rip_stack_group_id?: string;
+  t0_rip_stack_size?: number;
+  t0_rip_stack_layer?: number;
+  t0_shared_rip_widths?: number[];
+  t0_individual_rip_widths?: number[];
+  t0_rip_stack_stages?: T0RipStackStage[];
   t0_source_strip_width?: number;
   t0_source_strip_label?: string;
   t0_source_strip_secondary?: boolean;
   stack_group_id?: string;
+  /** Total members in the stack group (= stack_layers × stack_gang when uniform). */
   stack_size?: number;
+  /** Machine 叠切 pile height (1..4). Use this for badges / Text Cut Plan stack column. */
+  stack_layers?: number;
+  /** Side-by-side lanes in one pile layer. */
+  stack_gang?: number;
   stack_layer?: number;
   stack_pattern_key?: string;
   stack_context_key?: string;
@@ -118,6 +165,7 @@ export interface Board {
 export interface InventoryShortage {
   board_type: string;
   color?: string;
+  thickness?: number;
   needed: number;
   stock: number;
   shortage: number;
@@ -162,7 +210,11 @@ export interface RecoveryCuttingBoard {
   inline_waste_width?: number;
   recovered_inventory?: RecoveredStrip[];
   stack_group_id?: string;
+  /** Total members (= layers × gang). Prefer stack_layers for 叠切 UI. */
   stack_size?: number;
+  /** Machine 叠切 pile height (1..4). */
+  stack_layers?: number;
+  stack_gang?: number;
   stack_layer?: number;
 }
 
@@ -202,7 +254,22 @@ export interface CutResult {
       t0_sheets_used?: number;
       t0_recovered_strips?: number;
       overall_utilization: number;
+      /** Board thicknesses rolled into this colour; >1 entry means a mixed order. */
+      thicknesses?: number[];
     }>;
+    /** One entry per (colour, thickness) cutting partition. */
+    by_material?: Array<{
+      color: string;
+      thickness: number;
+      parts_total?: number;
+      parts_placed?: number;
+      total_parts_placed?: number;
+      boards_used: number;
+      t0_sheets_used?: number;
+      overall_utilization: number;
+    }>;
+    thicknesses_used?: number[];
+    board_thickness_mm?: number;
   };
   boards: Board[];
   cnc_parts?: Array<{
@@ -220,11 +287,13 @@ export interface CutResult {
   cut_mode?: "inventory_first" | "t0_start";
   cut_algorithm?: CutAlgorithm;
   cabinet_structure?: "v1" | "v2";
+  board_thickness_mm?: number;
   upload_settings?: {
     cut_algorithm?: CutAlgorithm;
     cut_mode?: "inventory_first" | "t0_start";
     trim_loss_mm?: number;
     cabinet_structure?: "v1" | "v2";
+    board_thickness_mm?: number;
   };
   recovered_inventory?: RecoveredStrip[];
   recovery_cutting_boards?: RecoveryCuttingBoard[];
@@ -232,8 +301,19 @@ export interface CutResult {
   t0_plan?: {
     t0_sheets?: Array<{
       sheet_id: string;
+      thickness?: number;
+      has_grain?: boolean;
+      sheet_grain_axis?: "long_edge" | "none";
       layout_orientation?: "portrait_width_axis" | "landscape_long_axis";
       recovered_strips?: RecoveredStrip[];
+      rip_stack_group_id?: string;
+      rip_stack_size?: number;
+      rip_stack_layer?: number;
+      rip_stack_sheet_ids?: string[];
+      shared_rip_widths?: number[];
+      individual_rip_widths?: number[];
+      rip_stack_stages?: T0RipStackStage[];
+      fill_status?: string;
       [key: string]: unknown;
     }>;
     [key: string]: unknown;
@@ -287,12 +367,6 @@ export interface PatternNumbering {
   total: number;
 }
 
-export interface StackInfo {
-  groupSize: number;
-  stackOf: number;
-  isLeader: boolean;
-}
-
 export interface RipStackInfo {
   stackOf: number;
   isLeader: boolean;
@@ -303,26 +377,4 @@ export interface SizeColor {
   border: string;
   text: string;
   light: string;
-}
-
-export interface EngineeringGroup {
-  key: string;
-  engNo: number;
-  sourcePriority?: number;
-  boardType: string;
-  color?: string;
-  boardWidth: number;
-  totalLength: number;
-  trimSetting: number;
-  sourceBoardCount: number;
-  boards: Board[];
-  patterns: {
-    sampleBoard: Board;
-    boardCount: number;
-    cutRows: { cutLength: number; pieces: number; stackOf?: number }[];
-  }[];
-  needsWidthRip: boolean;
-  ripStockWidthMm: number | null;
-  distinctCutPatterns: number;
-  inconsistent?: boolean;
 }

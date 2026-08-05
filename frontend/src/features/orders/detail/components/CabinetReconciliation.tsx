@@ -22,6 +22,13 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
     const result: Row[] = [];
     const breakdown = cutResult?.cabinet_breakdown;
     if (!breakdown || !cutResult?.boards) return result;
+    const deferredUncutPartIds = new Set(
+      (cutResult.issues?.unmatched_parts || [])
+        .map((part) => part as Record<string, unknown>)
+        .filter((part) => part.deferred === true || String(part.component || "").toLowerCase().includes("stretcher"))
+        .map((part) => String(part.part_id || ""))
+        .filter(Boolean)
+    );
 
     // Aggregate rendered parts per cab_id
     const renderedByCab: Record<string, Map<string, { Height: number; Width: number; auto_swapped?: boolean }>> = {};
@@ -49,10 +56,15 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
       const missing: Row["missing"] = [];
       const extra: Row["extra"] = [];
       const dimMismatch: Row["dimMismatch"] = [];
+      let deferredUncutCount = 0;
 
       for (const [pid, exp] of expectedMap) {
         const got = renderedMap.get(pid);
         if (!got) {
+          if (deferredUncutPartIds.has(pid)) {
+            deferredUncutCount += 1;
+            continue;
+          }
           missing.push({ part_id: pid, component: exp.component, expected: fmtDim(exp.Height, exp.Width) });
           continue;
         }
@@ -76,7 +88,7 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
       result.push({
         cab_id,
         cab_type: entry.cab_type,
-        expected: entry.count,
+        expected: Math.max(0, entry.count - deferredUncutCount),
         rendered: renderedMap.size,
         missing,
         extra,
@@ -158,5 +170,3 @@ export function CabinetReconciliation({ cutResult }: { cutResult: CutResult | nu
     </div>
   );
 }
-
-export default CabinetReconciliation;

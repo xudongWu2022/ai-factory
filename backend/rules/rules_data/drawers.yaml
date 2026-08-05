@@ -1,0 +1,210 @@
+# 抽屉盒拆解规则 (rules-as-data)。
+#
+# 抽屉盒的三个方向各由一件事决定:
+#   宽 <- 滑轨    内宽 = 柜内净宽 − 该滑轨的内宽空隙;外宽 = 内宽 + 2×抽帮厚
+#   长 <- 标称    侧板长 = 标称长度 − 2×抽帮厚 (C26224 产线口径,与滑轨品牌无关)
+#   高 <- 抽面    抽帮高按抽面高查表 (A 型 / B-L 型两套)
+#
+# 「内宽空隙」是厂家给的唯一常数,各家不同。Blum MOVENTO 资料 p4 给了 4 档抽帮厚的
+# 外宽扣减对照表,用上面这条公式可以完整复现 (见 tests/test_drawers.py),所以这个
+# 模型不是拟合出来的 —— 它就是厂家的算法。
+#
+# 常见误解:抽面用的「扣 10mm」只在抽帮厚 16mm 时成立。厚度一变扣减就变
+# (16→10, 15→12, 13→16, 12→18),不能当固定空隙用,也不需要再单独扣 2mm 封边 ——
+# 厂家给的扣减已经是成品外宽。
+
+version: 1
+
+# role: production = 本厂默认选型会选到它;override = 只在项目指定时用;reference = 参考资料。
+# inner_clearance 为 null 表示该轨的空隙常数没有出处 —— drawer_box() 必须拒绝出数,
+# 不许拿别的轨的常数顶替。重型轨截面更大,空隙几乎不可能和普通轨一样。
+slides:
+  salice_a7555:
+    label: Salice 普通滑轨 A7555-9/12/15/18/21 (前孔位)
+    role: production
+    inner_clearance: 42.0          # 反解值,非厂家资料
+    side_thickness: [15.0]
+    lengths_in: [9, 12, 15, 18, 21]
+    # 厂家口径 LC = LN − 10 (侧板贯通),产线不用;见 box 段裁决说明
+    accessory: {卡座: A750.010}
+    confirmed: false
+    source: |
+      料号来自《五金_滑轨选型规则》(5 份 Salice 项目清单核实)。
+      空隙 42:原为反解值,2026-08-01 在 Salice F70 目录 p24 找到厂家原表 ——
+      「Per spessore cassetto 16/15/14/13/12 mm -> Sottrarre 10/12/14/16/18 mm」,
+      其中 15mm -> 扣 12 正是工厂给的那条公式。注意那个 12 是**整体扣减**,
+      不是「2mm 封边 + 10mm 空隙」—— 原推测的拆法是误解。
+      该表出自 F70 目录;A7555 沿用同厂口径,仍待 A7555 自己的资料确认。
+
+  salice_f70:
+    label: Salice 重型滑轨 F70-15F/21F/27 (前孔位)
+    role: production
+    inner_clearance: 42.0          # 官方值,与 A7555/Blum 同
+    side_thickness: [15.0]         # 官方允许 ≤16;本厂抽帮按 15 (与 A7555 同料,待确认)
+    lengths_in: [15, 21, 27]
+    # 厂家口径 LC = LN − 10 (官方 p9,侧板贯通),产线不用;见 box 段裁决说明
+    accessory: {前锁扣: AFCGXX3B}
+    confirmed: true
+    source: |
+      Salice F70 官方目录 (salice.com Salice_F70_eng.pdf) p9:
+      「The internal width of the drawer is 42 mm less than the internal width of
+      the cabinet」+「LC = LN - 10」+「Max. drawer side thickness: 16 mm」。
+      p24 另有厂家扣减表 16/15/14/13/12 -> 10/12/14/16/18,与 Blum p4 逐档相同
+      (且多一行 14->14),由 test_salice_deduction_table 逐档复现。
+
+  sh_standard:
+    label: 星徽 SH-ABC 普通滑轨 15/18/21" (后孔位)
+    role: production
+    inner_clearance: 50.0
+    side_thickness: [20.0]         # N3F1Y 安装图标 Max 20
+    lengths_in: [15, 18, 21]       # 本厂只用这三个长度
+    cabinet_depth_offset: [19.0, 55.0]   # 柜内深须在 [标称+19, 标称+55]
+    # 厂家口径 SKL = 标称 (N3F1Y 规格表,侧板贯通),产线不用
+    load_kg: 35.0
+    confirmed: false
+    source: |
+      空隙 50 有出处 (N3F1Y 安装说明「SKW=LW−50」),但**本厂正式料号仍缺**。
+      知识库明写「不能把候选 N3F2Y 自动写成本厂料号」—— N3F1Y 同理,它是用户另发的
+      一份候选。若本厂实际用的 SH 型号不是这两个,50 就要重新核。
+
+  blum_movento:
+    label: Blum MOVENTO 769. 托底轨
+    role: override                 # 只有项目指定 Blum 时才用
+    inner_clearance: 42.0
+    side_thickness: [12.0, 13.0, 15.0, 16.0]   # 官方标称 13(1/2")–16(5/8")
+    lengths_in: [18, 21, 24, 27, 30]
+    # 厂家口径 Drawer length = 标称 (p4,侧板贯通),产线不用
+    min_inner_drawer_width: 170.0  # 锁扣决定的最小内宽
+    confirmed: true
+    source: movento_ep_dok_bus p4「Drawer box specifications」四档扣减表
+
+  grass_dynapro19:
+    label: Grass Dynapro 19 全展托底轨
+    role: reference                # 知识库选型表里没有此轨,仅作模型佐证
+    inner_clearance: 50.0
+    side_thickness: [19.0]         # 该型号专为 19mm(3/4") 抽帮设计
+    lengths_in: [9, 12, 15, 18, 21]
+    # 厂家口径 length of Drawer = 标称 (p34,侧板贯通),产线不用
+    inner_width_tolerance: [0.0, -1.5]
+    confirmed: true
+    source: Grass Dynapro 19 目录 p34「Inside Drawer Width = Inside Cabinet Width - 50」
+
+# 选型规则 —— 来源《MJK6228A 知识库/五金_滑轨选型规则》「已确认的普通柜组合」+ 临时判断表。
+# 顺序即优先级,命中即停。只适用于普通直线柜:转角/盲柜走专用成套系统,不是一对直线滑轨。
+selection:
+  corner_blocked:
+    note: |
+      转角盲柜 / 一字盲柜用成套机构,不套用普通滑轨规则:
+      一字盲柜小飞碟 = Rev-A-Shelf 5372-21-MP-L + 5372-SC-KIT-2;
+      L 型转角柜转盘 = Rev-A-Shelf 4WLS401-32-BS52 (层板数须由 BOM 确认)。
+    codes: [BCB, WBC, LSCB, WAC, WDC, CSB]
+  rules:
+    - {when: project_override,        slide: null,          hole: null,  why: 项目已指定 F70/GS4260/Blum 等料号时按项目执行}
+    - {when: "width_in > 30",         slide: salice_f70,    hole: front, why: 柜体外宽 > 30" 默认重型轨}
+    - {when: "hinge == salice",       slide: salice_a7555,  hole: front, why: 萨里奇铰链 → 前孔位方案}
+    - {when: "hinge == sh",           slide: sh_standard,   hole: rear,  why: 星徽铰链 → 后孔位方案}
+  caveats:
+    - 柜体外宽正好 30" 默认按普通范围,但项目清单已有 30" 电器柜用 F70-21F 的覆盖实例
+    - 小于 30" 也有 21"宽/30"深 的碎纸机/洗衣篮柜用 F70-27 —— 承重、深度、功能可覆盖宽度规则
+    - 载荷超普通轨额定值时改用重型轨;载荷含抽屉自重 + 内容物
+
+# 抽面高 -> 抽帮高。两列都是厂家给的英寸值,mm 由 ×25.4 得出 (excel 里的 mm 是四舍五入)。
+# 《A型、B型、L型抽面与抽帮数据》备注:「这次做抽屉盒子,高度应该都按A型」-> 默认 A。
+side_height_by_face:
+  A:
+    6:    4.125     # 6/12/12 抽、6/6/18 抽的 6" 抽面
+    7.5:  4.5       # 4 等抽
+    10:   6.0       # 3 等抽
+    12:   7.5       # 6/12/12 抽
+    15:   9.0       # 2 等抽
+    18:   10.5      # 6/6/18 抽
+  B_L:
+    6:    3.149606  # 一抽带门
+    6.5:  2.755906  # 等分 4 抽
+    9:    4.724409  # 等分 3 抽
+    10.5: 5.905512  # 12"(6/12/12 抽)
+    14:   9.0       # 等 2 两抽
+    15:   9.84252   # 18"(6/6/18 抽)
+
+# 抽面配置 -> 各抽抽面高 (英寸,自上而下)。
+# 每种配置的抽面高之和 = 30" = 地柜 34.5" − 踢脚 4.5",六种无一例外 (由 test 锁住)。
+face_stacks:
+  "2等抽":    [15, 15]
+  "3等抽":    [10, 10, 10]
+  "4等抽":    [7.5, 7.5, 7.5, 7.5]
+  "6/12/12":  [6, 12, 12]
+  "6/6/18":   [6, 6, 18]
+
+# 抽屉盒件表 —— 统一构造:**前后板通长** (2026-08-03 按产线裁决)。
+# 前板/背板跑满外宽 OW,两块侧板夹在中间,侧板长 = NL − 2×抽帮厚。
+#
+# C26224 实物 (板件清单-封边ban汇总.md):
+#   2DRB363518T  前后板 DF/DH = 866.4 = OW (柜内净宽 878.4 − 42 + 2×15)
+#                侧板   DL/DR = 351.0 = 381(15" 标称) − 2×15
+#   抽帮高 229 ≈ A 表 15" 抽面 → 9.0" = 228.6 (ban 取整)
+#
+# 注意:四家厂家目录配图都是「侧板贯通」(F70 p9 的 LC = LN − 10 就是那套口径),
+# 与产线相反。2026-08-03 用户裁决**以生产订单为准**,故本表按前后板通长出数;
+# 厂家的 side_length_rule 已从各轨删除,仅在 source 注释里留档。
+# 两种构造混用会算出装不上的盒子 —— 改回去必须整表一起改。
+#
+# 已知偏差:2DRB303518T 前后板实物 716,按模型 OW = 726−42+30 = 714,差 2mm;
+# 36" 柜分毫不差。单订单解释不了,见 missing。
+box:
+  construction: front_through
+  parts:
+    - {part: drawer_side,  qty: 2, length: "SL", width: "dh"}   # SL = NL − 2×dt
+    - {part: drawer_front, qty: 1, length: "OW", width: "dh"}
+    - {part: drawer_back,  qty: 1, length: "OW", width: "dh"}
+    # 底板落在四面板的槽里,两个方向都加 2×槽深。前后向净空 = 侧板长 SL。
+    - {part: drawer_bottom, qty: 1, length: "SL + 2*gd", width: "IW + 2*gd", thickness: bottom}
+
+# 底板 —— 2026-08-01 查完四家厂家资料后的结论。
+#
+# 「嵌槽还是钉底」这个问题**已经被硬件回答了:必须嵌槽**,不是工艺偏好。
+# 四家托底轨全部要求底板下表面离侧板下沿留出 10–13mm:挂钩就是伸进这个空间从下面
+# 抓住底板的。钉底会让这个距离变成 0(甚至负),挂钩根本无处安放。
+#
+# 还差的只剩槽深和底板厚 —— 这两个厂家资料确实不管,是抽屉制作方自己定。
+# 定了槽深就能出底板尺寸:长 = 抽屉内长 + 2×槽深,宽 = 内宽 + 2×槽深。
+bottom:
+  joinery: grooved               # 由硬件约束推出,非选择
+  recess_mm:                     # 底板下表面 离 侧板下沿
+    blum_movento: 13.0           # p4「Bottom recess 13 (1/2")」定值
+    salice_f70: 13.0             # p24 剖面「13 MAX」上限
+    salice_a7555: 13.0           # 同厂默认
+    grass_dynapro19: [10.0, 12.7]  # p34「10 (3/8") - 12.7 (1/2")」范围
+    sh_standard: null            # N3F1Y 只给了后板开槽打孔,底板未标
+  # 槽深/底板厚查证结论 (2026-08-01,查了滑轨厂 + 柜体行业标准两条线):
+  #
+  # 1) 滑轨厂:四家目录全部只规定 recess,不碰构造与厚度 —— 它们只管硬件接口。
+  # 2) 柜体标准:AWI/AWS《Architectural Woodwork Standards》Section 10 管这个,但按
+  #    Grade(Economy/Custom/Premium)分档的完整条文在付费标准 ANSI/AWI 0641 里。
+  #    公开可查的、引用 AWI 的机构项目规范(UTA 06 41 00 建筑木作)写得很明确:
+  #      「Back Panels, Drawer Components, and Drawer Bottoms: Minimum 1/2" thick」
+  #      「Drawer Construction Technique: **As recommended by fabricator**」
+  #
+  # 也就是说:**底板厚度有行业下限可依,槽深则连标准都不管,明写由制作方决定**。
+  # 所以这一条不是"资料没查到",是"按定义就该工厂拍板" —— 查证到此为止。
+  # 2026-08-01 工厂暂定值(**假设,非厂家/标准数据**),先按这个出件表,拿到确认再改这两行:
+  groove_depth: 6.0              # 槽深 (1/4")
+  panel_thickness: 12.7          # 底板厚 (1/2"),即 UTA/AWI 规范的行业下限
+  provisional: true              # 上面两个数是暂定 -> 底板件表带此标记
+  references:
+    - Blum MOVENTO p4「Bottom recess 13 (1/2")」
+    - Salice F70 目录 p24 剖面「13 MAX」
+    - Grass Dynapro 19 p34「10 (3/8") - 12.7 (1/2")」
+    - 'UTA 06 41 00 (引用 AWI)「Drawer Bottoms: Minimum 1/2" thick」+「Drawer Construction Technique: As recommended by fabricator」'
+    - 业界常规:1/4"(6mm) 宽 × 1/4"(6mm) 深的槽 (配 1/4" 底板);1/2" 底板需 1/2" 宽槽
+
+missing:
+  - "底板槽深 + 底板厚度 -> 底板长宽。已查证:滑轨厂不管,柜体标准也明写「由制作方决定」,\n    只能工厂拍板。嵌槽/钉底 与 离底高度 已确认,见 bottom"
+  - 背板挂钩孔/后缺口 (Blum Ø6×10 + 50mm) 是否需要进下料数据
+  - "Salice A7555 原始资料:空隙 42 已被 C26224 间接实证 (36\" 柜外宽 866.4
+    = 878.4−42+30 分毫不差),但厂家自己的资料仍没拿到"
+  - "30\" 抽屉盒差 2mm:2DRB303518T 前后板实物 716,模型 OW = 714;36\" 柜
+    精确吻合。同一订单自相矛盾,需复测实物或再来一张 30\" 抽屉柜订单"
+  - "抽面缝隙分配:宽 = W−3 已定;2 抽合计 10.0 (每面比名义少 5) 已实证,
+    但多抽怎么分 (两道缝还是三道、等不等分) 推不出,需 3/4 抽订单实物"
+  - 星徽普通轨本厂正式料号 (现用 N3F1Y 的 50,候选而非确认)
+  - F70 本厂抽帮厚取值 (官方 ≤16,现按 15 与 A7555 同料)

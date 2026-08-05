@@ -39,7 +39,7 @@ def test_process_order_prefers_upload_settings_over_column_defaults(tmp_path, mo
     pd.DataFrame([{"Type": "wall"}]).to_excel(order_path, index=False)
     seen = {}
 
-    def calculator_process(path, output, *, include_skipped_items=False, structure="v2", toe_kick_height_mm=101.6):
+    def calculator_process(path, output, *, include_skipped_items=False, structure="v2", toe_kick_height_mm=100.6):
         seen["structure"] = structure
         seen["toe_kick_height_mm"] = toe_kick_height_mm
         return pd.DataFrame([{"component": "Side Panel", "Height": 1, "Width": 1}]), {}, []
@@ -90,7 +90,7 @@ def test_process_order_prefers_upload_settings_over_column_defaults(tmp_path, mo
         "cut_algorithm": "stack_efficiency",
         "cut_mode": "t0_start",
         "cabinet_structure": "v2",
-        "toe_kick_height_mm": 101.6,
+        "toe_kick_height_mm": 100.6,
         "trim_loss_mm": 5,
         "cut_result_json": {
             "upload_settings": {

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="440" viewBox="0 0 1200 440"
+     role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">AI Factory — cabinet order spreadsheet to machine-ready cut plan</title>
+  <desc id="heroDesc">One raw T0 sheet, 1219.2 by 2438.4 mm, planned into three rip lanes of 876.3, 876.3 and 573.6 mm. The first lane holds two 569.6 mm parts, the second holds four 285.8 mm parts, the third holds 608.6, 303.8 and 285.8 mm parts. Hatched areas are waste. A badge reads: shared rip times 4, 876.3 plus 876.3 plus 573.6.</desc>
+
+  <defs>
+    <pattern id="waste" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="#171C1F"/>
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#2C3437" stroke-width="1.8"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="440" rx="24" fill="#0B0D0E"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="438.5" rx="23.25" fill="none" stroke="#1E2427" stroke-width="1.5"/>
+
+  <!-- ── title block ─────────────────────────────────────────── -->
+  <g id="title-block">
+    <rect x="64" y="70" width="44" height="4" rx="2" fill="#E8A33D"/>
+
+    <text x="64" y="112" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="19" letter-spacing="3.4" fill="#838B90">CABINET SHOP · PANEL CUTTING</text>
+
+    <text x="62" y="192" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+          font-size="74" font-weight="700" letter-spacing="-1.2" fill="#F2F0EC">AI Factory</text>
+
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+       font-size="23" fill="#B4BBBF">
+      <text x="64" y="248">Turns a customer's cabinet order sheet into a</text>
+      <text x="64" y="282">machine-ready cut plan — which raw sheets to</text>
+      <text x="64" y="316">rip, at what fence values, in what order.</text>
+    </g>
+
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#6E767B">
+      <text x="64" y="370">Python · Next.js 16 · React 19 · Supabase</text>
+      <text x="64" y="398">4 cutting strategies · T0 1219.2 × 2438.4 mm</text>
+    </g>
+  </g>
+
+  <!-- ── project proof: one planned T0 sheet ─────────────────── -->
+  <g id="sheet-plan">
+    <text x="680" y="82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" letter-spacing="1.8" fill="#6E767B">ONE T0 SHEET · LANE WIDTHS IN mm</text>
+
+    <!-- lane measures -->
+    <g stroke="#394145" stroke-width="1.4" fill="none">
+      <path d="M680 126 L680 120 L843.9 120 L843.9 126"/>
+      <path d="M845.9 126 L845.9 120 L1009.8 120 L1009.8 126"/>
+      <path d="M1011.8 126 L1011.8 120 L1119.1 120 L1119.1 126"/>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="19"
+       fill="#F2F0EC" text-anchor="middle">
+      <text x="761.95" y="112">876.3</text>
+      <text x="927.85" y="112">876.3</text>
+      <text x="1065.45" y="112">573.6</text>
+    </g>
+
+    <!-- sheet substrate -->
+    <rect x="680" y="130" width="456" height="228" rx="2" fill="#171C1F" stroke="#2E3639" stroke-width="1.2"/>
+
+    <!-- parts -->
+    <g fill="#E9E2D5" stroke="#C6BCA8" stroke-width="0.8">
+      <rect x="680" y="130" width="163.9" height="106.5" rx="1.5"/>
+      <rect x="680" y="238.1" width="163.9" height="106.5" rx="1.5"/>
+
+      <rect x="845.9" y="130" width="163.9" height="53.4" rx="1.5"/>
+      <rect x="845.9" y="185" width="163.9" height="53.4" rx="1.5"/>
+      <rect x="845.9" y="240" width="163.9" height="53.4" rx="1.5"/>
+      <rect x="845.9" y="295" width="163.9" height="53.4" rx="1.5"/>
+
+      <rect x="1011.8" y="130" width="107.3" height="113.8" rx="1.5"/>
+      <rect x="1011.8" y="245.4" width="107.3" height="56.8" rx="1.5"/>
+      <rect x="1011.8" y="303.8" width="107.3" height="53.4" rx="1.5"/>
+    </g>
+
+    <!-- waste -->
+    <g fill="url(#waste)">
+      <rect x="1119.1" y="130" width="16.9" height="228"/>
+      <rect x="680" y="344.6" width="163.9" height="13.4"/>
+      <rect x="845.9" y="348.4" width="163.9" height="9.6"/>
+    </g>
+
+    <!-- part sizes -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18"
+       fill="#1A1D1F" text-anchor="middle">
+      <text x="761.95" y="189.75">569.6</text>
+      <text x="761.95" y="297.85">569.6</text>
+
+      <text x="927.85" y="163.2">285.8</text>
+      <text x="927.85" y="218.2">285.8</text>
+      <text x="927.85" y="273.2">285.8</text>
+      <text x="927.85" y="328.2">285.8</text>
+
+      <text x="1065.45" y="193.4">608.6</text>
+      <text x="1065.45" y="280.3">303.8</text>
+      <text x="1065.45" y="337">285.8</text>
+    </g>
+
+    <!-- shared-rip badge, as the app prints it -->
+    <rect x="680" y="376" width="440" height="32" rx="16" fill="#241B0C" stroke="#E8A33D" stroke-width="1.2"/>
+    <text x="700" y="397" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+          font-size="18" fill="#E8A33D">SHARED RIP ×4 · 876.3 + 876.3 + 573.6</text>
+  </g>
+</svg>

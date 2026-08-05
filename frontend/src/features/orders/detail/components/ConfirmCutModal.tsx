@@ -10,6 +10,7 @@ import {
   logInventoryTransaction,
   summarizeRecoveredInventory,
 } from "@/lib/inventory_movements";
+import { isStretcherWidth } from "@/lib/board_size_presets";
 import type { Order } from "./types";
 
 export function ConfirmCutModal({ order, onConfirmed, onClose }: {
@@ -52,7 +53,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
       } else if (alive) {
         setStockManagedColors(new Set());
       }
-      // Load non-recoverable board types from board_specs (e.g. T1-101.6x2438.4)
+      // Load non-recoverable board types from board_specs (e.g. T1-100.6x2438.4)
       const { data: nonRecRows } = await supabase
         .from("board_specs")
         .select("board_type")
@@ -93,7 +94,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
   const managedRecoveredCounts = useMemo(() => {
     return recoveredCounts
       .filter((row) => stockManagedColors.has(row.color || DEFAULT_BOX_COLOR))
-      .filter((row) => row.width === 101.6 || !nonRecoverableBTs.has(row.board_type));
+      .filter((row) => isStretcherWidth(row.width) || !nonRecoverableBTs.has(row.board_type));
   }, [recoveredCounts, stockManagedColors, nonRecoverableBTs]);
 
   const isT0StartOrder = order.cut_mode === "t0_start"
@@ -147,7 +148,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
         const totalUsed = u.planned + (extras[u.key] || 0);
         if (totalUsed <= 0) continue;
 
-        const movement = await adjustInventoryStock(u.board_type, u.color, -totalUsed, { createIfMissing: true });
+        const movement = await adjustInventoryStock(u.board_type, u.color, -totalUsed, { createIfMissing: true, thickness: u.thickness });
         await logInventoryTransaction("consume_stock", u.board_type, u.color, -totalUsed, {
           order_id: order.id,
           job_id: order.job_id,
@@ -164,6 +165,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
       // 2. Increment inventory for recovered scrap pieces (T0 leftover → T1 stock)
       for (const row of managedRecoveredCounts) {
         const movement = await adjustInventoryStock(row.board_type, row.color, row.count, {
+          thickness: row.thickness,
           width: row.width,
           createIfMissing: true,
         });
@@ -217,6 +219,7 @@ export function ConfirmCutModal({ order, onConfirmed, onClose }: {
           return {
             board_type: usage?.board_type || key.split("|")[0],
             color: usage?.color || key.split("|")[1] || DEFAULT_BOX_COLOR,
+            thickness: usage?.thickness ?? Number(key.split("|")[2] ?? 18),
             count,
           };
         });

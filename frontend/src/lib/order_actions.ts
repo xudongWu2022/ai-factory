@@ -10,22 +10,32 @@ import {
   buildSettingsPayload,
   isMissingOrderSettingsColumn,
 } from "@/lib/cabinet_structure_settings.mjs";
+import { isStretcherWidth } from "@/lib/board_size_presets";
 
 export type CutMode = "inventory_first" | "t0_start";
 // stack_stretcher = stack_efficiency + 拉条专用大板（后端同一个引擎，一个开关）。
 // 判叠切专属 UI 一律用 isStackAlgorithm，别写 === "stack_efficiency" —— 漏一处
 // 就会把新算法的订单当成 efficient，叠切分组显示直接消失。
-export type CutAlgorithm = "efficient" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
-export const STACK_ALGORITHMS = ["stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
+export type CutAlgorithm = "efficient" | "full_sheet_stack" | "stack_efficiency" | "stack_stretcher" | "vertical_rip_stack";
+export const STACK_ALGORITHMS = ["full_sheet_stack", "stack_efficiency", "stack_stretcher", "vertical_rip_stack"] as const;
+export const VERTICAL_RIP_ALGORITHMS = ["full_sheet_stack", "vertical_rip_stack"] as const;
+export const VERTICAL_RIP_QUEUE_PROTOCOL = "vertical-rip-v1-ready";
 export const isStackAlgorithm = (algorithm?: string | null): boolean =>
-  algorithm === "stack_efficiency" || algorithm === "stack_stretcher" || algorithm === "vertical_rip_stack";
+  !!algorithm && (STACK_ALGORITHMS as readonly string[]).includes(algorithm);
+export const isVerticalRipAlgorithm = (algorithm?: string | null): boolean =>
+  !!algorithm && (VERTICAL_RIP_ALGORITHMS as readonly string[]).includes(algorithm);
 export const normalizeCutAlgorithm = (raw?: string | null): CutAlgorithm =>
-  raw === "stack_efficiency" || raw === "stack_stretcher" || raw === "vertical_rip_stack" || raw === "efficient"
-    ? raw
+  raw === "efficient" || (STACK_ALGORITHMS as readonly string[]).includes(raw || "")
+    ? (raw as CutAlgorithm)
     : "efficient";
 export type CabinetStructure = "v1" | "v2";
 
-export { normalizeCabinetStructure, normalizeToeKickHeight } from "@/lib/cabinet_structure_settings.mjs";
+export {
+  normalizeCabinetStructure,
+  normalizeToeKickHeight,
+  normalizeBoardThickness,
+  DEFAULT_BOARD_THICKNESS_MM,
+} from "@/lib/cabinet_structure_settings.mjs";
 
 export interface UploadSettings {
   cutAlgorithm: CutAlgorithm;
@@ -33,14 +43,18 @@ export interface UploadSettings {
   trimLossMm: number;
   cabinetStructure: CabinetStructure;
   toeKickHeightMm: number;
+  // 订单级默认板厚。订单表里的「厚度」列可以逐行覆盖它，所以一张单可以
+  // 同时有 18mm 柜体和 15mm 抽屉，排板时两者绝不共用一张大板。
+  boardThicknessMm: number;
 }
 
 export const DEFAULT_UPLOAD_SETTINGS: UploadSettings = {
-  cutAlgorithm: "stack_efficiency",
+  cutAlgorithm: "vertical_rip_stack",
   cutMode: "t0_start",
   trimLossMm: 5,
   cabinetStructure: "v2",
-  toeKickHeightMm: 101.6,
+  toeKickHeightMm: 100.6,
+  boardThicknessMm: 18,
 };
 
 export interface SubmitOrderInput {
@@ -82,17 +96,25 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
   const fileUrl = supabase.storage.from("order-files").getPublicUrl(storagePath).data.publicUrl;
 
   const settingsPayload = buildSettingsPayload(settings);
+  const isVerticalRip = settings.cutAlgorithm === "vertical_rip_stack";
+  const initialUploadResult = {
+    upload_settings: { ...settingsPayload, cut_mode: settings.cutMode },
+    ...(isVerticalRip ? { worker_protocol: VERTICAL_RIP_QUEUE_PROTOCOL } : {}),
+  };
   const orderPayload = {
     job_id: jobId,
     filename,
-    status: "pending",
+    status: isVerticalRip ? "processing" : "pending",
     file_url: fileUrl,
     cut_mode: settings.cutMode,
   };
+  const verticalQueuePayload = isVerticalRip
+    ? { cut_result_json: initialUploadResult }
+    : {};
 
   const { error: insertError } = await supabase
     .from("orders")
-    .insert({ ...orderPayload, ...settingsPayload });
+    .insert({ ...orderPayload, ...settingsPayload, ...verticalQueuePayload });
 
   if (insertError) {
     if (!isMissingOrderSettingsColumn(insertError)) {
@@ -102,9 +124,7 @@ export async function submitOrder({ blob, filename, settings }: SubmitOrderInput
       .from("orders")
       .insert({
         ...orderPayload,
-        cut_result_json: {
-          upload_settings: { ...settingsPayload, cut_mode: settings.cutMode },
-        },
+        cut_result_json: initialUploadResult,
       });
     if (fallbackError) {
       throw new Error(`订单创建失败: ${fallbackError.message}`);
@@ -119,7 +139,7 @@ interface RevertOrder {
   job_id: string;
   status: string;
   cut_result_json: Parameters<typeof calculatePlannedBoardUsage>[0];
-  extra_boards_used?: Array<{ board_type: string; color?: string; count: number }>;
+  extra_boards_used?: Array<{ board_type: string; color?: string; thickness?: number; count: number }>;
 }
 
 export async function revertCut(order: RevertOrder) {
@@ -129,21 +149,24 @@ export async function revertCut(order: RevertOrder) {
   if (!cutResult) return;
 
   // 1. Calculate how many boards/sheets to restore.
-  const boardUsage: Record<string, { board_type: string; color: string; count: number }> = {};
+  const boardUsage: Record<string, { board_type: string; color: string; thickness: number; count: number }> = {};
   for (const usage of calculatePlannedBoardUsage(cutResult)) {
     boardUsage[usage.key] = {
       board_type: usage.board_type,
       color: usage.color || DEFAULT_BOX_COLOR,
+      thickness: usage.thickness,
       count: usage.planned,
     };
   }
 
-  // Add extra boards used.
+  // Add extra boards used. Legacy rows predate the thickness column and are
+  // the 18mm carcass standard.
   const extras = order.extra_boards_used || [];
   for (const ex of extras) {
     const color = ex.color || DEFAULT_BOX_COLOR;
-    const key = `${ex.board_type}|${color}`;
-    if (!boardUsage[key]) boardUsage[key] = { board_type: ex.board_type, color, count: 0 };
+    const thickness = Number(ex.thickness ?? 18);
+    const key = `${ex.board_type}|${color}|${thickness}`;
+    if (!boardUsage[key]) boardUsage[key] = { board_type: ex.board_type, color, thickness, count: 0 };
     boardUsage[key].count += ex.count;
   }
 
@@ -168,7 +191,7 @@ export async function revertCut(order: RevertOrder) {
   for (const row of Object.values(boardUsage)) {
     if (!stockManagedColors.has(row.color || DEFAULT_BOX_COLOR)) continue;
     if (row.count <= 0) continue;
-    await adjustInventoryStock(row.board_type, row.color, row.count, { createIfMissing: true });
+    await adjustInventoryStock(row.board_type, row.color, row.count, { createIfMissing: true, thickness: row.thickness });
     await logInventoryTransaction("revert_consume", row.board_type, row.color, row.count, {
       order_id: order.id,
       job_id: order.job_id,
@@ -177,7 +200,7 @@ export async function revertCut(order: RevertOrder) {
   }
 
   // 3. Decrement inventory for previously-added recovered scrap (symmetric to ConfirmCutModal)
-  // Filter out non-recoverable board types (e.g. T1-101.6x2438.4) that were never
+  // Filter out non-recoverable board types (e.g. T1-100.6x2438.4) that were never
   // added to inventory in the first place (matching ConfirmCutModal's filter).
   const { data: nonRecRows } = await supabase
     .from("board_specs")
@@ -188,8 +211,8 @@ export async function revertCut(order: RevertOrder) {
 
   for (const row of recoveredRows) {
     if (!stockManagedColors.has(row.color || DEFAULT_BOX_COLOR)) continue;
-    if (row.width !== 101.6 && nonRecoverableBTs.has(row.board_type)) continue;
-    await adjustInventoryStock(row.board_type, row.color, -row.count, { width: row.width, createIfMissing: true });
+    if (!isStretcherWidth(row.width) && nonRecoverableBTs.has(row.board_type)) continue;
+    await adjustInventoryStock(row.board_type, row.color, -row.count, { width: row.width, createIfMissing: true, thickness: row.thickness });
     await logInventoryTransaction("revert_recover", row.board_type, row.color, -row.count, {
       order_id: order.id,
       job_id: order.job_id,

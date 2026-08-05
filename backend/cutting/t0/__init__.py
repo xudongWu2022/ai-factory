@@ -2,7 +2,7 @@
 T0 unified mixed-strip optimization.
 
 T0 raw sheet: 1219.2 × 2438.4 mm (48″ × 96″)
-裁切方向：沿 1219.2mm (48″) 宽度方向切条料
+默认沿 1219.2mm 宽度方向切条；方向感知调用方也可沿 2438.4mm 长轴排条。
 
 ⚠️ 命名规则:
   - T0 板统一叫 T0-RAW (不允许 CUSTOM-xxx-T0)
@@ -15,12 +15,22 @@ T0 raw sheet: 1219.2 × 2438.4 mm (48″ × 96″)
 from .packer import optimize_t0_from_strips
 from .recovery import recover_leftover, _best_recovery_combo, _legacy_recover
 from .planner import compute_t0_plan, optimize_t0_cutting
+from .rip_stack import (
+    MAX_T0_RIP_STACK,
+    default_rip_stack_compatibility,
+    plan_shared_rip_stacks,
+    sheet_pile_height,
+)
 
 __all__ = [
     "optimize_t0_from_strips",
     "recover_leftover",
     "compute_t0_plan",
     "optimize_t0_cutting",
+    "plan_shared_rip_stacks",
+    "default_rip_stack_compatibility",
+    "sheet_pile_height",
+    "MAX_T0_RIP_STACK",
     "_best_recovery_combo",
     "_legacy_recover",
 ]

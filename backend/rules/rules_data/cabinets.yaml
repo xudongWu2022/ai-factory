@@ -1,0 +1,501 @@
+# Standard cabinet library + decomposition rules (rules-as-data).
+#
+#   - constants        : shared dimensions (panel thickness, grooves, edge band...)
+#   - part_catalog     : per-part geometry FORMULAS over W/D/H + vr + constants
+#   - cabinets         : one entry per CARCASS type = which parts + quantities + vr
+#   - code_families    : real cabinet-code prefix -> carcass type (longest prefix wins)
+#   - blocked_families : code prefixes that CANNOT auto-decompose, with the reason
+#
+# Formulas are evaluated by app/formula.py (safe arithmetic only). Variables in scope:
+#   W, D, H            external cabinet width / depth / height (mm, already rounded)
+#   vr                 vertical reduction for this type (wall = 2, else 0)
+#   t, g, eb, ...      the constants below
+#
+# Real cabinet codes (from kabi-console standard-cabinets.json) resolve to a carcass
+# via `code_families` by longest matching prefix; corners/appliance/open-shelf families
+# resolve to a blocker via `blocked_families`. Anything unmatched falls back to the
+# order's `type` field, then to an unsupported blocker. Doors and drawers are
+# referenced-only (ai_ctx §17.1), so they add no box panels here.
+
+version: 3
+
+# Single-letter fallback for the "did you mean" hint on unsupported codes.
+code_prefix_to_type:
+  B: base
+  W: wall
+  T: tall
+  S: base          # 水槽柜按标准地柜出料 (2026-08-03 撤回停用)
+
+# Shared dimensions (mm). Values confirmed against the factory Salice item list
+# (C26061, 标准柜信息 area formulas), 2026-06-17.
+constants:
+  t: 18.0              # panel (box) thickness
+  g: 3.0               # back-panel groove depth per side
+  eb: 1.0              # edge-band thickness allowance
+  adj_setback: 20.0    # adjustable shelf front setback
+  adjustable_shelf_side_clearance: 2.0  # total side clearance for installation
+  # 4" − 1mm 封边。2026-08-03 由 C26224 电子锯排版图裁决:实物 100.6 出现 25 片,
+  # 76.2 零出现。此前的 76.2 (3", 据 Salice 顶板=W×3 推得) 是错的。
+  # 证据: kabi-docs/05-生产文件-C26224/排版图与标签-机器打印件.md
+  stretcher_depth: 100.6
+  door_gap: 3.0        # 门板与前封板之间的缝隙,定值 (拆解规则 §二.1)
+  blind_setback: 50.8  # 2" — 一字盲柜门板让位量 (拆解规则 §二.1)
+  sqrt2: 1.4142135623730951
+  door_edge_band: 2.0
+  front_filler_edge_band: 1.0
+  wall_diagonal_cut: 304.8       # WDC fixed cut: 12in
+  wall_diagonal_fixed_leg: 83.0  # wall-cabinet fixed small-back/corner leg
+
+# Part geometry: finished length/width feed the BOM; cut_* (edge-band allowance
+# removed) feed actual cutting. edges = front | all | none.
+part_catalog:
+  side:
+    length: "H"
+    width: "D"
+    cut_length: "H - vr"
+    cut_width: "D - eb"
+    edges: front
+  top:
+    length: "W - 2*t"
+    width: "D - t"
+    cut_length: "W - 2*t"
+    cut_width: "D - t - eb"
+    edges: front
+  bottom:
+    length: "W - 2*t"
+    width: "D - t"
+    cut_length: "W - 2*t"
+    cut_width: "D - t - eb"
+    edges: front
+  back:
+    # Salice: 背板 = W × (H − 4.5") for base/tall (toe-kick + rail = tkr); wall keeps
+    # full height (tkr = 0). Width still rides into the side grooves (+2g).
+    length: "H - tkr"
+    width: "W - 2*t + 2*g"
+    cut_length: "H - tkr - vr"
+    cut_width: "W - 2*t + 2*g"
+    edges: none
+  stretcher:
+    length: "W - 2*t"
+    width: "stretcher_depth"
+    cut_length: "W - 2*t"
+    cut_width: "stretcher_depth"
+    edges: none
+  adjustable_shelf:
+    length: "W - 2*t - adjustable_shelf_side_clearance"
+    # Front closure consumes one additional panel thickness; leave 2mm total
+    # side clearance so the shelf can be installed without binding.
+    width: "D - t - adj_setback"
+    cut_length: "W - 2*t - 2*eb - adjustable_shelf_side_clearance"
+    cut_width: "D - t - adj_setback - 2*eb"
+    edges: all
+  fixed_shelf:
+    length: "W - 2*t"
+    width: "D - t"
+    cut_length: "W - 2*t"
+    cut_width: "D - t - eb"
+    edges: front
+
+# Carcass types. qty is a fixed integer, or the name of an order field
+# (adjustable_shelves / fixed_shelves) with `default` used when the order omits it.
+cabinets:
+  base:
+    vr: 0.0
+    tkr: 114.3            # 4.5" toe-kick + rail (back is shorter than the sides)
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: stretcher, qty: 2}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 1}
+
+  wall:
+    vr: 2.0
+    tkr: 0.0             # wall cabinets have no toe-kick; back is full height
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 2}
+
+  tall:
+    vr: 0.0
+    # 2026-08-03 按产线裁决 tkr 0:C26224 的 TP307218T 背板实物 1828.8 = 全高
+    # 不扣踢脚 (若按 base 口径 H−114.3 会得 1714.5,零出现)。侧板本就全高。
+    # 单订单样本;若下一张高柜订单矛盾,回到这里改。
+    tkr: 0.0
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 4}
+      - {part: fixed_shelf, qty: fixed_shelves, default: 1}
+
+  # 全抽柜 —— 箱体只有侧板 + 背板,无底板/拉条/层板。
+  # C26224 实物 (板件清单-封边ban汇总):2DRB303518T 与 2DRB363518T 两个柜子
+  # 各自只出 SL/SR(侧板) + B(背板),另加 DD(抽面) 与 DF/DH/DL/DR(抽屉盒)。
+  # 底板/拉条/层板零出现 —— 抽屉盒本身承担了这些结构。
+  drawer_base:
+    vr: 0.0
+    tkr: 114.3
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: back, qty: 1}
+
+  # --- 电器柜 (E 族) --------------------------------------------------------
+  # 板件几何与同规格标准箱体一致。核对方法:kabi-console/config/standard-cabinets.json
+  # 的 areas.box 是「2 侧板 + 顶/底板 + 背板 + 横撑 + 每块层板 W×D」的名义面积。用该
+  # 口径回算,124 个电器柜代码 124/124 命中,389 个标准柜对照组 389/389 命中 (2026-07-31)。
+  #
+  # 结论:电器开孔不改变任何板件尺寸 —— 开孔就是固定层板之间的空当,所以**不存在
+  # 「开孔高度表」**。这些类型与 tall/wall/base 的唯一差别是层板默认值 (订单省略
+  # adjustable_shelves/fixed_shelves 时的兜底),数值取自 catalog 各族的实际值。
+  # 唯一有几何差异的是 micro_wall,见该条注释。
+  #
+  # 注意 areas.box 同时也是报价口径,不等于逐板核对;电源孔/排风孔属钻孔不属下料,
+  # 本引擎不产出孔位,故不影响切割。
+
+  oven_single:           # SO — tall 箱体,catalog 全族 adj2 / fix2 (DW 变体 adj1)
+    vr: 0.0
+    tkr: 114.3           # 电器柜无实物样本;tall 已按 C26224 改 0,这里保守未动,待样本
+
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 2}
+      - {part: fixed_shelf, qty: fixed_shelves, default: 2}
+
+  oven_double:           # DO — tall 箱体,catalog 全族 adj1 / fix3
+    vr: 0.0
+    tkr: 114.3
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 1}
+      - {part: fixed_shelf, qty: fixed_shelves, default: 3}
+
+  fridge_wall:           # RFW — 冰箱上方过桥柜,catalog 全族 0 层板,就是标准吊柜
+    vr: 2.0
+    tkr: 0.0
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 0}
+
+  micro_base:            # MB — base 箱体 + 1 固定层板,catalog 全族 adj0 / fix1
+    vr: 0.0
+    tkr: 114.3
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: bottom, qty: 1}
+      - {part: back, qty: 1}
+      - {part: stretcher, qty: 2}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 0}
+      - {part: fixed_shelf, qty: fixed_shelves, default: 1}
+
+  micro_wall:            # WM — 唯一有几何差异的电器柜:少一块水平板,多一根横撑。
+    # 面积回算只能确定「少一块 W×D 水平板 + 多一根 W×3 横撑」,无法区分少的是顶板
+    # 还是底板 —— 两者在 part_catalog 里公式完全相同,切割尺寸一模一样。这里按物理
+    # 取「保留顶板、底部开口放微波炉、前横撑」,若工厂口径相反,改标签即可,不影响下料。
+    # adj 默认 1 (h30);h>=36 的 catalog 值是 2,由订单 adjustable_shelves 覆盖。
+    vr: 2.0
+    tkr: 0.0
+    can_auto_decompose: true
+    parts:
+      - {part: side, qty: 2}
+      - {part: top, qty: 1}
+      - {part: back, qty: 1}
+      - {part: stretcher, qty: 1}
+      - {part: adjustable_shelf, qty: adjustable_shelves, default: 1}
+      - {part: fixed_shelf, qty: fixed_shelves, default: 1}
+
+  # 水槽柜 — 曾按 kabi-console 的 Salice 物料清单注释 (背板开孔 / 6" 前挡板 / 无底板)
+  # 建成独立的停用类型。2026-08-03 用工厂目录 standard-cabinets.json 的面积口径逐个
+  # 反查 42 个水槽柜代码 (1DRSB×15 / FDRSB×11 / VSB×16),**42/42 全部等于标准地柜
+  # (含底板)**,「地柜去底板」零命中。故撤回该假设:水槽柜按 base 出料。
+  #
+  # 那段注释描述的应是装配工序 (下水开孔多为后道或现场钻),不是下料件表 ——
+  # 与电器柜同理:开孔不改变板件尺寸。sink_base 类型已删除,三个码直接指向 base。
+
+# Real cabinet-code prefix -> carcass type. Longest matching prefix wins, so e.g.
+# WBF -> wall but WBC -> blocked. Drawers/doors don't change the box, so drawer/
+# cooktop/trash/spice/vanity bases all use the base carcass (shelf counts come from
+# the order's adjustable_shelves/fixed_shelves).
+code_families:
+  # base carcass (h~34.5; vanity families run at d~21, depth comes from the order)
+  FDB: base       # full-height door base
+  DRB: drawer_base   # 全抽柜:箱体只有侧板+背板 (C26224 实物)
+  DB: drawer_base    # 多抽柜,同上
+  CDB: base       # cooktop / slide-in base
+  TCFDB: base     # trash-can door base
+  TCDRB: base     # trash-can drawer base
+  SPB: base       # spice rack base
+  V: base         # vanity drawer base
+  VF: base        # floated vanity base
+  VFB: base       # vanity door base
+  # 水槽柜 — 2026-08-03 撤回「无底板」假设,按标准 base 出料 (依据见 cabinets.sink_base 注释)
+  FDRSB: base
+  DRSB: base
+  VSB: base       # vanity sink base
+  # wall carcass (d~12)
+  W: wall         # wall cabinet
+  WBF: wall       # wall bi-fold
+  WSL: wall       # wall single lift
+  # tall carcass (h>=60)
+  TP: tall        # pantry / tall
+  # 电器柜 (E 族,2026-07-31 开闸) — 箱体几何与标准柜一致,详见 cabinets: 段注释
+  SO: oven_single   # 单烤箱柜
+  DO: oven_double   # 双烤箱柜
+  RFW: fridge_wall  # 冰箱过桥吊柜 (RFW 长于 W,不会被 W 抢走)
+  WM: micro_wall    # 微波炉吊柜
+  MB: micro_base    # 微波炉地柜
+
+# Code prefixes that cannot auto-decompose (non-rectangular / appliance / open).
+blocked_families:
+  BCB: "blind corner base — non-rectangular, needs manual layout"
+  LSCB: "lazy-susan corner — non-rectangular"
+  WBC: "wall blind corner — non-rectangular"
+  WAC: "wall angle corner — non-rectangular"
+  WDC: "wall diagonal corner — non-rectangular"
+  CSB: "diagonal corner sink base — non-rectangular"
+  WOS: "wall open shelf — open carcass, no door/back"
+  OSB: "open shelf base — open carcass"
+  ESB: "end shelf base — open / angled"
+  WES: "wall end shelf — open / angled"
+  # SO / DO / RFW / WM / MB 已于 2026-07-31 迁往 code_families —— 电器开孔不改板件尺寸。
+
+# ---------------------------------------------------------------------------
+# 特殊柜统一算法 (INERT — 目前无代码读取,blocked_families 仍然照常拦截)
+#
+# 拆不了的柜型 (blocked_families) 不需要一柜一套规则。
+# 它们全部等于「标准箱体 + 至多三种修饰器」:
+#
+#   decompose_special(code, W, D, H):
+#       fam   = 按 codes 反查所属族                 # 18 -> 6
+#       parts = standard_parts(fam.carcass[code], box=fam.box(W,D,H))   # 复用现有引擎
+#       parts = apply(fam.overrides, parts)         # 改板:去底板 / 背板开孔 / 斜切
+#       parts += fam.extra_parts(W, D, H)           # 加板:前封板 / 小背板 / 水槽挡板
+#       return parts
+#
+# 所以每个族只需要补齐 box / overrides / extra_parts 三格。`missing` 列出还差什么;
+# 一个族的 missing 清空 -> 该族全部代码就能一次性开闸。formulas 里的公式已由
+# 《抽屉和特殊柜的拆解规则》确认,可直接交给 app/formula.py 求值。
+# ---------------------------------------------------------------------------
+special_families:
+
+  # A. 一字盲柜 — 箱体就是标准矩形箱,唯一多出来的板是前封板。
+  #    门板本身不在本模块产出 (§17.1 门板为引用件),但要先算门板宽才能得到前封板宽。
+  blind:
+    label: 一字盲柜
+    # 2026-08-03 用工厂目录反查,发现原来的阻塞理由站不住:
+    #
+    #   原因:missing 写着「前封板高度 (= 门板高) — 门板高度规则未定义」,整族被拦。
+    #   实测:WBC 60/60 的 areas.box **与 edgeBand.box** 都等于标准吊柜箱体 ——
+    #        前封板既不在面积里也不在封边里,说明它不在本柜的生产范围
+    #        (前封板作为独立订单行走 WF/BF 那类 filler 码)。
+    #   结论:下方 door_width / front_filler_width 是**参考量**(供下单订前封板),
+    #        不是本引擎要切的板。门板高度对 WBC 的下料没有影响 -> WBC 开闸。
+    #
+    #   BCB 例外:14/14 的 edgeBand 比标准地柜**多一条 W 长的边**(面积却相同),
+    #   说明地柜盲柜确实多一块只封前沿的板,是哪块未知 -> BCB 继续拦着。
+    codes: [BCB, WBC]
+    carcass: {BCB: base, WBC: wall}
+    box: standard
+    overrides: []
+    # 参考尺寸,不进箱体件表；求值器会计算并挂到柜体摘要
+    formulas:
+      door_width: "W - D - blind_setback - door_gap"
+      front_filler_width: "W - door_width - door_edge_band - door_gap - front_filler_edge_band"
+      front_filler_edges: one_side
+    ready: true
+    ready_codes: [WBC, BCB]
+    missing: []
+    # BCB 于 2026-08-03 开闸。依据:C26224-S 物料清单「标准柜信息」工作表有**逐块板面积**
+    # (左侧/右侧/顶/底/背/层板)。BCB 14/14 逐块吻合标准地柜:
+    #   侧板 H×D ×2 · 顶 W×3(拉条) · 底 W×D · 背 W×(H−4.5) · 层板 sh×W×D
+    # 一字盲柜是直线矩形柜(盲区靠相邻柜遮住,柜体本身不异形),名义面积 = 实际。
+    # 遗留:BCB 的 edgeBand 比标准地柜多一条 W 长的边(逐块面积里看不出是哪块)。
+    # 封边是修饰工序不改裁切尺寸,故不阻塞出料,但下次问工厂时要带上。
+
+  # B. L 型转角柜 — 平面是 L 形,短边为固定切角值,长边随柜宽柜深变化。
+  #    LSCB 与 WAC 算法完全相同,只是地柜/吊柜取不同的固定值。
+  l_corner:
+    label: L型转角柜
+    # 2026-08-03 从 C26224-S 物料清单逐块面积拟合,10/10 吻合(存证,未放行):
+    #   侧板 H×D ×2 · 顶/底 = L 形 W·D+(W−D)·D · **背板 2 块**各 W×(H−4.5) · 层板 W×D
+    #   L 形已确定:外廓 W×W,两条腿深度都是 D (外接正方 900 vs 实际 864,表是形状感知的)
+    # 仍不放行:L 形顶/底板是整块 CNC 切还是拼两块矩形,面积说不出来 -> 板件数不确定。
+    codes: [LSCB, WAC]
+    carcass: {LSCB: base, WAC: wall}
+    box: l_shaped
+    overrides: []
+    formulas:
+      leg_short: {LSCB: 225.0, WAC: 83.0}   # 地柜 225mm / 吊柜 83mm,固定值
+      leg_long: "W - t - fixed_leg / sqrt2"
+      lower_notch: "W - D - t"              # 底部缺口参考宽度，先记录供实测
+    partial_ready: true                       # 先出确定的侧板和两块背板
+    ready: false
+    missing:
+      - 完整件表:侧板数量与各自深度、大小背板各几块、L 形底板/顶板怎么切
+      - 门板配置 (单门/双门/转盘开门方向)
+
+  # C. 斜角柜 / 五角柜 — 45° 斜切,目前工厂只做一个宽度。
+  diagonal:
+    label: 斜角柜/五角柜
+    # 2026-08-03 从 C26224-S 物料清单逐块面积拟合(存证,**不可用于出料**):
+    #   顶板 = W×D 正好是**外接矩形** —— 五角形的斜切完全没算进去。
+    #   这张表对 WDC 用的是外接矩形口径,拿它出料会得到矩形板,装不上。
+    #   (对照:同表对 LSCB 用的是真实 L 形面积,说明只有 WDC 这族没建模)
+    # 另:WDC2430R 背板记 1440,同规格 L 版记 720 —— 该行数据有误,别当依据。
+    codes: [WDC, CSB]
+    carcass: {WDC: wall, CSB: base}         # CSB 是斜角问题,水槽部分按 base
+    box: pentagon
+    overrides: []
+    formulas:
+      side_length: "H"
+      side_width: "D - wall_diagonal_cut - t"
+      side_cut_length: "H - vr"
+      side_cut_width: "D - wall_diagonal_cut - t - eb"
+      top_bottom_length: "W - 2*t"
+      top_bottom_width: "D - 2*t"
+      back_length: "H"
+      back_cut_length: "H - vr"
+      back_width: "W - t - wall_diagonal_fixed_leg / sqrt2"
+      small_back_length: "H"
+      small_back_cut_length: "H - vr"
+      small_back_width: "wall_diagonal_fixed_leg"
+      diagonal_cut_edge: "wall_diagonal_cut * sqrt2"
+    supported_dimensions:
+      WDC: {W: 609.6, H: 762.0, D: 609.6}
+    ready: true
+    ready_codes: [WDC]
+    missing:
+      - 支持的宽度清单 (现只做一个尺寸,其他尺寸需 CAD 或勾股定理)
+      - 切角尺寸表 / 斜边公式 (formula.py 目前无 sqrt,需先扩)
+      - CSB 只差斜角几何 (水槽部分已按 base 解决)
+
+  # D. 开放柜 — WOS/OSB 疑似就是标准箱体去掉门(本就不产出),ESB/WES 端头架前端异形。
+  open:
+    label: 开放柜
+    # 2026-08-03 两个是非题由工厂目录 standard-cabinets.json 反查结清:
+    #   背板留不留 -> **留**。138/138 (WOS 126 + OSB 12) 的 areas.box 全部等于
+    #                 「标准箱体含背板」,「无背板」零命中。
+    #   外露件封几边 -> **只封前沿,与标准柜相同**。edgeBand.box 口径 2×H + N×W
+    #                 (标准柜 389/389 标定通过) 套到开放柜,138/138 分毫不差 ——
+    #                 四边封边会让数字明显变大,没有。
+    # 结论:开放柜 = 标准箱体去掉门。门是引用件,箱体件表本来就没有 -> 零新几何。
+    #
+    # WOS/OSB 已开闸;ESB/WES 仍缺端头斜切角度/圆角半径,故本族按码分别处理。
+    # 2026-08-03 补:C26224-S 物料清单逐块面积印证 WOS/OSB = 标准箱体(与 areas.box 一致)。
+    #   WAC 虽不同族,顺带记录:顶板只有 W×3 的条、底板却是 W×D 整块,顶底不对称,
+    #   形状不明 -> WAC 属 l_corner 族,同样未放行。
+    codes: [WOS, OSB, ESB, WES]
+    carcass: {WOS: wall, OSB: base, ESB: base, WES: wall}
+    box: standard
+    overrides: [no_door]
+    formulas: {}
+    ready: true                 # 求值器据此放行,仅对下方 ready_codes
+    ready_codes: [WOS, OSB]
+    missing:
+      - ESB/WES:端头斜切角度或圆角半径 (WOS/OSB 已于 2026-08-03 开闸)
+
+  # E. 电器柜 — 已于 2026-07-31 开闸,移出本表。结论:不存在「开孔高度表」,电器开孔
+  #    是固定层板之间的空当,不改变任何板件尺寸。124/124 面积核对见 cabinets: 段注释。
+
+  # F. 水槽柜 — 2026-08-03 移出本表:42/42 面积核对证明按标准地柜出料,不是特殊柜。
+
+# ---------------------------------------------------------------------------
+# 订单行分类表 (item_rules) —— 2026-08-03 由 ai-factory 的 DEFAULT_CABINET_ITEM_RULES
+# 迁入,并用本文件的 code_families / blocked_families 证据改写了 5 条 cut_policy。
+#
+# 两张表职责不同,合并后各司其职:
+#   item_rules       订单行 -> 是不是柜体 / 能不能出料 (含 filler/panel/accessory 等非柜体行)
+#   code_families    柜体码 -> 哪种箱体 -> 拆成哪些板、各多大
+# carcass 字段把两者接起来;没有 carcass 的行不是柜体。
+#
+# 被证据改写的 2 条 (原 ai-factory 值 -> 现值):
+#   WM     skip  -> allow   电器柜 E 族已开闸,124 个电器柜代码面积核对 124/124
+#   MB     skip  -> allow   同上
+#   (水槽柜 FDRSB/1DRSB/VSB 一度改成 skip,2026-08-03 查证后撤回 —— 见 sink_base 段)
+#
+# prefix 匹配规则不变:最长前缀优先,同长按 sort_order 大者优先。
+# ---------------------------------------------------------------------------
+item_rules:
+  - {prefix: WAC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: allow, sort_order: 10}
+  - {prefix: WBC, cab_type: wall, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 20, carcass: wall}
+  - {prefix: WDC, cab_type: wall, cab_shape: special_diagonal_corner, cut_policy: allow, sort_order: 30, carcass: wall}
+  - {prefix: WES, cab_type: wall, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 40, skip_reason: Wall end shelf requires custom BOM}
+  - {prefix: WOS, cab_type: wall, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 50, carcass: wall}
+  - {prefix: WM, cab_type: wall, cab_shape: special_microwave, cut_policy: allow, sort_order: 60, carcass: micro_wall}
+  - {prefix: RFW, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 100, carcass: fridge_wall}
+  - {prefix: WSL, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 110, carcass: wall}
+  - {prefix: WBF, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 120, carcass: wall}
+  - {prefix: W, cab_type: wall, cab_shape: standard, cut_policy: allow, sort_order: 1000, carcass: wall}
+  - {prefix: CSB, cab_type: base, cab_shape: special_corner_sink, cut_policy: skip, sort_order: 200, skip_reason: Corner sink base requires custom BOM}
+  - {prefix: BCB, cab_type: base, cab_shape: special_blind_corner, cut_policy: allow, sort_order: 210, carcass: base}
+  - {prefix: LSCB, cab_type: base, cab_shape: special_lazy_susan, cut_policy: allow, sort_order: 220}
+  - {prefix: ESB, cab_type: base, cab_shape: special_end_shelf, cut_policy: skip, sort_order: 230, skip_reason: Base end shelf requires custom BOM}
+  - {prefix: OSB, cab_type: base, cab_shape: special_open_shelf, cut_policy: allow, sort_order: 240, carcass: base}
+  - {prefix: MB, cab_type: base, cab_shape: special_microwave, cut_policy: allow, sort_order: 250, carcass: micro_base}
+  - {prefix: TCDRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 300, carcass: base}
+  - {prefix: TCFDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 310, carcass: base}
+  - {prefix: FDRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 320, carcass: base}
+  - {prefix: 1DRSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 330, carcass: base}
+  - {prefix: 1DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 340, carcass: drawer_base}
+  - {prefix: 2DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 350, carcass: drawer_base}
+  - {prefix: 3DRB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 360, carcass: drawer_base}
+  - {prefix: 4DB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 370, carcass: drawer_base}
+  - {prefix: 2CDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 380, carcass: base}
+  - {prefix: 1CDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 390, carcass: base}
+  - {prefix: FDB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 400, carcass: base}
+  - {prefix: SPB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 410, carcass: base}
+  - {prefix: VFB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 420, carcass: base}
+  - {prefix: VSB, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 430, carcass: base}
+  - {prefix: VF2D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 440}
+  - {prefix: V2D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 450}
+  - {prefix: V3D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 460}
+  - {prefix: V4D, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 470}
+  - {prefix: VKD, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 480}
+  - {prefix: VF, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 490, carcass: base}
+  - {prefix: V, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 500, carcass: base}
+  - {prefix: B, cab_type: base, cab_shape: standard, cut_policy: allow, sort_order: 1000}
+  - {prefix: SO, cab_type: tall, cab_shape: standard, cut_policy: allow, sort_order: 600, carcass: oven_single}
+  - {prefix: DO, cab_type: tall, cab_shape: standard, cut_policy: allow, sort_order: 610, carcass: oven_double}
+  - {prefix: TP, cab_type: tall, cab_shape: standard, cut_policy: allow, sort_order: 620, carcass: tall}
+  - {prefix: TP1275, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 621, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP1296, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 622, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP2572, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 623, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP2584, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 624, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP2590, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 625, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP2594, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 626, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP2596, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 627, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP25108, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 628, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: TP3296, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 629, skip_reason: Tall panel is not a cabinet box}
+  - {prefix: FLOATING-SHELF, cab_type: skip, cab_shape: accessory, cut_policy: skip, sort_order: 700, skip_reason: Floating shelf is not a cabinet box}
+  - {prefix: DWP, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 710, skip_reason: Decorative panel is not a cabinet box}
+  - {prefix: RFP, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 720, skip_reason: Refrigerator panel is not a cabinet box}
+  - {prefix: BF, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 730, skip_reason: Base filler is not a cabinet box}
+  - {prefix: BP, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 740, skip_reason: Base panel is not a cabinet box}
+  - {prefix: TF, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 750, skip_reason: Tall filler is not a cabinet box}
+  - {prefix: WF, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 760, skip_reason: Wall filler is not a cabinet box}
+  - {prefix: WP, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 770, skip_reason: Wall panel is not a cabinet box}
+  - {prefix: VP, cab_type: skip, cab_shape: filler_panel, cut_policy: skip, sort_order: 780, skip_reason: Vanity panel/filler is not a cabinet box}
+  - {prefix: IP, cab_type: skip, cab_shape: panel, cut_policy: skip, sort_order: 790, skip_reason: Panel item is not a cabinet box}
+  - {prefix: RT, cab_type: skip, cab_shape: accessory, cut_policy: skip, sort_order: 800, skip_reason: Roll out tray is not a cabinet box}
+  - {prefix: TK, cab_type: skip, cab_shape: accessory, cut_policy: skip, sort_order: 810, skip_reason: Toe kick is not a cabinet box}

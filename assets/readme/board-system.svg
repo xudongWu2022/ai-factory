@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320"
+     role="img" aria-labelledby="bsTitle bsDesc">
+  <title id="bsTitle">T0 to T1 to T2 — the board system</title>
+  <desc id="bsDesc">Three stages. T0 is a raw sheet of 1219.2 by 2438.4 mm. Ripping it to width produces T1 strips of 608.6, 303.8 and 264.8 mm that keep the full 2438.4 mm length. Cross-cutting those strips produces T2 cabinet parts of 1064.8, 876.3, 722.0 and 573.6 mm. Hatched areas are waste.</desc>
+
+  <defs>
+    <pattern id="wasteB" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="#171C1F"/>
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#2C3437" stroke-width="1.8"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="#0B0D0E"/>
+
+  <g fill="#101416" stroke="#232A2D" stroke-width="1.2">
+    <rect x="64" y="56" width="314" height="212" rx="12"/>
+    <rect x="442" y="56" width="314" height="212" rx="12"/>
+    <rect x="820" y="56" width="314" height="212" rx="12"/>
+  </g>
+
+  <!-- stage labels -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20">
+    <text x="84" y="92" fill="#E8A33D">T0</text><text x="120" y="92" fill="#F2F0EC">RAW SHEET</text>
+    <text x="462" y="92" fill="#E8A33D">T1</text><text x="498" y="92" fill="#F2F0EC">STRIP</text>
+    <text x="840" y="92" fill="#E8A33D">T2</text><text x="876" y="92" fill="#F2F0EC">PART</text>
+  </g>
+
+  <!-- T0: whole sheet -->
+  <rect x="84" y="112" width="274" height="137" rx="2" fill="#E9E2D5" stroke="#C6BCA8" stroke-width="0.9"/>
+
+  <!-- T1: ripped to width, full length -->
+  <rect x="462" y="112" width="274" height="137" rx="2" fill="#171C1F" stroke="#2E3639" stroke-width="1"/>
+  <g fill="#E9E2D5" stroke="#C6BCA8" stroke-width="0.8">
+    <rect x="462" y="112" width="274" height="68.4" rx="1.5"/>
+    <rect x="462" y="181.8" width="274" height="34.1" rx="1.5"/>
+    <rect x="462" y="217.3" width="274" height="29.8" rx="1.5"/>
+  </g>
+  <rect x="462" y="247.1" width="274" height="1.9" fill="url(#wasteB)"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#1A1D1F">
+    <text x="474" y="152.7">608.6</text>
+    <text x="474" y="205.35">303.8</text>
+    <text x="474" y="238.7">264.8</text>
+  </g>
+
+  <!-- T2: cross-cut to length -->
+  <rect x="840" y="112" width="274" height="137" rx="2" fill="#171C1F" stroke="#2E3639" stroke-width="1"/>
+  <g fill="#E9E2D5" stroke="#C6BCA8" stroke-width="0.8">
+    <rect x="840" y="112" width="119.6" height="68.4" rx="1.5"/>
+    <rect x="961" y="112" width="98.5" height="68.4" rx="1.5"/>
+
+    <rect x="840" y="181.8" width="98.5" height="34.1" rx="1.5"/>
+    <rect x="939.9" y="181.8" width="98.5" height="34.1" rx="1.5"/>
+
+    <rect x="840" y="217.3" width="81.1" height="29.8" rx="1.5"/>
+    <rect x="922.5" y="217.3" width="81.1" height="29.8" rx="1.5"/>
+    <rect x="1005" y="217.3" width="64.5" height="29.8" rx="1.5"/>
+  </g>
+  <g fill="url(#wasteB)">
+    <rect x="1059.5" y="112" width="54.5" height="68.4"/>
+    <rect x="1038.4" y="181.8" width="75.6" height="34.1"/>
+    <rect x="1069.5" y="217.3" width="44.5" height="29.8"/>
+    <rect x="840" y="247.1" width="274" height="1.9"/>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18"
+     fill="#1A1D1F" text-anchor="middle">
+    <text x="899.8" y="152.7">1064.8</text>
+    <text x="1010.25" y="152.7">876.3</text>
+    <text x="889.25" y="205.35">876.3</text>
+    <text x="988.65" y="205.35">876.3</text>
+    <text x="880.55" y="238.7">722.0</text>
+    <text x="963.05" y="238.7">722.0</text>
+    <text x="1037.25" y="238.7">573.6</text>
+  </g>
+
+  <!-- stage arrows -->
+  <g stroke="#4A5257" stroke-width="2" fill="none">
+    <path d="M390 180 L422 180"/>
+    <path d="M768 180 L800 180"/>
+  </g>
+  <g fill="#4A5257">
+    <path d="M432 180 L420 174 L420 186 Z"/>
+    <path d="M810 180 L798 174 L798 186 Z"/>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" fill="#838B90">
+    <text x="64" y="296">1219.2 × 2438.4 mm raw sheet</text>
+    <text x="442" y="296">ripped to width, full length</text>
+    <text x="820" y="296">cross-cut to final part size</text>
+  </g>
+</svg>

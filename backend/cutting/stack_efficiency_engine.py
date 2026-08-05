@@ -55,7 +55,7 @@ from cutting.stack.strips import (
 )
 from cutting.stack.t0_packer import (
     _append_strip_to_t0_sheet,
-    _build_color_inventory,
+    _build_material_inventory,
     _build_t0_sheet_pack,
     _bundle_into_stacks,
     _finalize_t0_sheets,
@@ -74,7 +74,7 @@ __all__ = [
     "_append_part_to_strip",
     "_append_strip_to_t0_sheet",
     "_board_from_strip",
-    "_build_color_inventory",
+    "_build_material_inventory",
     "_build_stack_first_strips",
     "_build_stretcher_strips",
     "_build_t0_sheet_pack",

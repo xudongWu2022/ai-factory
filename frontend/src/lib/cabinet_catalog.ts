@@ -151,8 +151,8 @@ const ruleDefinitions: CabinetRule[] = [
 ].sort((a, b) => b.prefix.length - a.prefix.length);
 
 const classificationRules = ([
-  { prefix: "WAC", type: "wall", cabShape: "special_diagonal_corner", cutPolicy: "skip", skipReason: "Corner wall cabinet requires custom BOM", sortOrder: 10 },
-  { prefix: "WBC", type: "wall", cabShape: "special_blind_corner", cutPolicy: "skip", skipReason: "Blind corner wall cabinet requires custom BOM", sortOrder: 20 },
+  { prefix: "WAC", type: "wall", cabShape: "special_diagonal_corner", cutPolicy: "allow", sortOrder: 10 },
+  { prefix: "WBC", type: "wall", cabShape: "special_blind_corner", cutPolicy: "allow", sortOrder: 20 },
   { prefix: "WDC", type: "wall", cabShape: "special_diagonal_corner", cutPolicy: "skip", skipReason: "Diagonal corner wall cabinet requires custom BOM", sortOrder: 30 },
   { prefix: "WES", type: "wall", cabShape: "special_end_shelf", cutPolicy: "skip", skipReason: "Wall end shelf requires custom BOM", sortOrder: 40 },
   { prefix: "WOS", type: "wall", cabShape: "special_open_shelf", cutPolicy: "skip", skipReason: "Wall open shelf requires custom BOM", sortOrder: 50 },
@@ -162,8 +162,8 @@ const classificationRules = ([
   { prefix: "WBF", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 120 },
   { prefix: "W", type: "wall", cabShape: "standard", cutPolicy: "allow", sortOrder: 1000 },
   { prefix: "CSB", type: "base", cabShape: "special_corner_sink", cutPolicy: "skip", skipReason: "Corner sink base requires custom BOM", sortOrder: 200 },
-  { prefix: "BCB", type: "base", cabShape: "special_blind_corner", cutPolicy: "skip", skipReason: "Blind corner base requires custom BOM", sortOrder: 210 },
-  { prefix: "LSCB", type: "base", cabShape: "special_lazy_susan", cutPolicy: "skip", skipReason: "Lazy Susan corner base requires custom BOM", sortOrder: 220 },
+  { prefix: "BCB", type: "base", cabShape: "special_blind_corner", cutPolicy: "allow", sortOrder: 210 },
+  { prefix: "LSCB", type: "base", cabShape: "special_lazy_susan", cutPolicy: "allow", sortOrder: 220 },
   { prefix: "ESB", type: "base", cabShape: "special_end_shelf", cutPolicy: "skip", skipReason: "Base end shelf requires custom BOM", sortOrder: 230 },
   { prefix: "OSB", type: "base", cabShape: "special_open_shelf", cutPolicy: "skip", skipReason: "Base open shelf requires custom BOM", sortOrder: 240 },
   { prefix: "MB", type: "base", cabShape: "special_microwave", cutPolicy: "skip", skipReason: "Base microwave cabinet requires custom BOM", sortOrder: 250 },

@@ -10,11 +10,20 @@ CREATE TABLE IF NOT EXISTS box_colors (
   name_zh text NOT NULL,
   name_es text NOT NULL,
   hex_color text NOT NULL DEFAULT '#FFFFFF',
+  has_grain boolean NOT NULL DEFAULT true,
   sort_order int NOT NULL DEFAULT 0,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
+
+-- Existing registries predate grain configuration. Unknown/custom colours use
+-- the safe directional default; the two white sheet goods are non-directional.
+ALTER TABLE box_colors ADD COLUMN IF NOT EXISTS has_grain boolean;
+UPDATE box_colors SET has_grain = false WHERE key IN ('WhiteBirch', 'WhiteMelamine');
+UPDATE box_colors SET has_grain = true WHERE has_grain IS NULL;
+ALTER TABLE box_colors ALTER COLUMN has_grain SET DEFAULT true;
+ALTER TABLE box_colors ALTER COLUMN has_grain SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS material_options (
   key text PRIMARY KEY,
@@ -66,12 +75,16 @@ CREATE TABLE IF NOT EXISTS inventory (
   category text DEFAULT 'main' CHECK (category IN ('main', 'sub', 'aux')),
   height float NOT NULL,
   width float NOT NULL,
-  thickness float DEFAULT 18,
+  -- Stock identity is (board_type, color, thickness). A 1219.2×2438.4 raw
+  -- sheet carries the same board_type at 18mm and at 15mm but is a different
+  -- physical board, so thickness must be part of the key — otherwise an order
+  -- mixing 18mm carcasses with 15mm drawer boxes cannot stock both.
+  thickness float NOT NULL DEFAULT 18,
   stock int NOT NULL DEFAULT 0,
   threshold int NOT NULL DEFAULT 10,
   unit text DEFAULT 'pcs',
   updated_at timestamptz DEFAULT now(),
-  CONSTRAINT inventory_board_type_color_uk UNIQUE (board_type, color)
+  CONSTRAINT inventory_board_type_color_thickness_uk UNIQUE (board_type, color, thickness)
 );
 
 -- 2. Orders table (task queue)
@@ -81,9 +94,9 @@ CREATE TABLE IF NOT EXISTS orders (
   filename text,
   status text DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'cut_done', 'failed')),
   cut_mode text NOT NULL DEFAULT 't0_start' CHECK (cut_mode IN ('inventory_first', 't0_start')),
-  cut_algorithm text NOT NULL DEFAULT 'stack_efficiency' CHECK (cut_algorithm IN ('efficient', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack')),
+  cut_algorithm text NOT NULL DEFAULT 'vertical_rip_stack' CHECK (cut_algorithm IN ('efficient', 'full_sheet_stack', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack')),
   cabinet_structure text NOT NULL DEFAULT 'v2' CHECK (cabinet_structure IN ('v1', 'v2')),
-  toe_kick_height_mm float NOT NULL DEFAULT 101.6,
+  toe_kick_height_mm float NOT NULL DEFAULT 100.6,
   trim_loss_mm float DEFAULT 5,
   cabinets_summary text,
   utilization float,
@@ -99,7 +112,7 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 -- Existing deployments may already have orders. Preserve historical rows as
--- efficient-algorithm runs, while defaulting new rows to stack efficiency.
+-- efficient-algorithm runs, while defaulting new rows to Vertical Rip Stack.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cut_algorithm text;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS trim_loss_mm float;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS cabinet_structure text;
@@ -108,19 +121,23 @@ ALTER TABLE orders ALTER COLUMN cut_mode SET DEFAULT 't0_start';
 UPDATE orders SET cut_algorithm = 'efficient' WHERE cut_algorithm IS NULL;
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL AND cut_algorithm = 'efficient';
 UPDATE orders SET trim_loss_mm = 5 WHERE trim_loss_mm IS NULL;
-ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'stack_efficiency';
+ALTER TABLE orders ALTER COLUMN cut_algorithm SET DEFAULT 'vertical_rip_stack';
 ALTER TABLE orders ALTER COLUMN cut_algorithm SET NOT NULL;
 ALTER TABLE orders ALTER COLUMN trim_loss_mm SET DEFAULT 5;
 UPDATE orders SET cabinet_structure = 'v2' WHERE cabinet_structure IS NULL;
-UPDATE orders SET toe_kick_height_mm = 101.6 WHERE toe_kick_height_mm IS NULL;
+UPDATE orders SET toe_kick_height_mm = 100.6 WHERE toe_kick_height_mm IS NULL;
+-- 4" is 100.6 everywhere now. Migrate orders still carrying the old 101.6 so a
+-- re-run produces the same panels as a fresh order. Already-computed
+-- cut_result_json is untouched; drop this line to keep historical settings.
+UPDATE orders SET toe_kick_height_mm = 100.6 WHERE toe_kick_height_mm = 101.6;
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET DEFAULT 'v2';
 ALTER TABLE orders ALTER COLUMN cabinet_structure SET NOT NULL;
-ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET DEFAULT 101.6;
+ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET DEFAULT 100.6;
 ALTER TABLE orders ALTER COLUMN toe_kick_height_mm SET NOT NULL;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_cut_algorithm_check;
 ALTER TABLE orders
   ADD CONSTRAINT orders_cut_algorithm_check
-  CHECK (cut_algorithm IN ('efficient', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack'));
+  CHECK (cut_algorithm IN ('efficient', 'full_sheet_stack', 'stack_efficiency', 'stack_stretcher', 'vertical_rip_stack'));
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -249,11 +266,11 @@ END $$;
 -- ════════════════════════════════════════════════
 
 -- Box Colors
-INSERT INTO box_colors (key, name_en, name_zh, name_es, hex_color, sort_order)
+INSERT INTO box_colors (key, name_en, name_zh, name_es, hex_color, has_grain, sort_order)
 VALUES
-  ('WhiteBirch',    'White Birch Plywood',   '白桦木胶合板',   'Contrachapado de Abedul Blanco', '#F5DEB3', 1),
-  ('WhiteMelamine', 'White Melamine Plywood', '白色三聚氰胺板', 'Melamina Blanca',                '#FAFAFA', 2)
-ON CONFLICT (key) DO NOTHING;
+  ('WhiteBirch',    'White Birch Plywood',   '白桦木胶合板',   'Contrachapado de Abedul Blanco', '#F5DEB3', false, 1),
+  ('WhiteMelamine', 'White Melamine Plywood', '白色三聚氰胺板', 'Melamina Blanca',                '#FAFAFA', false, 2)
+ON CONFLICT (key) DO UPDATE SET has_grain = EXCLUDED.has_grain;
 
 -- Material Options
 INSERT INTO material_options (key, name_en, name_zh, name_es, sort_order)
@@ -266,8 +283,8 @@ ON CONFLICT (key) DO NOTHING;
 -- Cabinet Item Rules: longest prefix wins. Only standard + allow rows are cut.
 INSERT INTO cabinet_item_rules (prefix, cab_type, cab_shape, cut_policy, skip_reason, sort_order)
 VALUES
-  ('WAC', 'wall', 'special_diagonal_corner', 'skip', 'Corner wall cabinet requires custom BOM', 10),
-  ('WBC', 'wall', 'special_blind_corner', 'skip', 'Blind corner wall cabinet requires custom BOM', 20),
+  ('WAC', 'wall', 'special_diagonal_corner', 'allow', NULL, 10),
+  ('WBC', 'wall', 'special_blind_corner', 'allow', NULL, 20),
   ('WDC', 'wall', 'special_diagonal_corner', 'skip', 'Diagonal corner wall cabinet requires custom BOM', 30),
   ('WES', 'wall', 'special_end_shelf', 'skip', 'Wall end shelf requires custom BOM', 40),
   ('WOS', 'wall', 'special_open_shelf', 'skip', 'Wall open shelf requires custom BOM', 50),
@@ -277,8 +294,8 @@ VALUES
   ('WBF', 'wall', 'standard', 'allow', NULL, 120),
   ('W', 'wall', 'standard', 'allow', NULL, 1000),
   ('CSB', 'base', 'special_corner_sink', 'skip', 'Corner sink base requires custom BOM', 200),
-  ('BCB', 'base', 'special_blind_corner', 'skip', 'Blind corner base requires custom BOM', 210),
-  ('LSCB', 'base', 'special_lazy_susan', 'skip', 'Lazy Susan corner base requires custom BOM', 220),
+  ('BCB', 'base', 'special_blind_corner', 'allow', NULL, 210),
+  ('LSCB', 'base', 'special_lazy_susan', 'allow', NULL, 220),
   ('ESB', 'base', 'special_end_shelf', 'skip', 'Base end shelf requires custom BOM', 230),
   ('OSB', 'base', 'special_open_shelf', 'skip', 'Base open shelf requires custom BOM', 240),
   ('MB', 'base', 'special_microwave', 'skip', 'Base microwave cabinet requires custom BOM', 250),
@@ -337,13 +354,16 @@ ON CONFLICT (prefix) DO UPDATE SET
   sort_order = EXCLUDED.sort_order,
   is_active = true;
 
--- Board Specs (edge-band corrected widths; 101.6mm marked non-recoverable)
+-- Board Specs (edge-band corrected widths; the 拉条 strip is non-recoverable)
+-- 100.6 = 4" − 1mm edge band. There is no 101.6 board type: no engine ever
+-- recovered a strip that narrow (recovery floors at min_recoverable_width=200
+-- and only rips 608.6/303.8), so the old T1-101.6 spec row is dropped below.
 INSERT INTO board_specs (board_type, level, name, width, height, thickness, is_raw, is_recoverable, sort_order)
 VALUES
   ('T0-1219.2x2438.4', 'T0', 'T0 Full Sheet',          1219.2, 2438.4, 18, true,  false, 0),
   ('T1-303.8x2438.4',  'T1', 'T1 Recovered 303.8mm',   303.8,  2438.4, 18, false, true,  10),
   ('T1-608.6x2438.4',  'T1', 'T1 Recovered 608.6mm',   608.6,  2438.4, 18, false, true,  20),
-  ('T1-101.6x2438.4',  'T1', 'T1 Recovered 101.6mm',   101.6,  2438.4, 18, false, false, 30),
+  ('T1-100.6x2438.4',  'T1', 'T1 Recovered 100.6mm',   100.6,  2438.4, 18, false, false, 30),
   ('T1-285.8x2438.4',  'T1', 'T1 Recovered 285.8mm',   285.8,  2438.4, 18, false, true,  40),
   ('T1-264.8x2438.4',  'T1', 'T1 Recovered 264.8mm',   264.8,  2438.4, 18, false, true,  50),
   ('T1-590.6x2438.4',  'T1', 'T1 Recovered 590.6mm',   590.6,  2438.4, 18, false, true,  60),
@@ -387,7 +407,7 @@ SELECT
   'pcs'
 FROM production_colors
 CROSS JOIN sizes
-ON CONFLICT (board_type, color) DO NOTHING;
+ON CONFLICT (board_type, color, thickness) DO NOTHING;
 
 -- ════════════════════════════════════════════════
 -- Cutting Stats (per-part records written on cut confirm)
